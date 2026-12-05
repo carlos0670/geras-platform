@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ClinicaRouteImport } from './routes/clinica'
 import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as RececaoRouteImport } from './routes/rececao'
 import { Route as RhRouteImport } from './routes/rh'
 import { Route as StorageRouteImport } from './routes/storage'
 
@@ -36,6 +37,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RececaoRoute = RececaoRouteImport.update({
+  id: '/rececao',
+  path: '/rececao',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RhRoute = RhRouteImport.update({
   id: '/rh',
   path: '/rh',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
   '/login': typeof LoginRoute
+  '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
   '/login': typeof LoginRoute
+  '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
 }
@@ -69,20 +77,36 @@ export interface FileRoutesById {
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
   '/login': typeof LoginRoute
+  '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/clinica' | '/configuracao' | '/login' | '/rh' | '/storage'
+  fullPaths:
+    | '/'
+    | '/clinica'
+    | '/configuracao'
+    | '/login'
+    | '/rececao'
+    | '/rh'
+    | '/storage'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/clinica' | '/configuracao' | '/login' | '/rh' | '/storage'
+  to:
+    | '/'
+    | '/clinica'
+    | '/configuracao'
+    | '/login'
+    | '/rececao'
+    | '/rh'
+    | '/storage'
   id:
     | '__root__'
     | '/'
     | '/clinica'
     | '/configuracao'
     | '/login'
+    | '/rececao'
     | '/rh'
     | '/storage'
   fileRoutesById: FileRoutesById
@@ -92,6 +116,7 @@ export interface RootRouteChildren {
   ClinicaRoute: typeof ClinicaRoute
   ConfiguracaoRoute: typeof ConfiguracaoRoute
   LoginRoute: typeof LoginRoute
+  RececaoRoute: typeof RececaoRoute
   RhRoute: typeof RhRoute
   StorageRoute: typeof StorageRoute
 }
@@ -126,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rececao': {
+      id: '/rececao'
+      path: '/rececao'
+      fullPath: '/rececao'
+      preLoaderRoute: typeof RececaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rh': {
       id: '/rh'
       path: '/rh'
@@ -148,6 +180,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClinicaRoute: ClinicaRoute,
   ConfiguracaoRoute: ConfiguracaoRoute,
   LoginRoute: LoginRoute,
+  RececaoRoute: RececaoRoute,
   RhRoute: RhRoute,
   StorageRoute: StorageRoute,
 }
