@@ -1,10 +1,16 @@
+import { assertLastAdminSurvives } from '../../core/auth/last-admin.ts'
 import { HttpError } from '../../core/auth/http-error.ts'
+import { isPermission, type Permission } from '../../core/rbac/permissions.ts'
 import {
   clinicalNoteModes,
+  deviceStatuses,
+  integrationCategories,
   overtimeDestinations,
   roomStatuses,
   type ClinicalNoteMode,
+  type DeviceStatus,
   type HolidayScope,
+  type IntegrationCategory,
   type LogoUpload,
   type OvertimeDestination,
   type RoomStatus,
@@ -140,6 +146,109 @@ export function assertApproverRoleIds(ids: readonly string[]): string[] {
   const normalized = ids.map((id) => id.toLowerCase())
   if (new Set(normalized).size !== normalized.length) throw new HttpError(400, 'perfil repetido')
   return normalized
+}
+
+const OVERTIME_PERMISSION = 'rh.overtime.approve'
+
+export function assertRoleCode(code: string): string {
+  if (!/^[a-z][a-z0-9_]{1,31}$/.test(code)) throw new HttpError(400, 'código de perfil inválido')
+  return code
+}
+
+// A permissão rh.overtime.approve fica na aba Clínica & RH. Aqui não se concede nem se retira.
+export function assertEditablePermissions(values: readonly string[]): Permission[] {
+  if (values.length > 60) throw new HttpError(400, 'permissão inválida')
+  const normalized = values.map((value) => value.trim())
+  if (new Set(normalized).size !== normalized.length) throw new HttpError(400, 'permissão repetida')
+  const editable: Permission[] = []
+  for (const value of normalized) {
+    if (value === OVERTIME_PERMISSION) continue
+    if (!isPermission(value)) throw new HttpError(400, 'permissão inválida')
+    editable.push(value)
+  }
+  return editable
+}
+
+export function assertAdminProfileRemains(input: {
+  roleCode: string
+  adminRoleCount: number
+  nextCode: string
+  removing: boolean
+}): void {
+  const targetIsActiveAdmin = input.roleCode === 'admin'
+  const willRemainActiveAdmin = targetIsActiveAdmin && !input.removing && input.nextCode === 'admin'
+  try {
+    // ADR-0003: o último perfil admin não é removido nem deixa de ser admin.
+    assertLastAdminSurvives({
+      activeAdminCount: input.adminRoleCount,
+      targetIsActiveAdmin,
+      willRemainActiveAdmin,
+    })
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'o último admin ativo não pode ser desativado nem perder o perfil admin'
+    throw new HttpError(400, message)
+  }
+}
+
+export function assertDeviceKind(value: string): 'pda' | 'attendance' {
+  if (value === 'pda' || value === 'attendance') return value
+  throw new HttpError(400, 'tipo de aparelho inválido')
+}
+
+export function assertDeviceStatus(value: string): DeviceStatus {
+  if ((deviceStatuses as readonly string[]).includes(value)) return value as DeviceStatus
+  throw new HttpError(400, 'estado do aparelho inválido')
+}
+
+const deviceTransitions: Record<DeviceStatus, readonly DeviceStatus[]> = {
+  pending: ['authorized', 'refused'],
+  authorized: ['revoked'],
+  refused: [],
+  revoked: [],
+}
+
+export function assertDeviceTransition(current: string, next: string): DeviceStatus {
+  const from = assertDeviceStatus(current)
+  const to = assertDeviceStatus(next)
+  if (!deviceTransitions[from].includes(to)) throw new HttpError(400, 'estado do aparelho inválido')
+  return to
+}
+
+export function assertIntegrationCategory(value: string): IntegrationCategory {
+  if ((integrationCategories as readonly string[]).includes(value)) return value as IntegrationCategory
+  throw new HttpError(400, 'integração inválida')
+}
+
+export function assertProvider(value: string): string {
+  if (!/^[a-z][a-z0-9_]{0,39}$/.test(value)) throw new HttpError(400, 'fornecedor inválido')
+  return value
+}
+
+export function assertIntegrationSecret(value: string | undefined): string | null {
+  if (value === undefined || value === '') return null
+  if (value.length < 8 || value.length > 400 || value.trim() !== value || /\s/.test(value)) {
+    throw new HttpError(400, 'chave inválida')
+  }
+  return value
+}
+
+const secretKey = /secret|password|token|credential|api_key|apikey|cipher|chave/
+
+export function assertPublicConfig(config: Record<string, string>, secret: string | null): Record<string, string> {
+  const keys = Object.keys(config)
+  if (keys.length > 12) throw new HttpError(400, 'dados inválidos')
+  const clean: Record<string, string> = {}
+  for (const key of keys) {
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(key) || secretKey.test(key)) {
+      throw new HttpError(400, 'o segredo não entra na configuração pública')
+    }
+    const item = config[key] ?? ''
+    if (item.length > 200) throw new HttpError(400, 'dados inválidos')
+    if (secret && item.includes(secret)) throw new HttpError(400, 'o segredo não entra na configuração pública')
+    clean[key] = item
+  }
+  return clean
 }
 
 // Piso cujo tipo tem allows_residents = false nunca admite alojamento de utentes.

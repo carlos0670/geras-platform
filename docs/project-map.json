@@ -19,7 +19,7 @@
       "id": "mod_gestao",
       "nome": "Configuração do Lar & Núcleo",
       "rota": "/configuracao",
-      "implementacao": "M1.5: modo SOAP, limiares vitais, campos de RH e aprovadores de horas extra",
+      "implementacao": "M1.6: perfis, aparelhos PDA, integrações cifradas e auditoria",
       "tipo": "core",
       "adrs": [
         "ADR-0001",
