@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.*
+!.env.example
+var/storage/
+.output/
+dist/
+*.tsbuildinfo

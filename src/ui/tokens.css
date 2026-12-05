@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Identidade Pinheiro Manso (defaults sobrescritíveis via white-label no runtime) */
+  --color-pine: #1b4332;
+  --color-pine-deep: #0f281e;
+  --color-pine-light: #2d6a4f;
+  --color-pine-subtle: #e9f2ec;
+  --color-pine-accent: #40916c;
+
+  /* Superfícies e Tipografia */
+  --color-paper: #f4f6f4;
+  --color-sand: #ffffff;
+  --color-sand-muted: #f8faf8;
+  --color-ink: #112117;
+  --color-mist: #53675a;
+  --color-line: #dbe4dc;
+
+  /* Semânticos fechados (proibido usar Tailwind cru fora destes tokens) */
+  --color-clay: #b83a2c;
+  --color-clay-deep: #8f2a1f;
+  --color-danger: #b83a2c;
+  --color-danger-subtle: #fdf2f1;
+
+  --color-amber: #d97706;
+  --color-warn: #b45309;
+  --color-warn-subtle: #fef7ec;
+
+  --color-emerald: #10b981;
+  --color-success: #047857;
+  --color-success-subtle: #ecfdf5;
+
+  /* Raios e Dimensões */
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-sheet: 1rem;
+  --sidebar-width: 16rem;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    color-scheme: light;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100%;
+    background: var(--color-paper);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--color-mist);
+    opacity: 0.75;
+  }
+}

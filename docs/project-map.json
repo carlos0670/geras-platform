@@ -1,0 +1,234 @@
+{
+  "meta": {
+    "nome": "G.E.R.A.S.",
+    "versao_semver": "0.1.0",
+    "meta_lancamento": "1.0.0",
+    "stack": [
+      "React 19",
+      "TanStack Start",
+      "Tailwind CSS 4",
+      "PostgreSQL (pg)",
+      "Zod",
+      "TypeScript"
+    ],
+    "data_criacao": "2026-12-05",
+    "resumo": "Arquitetura modular em 7 domínios com isolamento por facility_id, RBAC unificado por permissões atómicas, white-label Pinheiro Manso, RH com corte dia 20 e aprovação de horas extras, e Financeiro integrado a contratos, insumos e manutenção."
+  },
+  "modulos": [
+    {
+      "id": "mod_gestao",
+      "nome": "Configuração do Lar & Núcleo",
+      "rota": "/configuracao",
+      "tipo": "core",
+      "adrs": [
+        "ADR-0001",
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0005",
+        "ADR-0007"
+      ],
+      "tabelas": [
+        "facilities",
+        "facility_settings",
+        "facility_holidays",
+        "attachments",
+        "facility_integrations",
+        "roles",
+        "role_permissions",
+        "kiosk_devices",
+        "audit_log",
+        "floor_types",
+        "floors",
+        "room_types",
+        "rooms",
+        "resident_types",
+        "pricing_matrix",
+        "extra_service_catalog"
+      ],
+      "conecta_com": []
+    },
+    {
+      "id": "mod_estrutura",
+      "nome": "Instalações & Manutenção",
+      "rota": "/estrutura",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0001",
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0005"
+      ],
+      "tabelas": [
+        "equipment",
+        "maintenance_orders"
+      ],
+      "conecta_com": [
+        {
+          "destino": "mod_financeiro",
+          "acao": "baixa de insumos e contas a pagar de prestadores"
+        },
+        {
+          "destino": "mod_gestao",
+          "acao": "leitura de pisos e quartos"
+        }
+      ]
+    },
+    {
+      "id": "mod_clinica",
+      "nome": "Utentes & Clínica",
+      "rota": "/clinica",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0001",
+        "ADR-0002",
+        "ADR-0003"
+      ],
+      "tabelas": [
+        "residents",
+        "families",
+        "care_events",
+        "alerts",
+        "meds",
+        "med_history",
+        "clinical_notes",
+        "clinical_note_addenda",
+        "handovers"
+      ],
+      "conecta_com": [
+        {
+          "destino": "mod_gestao",
+          "acao": "leitura de quartos, tipos de utente e modo SOAP"
+        }
+      ]
+    },
+    {
+      "id": "mod_pda",
+      "nome": "Operação em Campo (PDA)",
+      "rota": "/pda",
+      "tipo": "dispositivo",
+      "adrs": [
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0006"
+      ],
+      "tabelas": [],
+      "conecta_com": [
+        {
+          "destino": "mod_clinica",
+          "acao": "grava care_events idempotentes e abre alerts"
+        },
+        {
+          "destino": "mod_estrutura",
+          "acao": "abre ordens de manutenção no terreno"
+        }
+      ]
+    },
+    {
+      "id": "mod_rececao",
+      "nome": "Receção & Famílias",
+      "rota": "/rececao",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0006"
+      ],
+      "tabelas": [
+        "visits",
+        "gate_passes",
+        "family_messages",
+        "webhook_inbound_queue",
+        "whatsapp_outbox"
+      ],
+      "conecta_com": [
+        {
+          "destino": "mod_clinica",
+          "acao": "consulta utentes e familiares"
+        },
+        {
+          "destino": "mod_rh",
+          "acao": "regista ponto de colaboradores via Portaria"
+        }
+      ]
+    },
+    {
+      "id": "mod_rh",
+      "nome": "Equipa, Escala & Ponto",
+      "rota": "/rh",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0004",
+        "ADR-0007"
+      ],
+      "tabelas": [
+        "staff",
+        "staff_logins",
+        "staff_sessions",
+        "password_links",
+        "scale_months",
+        "scale_cells",
+        "scale_revisions",
+        "vacation_requests",
+        "shift_swaps",
+        "staff_absences",
+        "attendance_records",
+        "overtime_requests",
+        "timesheet_closings",
+        "timesheet_closing_lines",
+        "timesheet_adjustments"
+      ],
+      "conecta_com": [
+        {
+          "destino": "mod_rececao",
+          "acao": "enfileira notificações de escala/férias/trocas"
+        },
+        {
+          "destino": "mod_financeiro",
+          "acao": "publica custo estimado da folha fechada"
+        }
+      ]
+    },
+    {
+      "id": "mod_financeiro",
+      "nome": "Financeiro & Insumos",
+      "rota": "/financeiro",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0005",
+        "ADR-0006"
+      ],
+      "tabelas": [
+        "contract_templates",
+        "resident_contracts",
+        "invoices",
+        "invoice_lines",
+        "resident_charges",
+        "payments",
+        "suppliers",
+        "supply_items",
+        "purchase_requests",
+        "purchase_request_items",
+        "supplier_bills",
+        "stock_movements"
+      ],
+      "conecta_com": [
+        {
+          "destino": "mod_clinica",
+          "acao": "consulta utentes e responsável financeiro"
+        },
+        {
+          "destino": "mod_gestao",
+          "acao": "lê matriz de mensalidades e integrações cifradas"
+        },
+        {
+          "destino": "mod_rececao",
+          "acao": "disparo manual de aviso de fatura/atraso no WhatsApp"
+        }
+      ]
+    }
+  ]
+}
