@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { getWorkSession, loginWork } from '../core/auth/login.ts'
+import { loginWork } from '../core/auth/login.ts'
+import { loadConfiguracao } from '../modules/gestao/routes/identity.ts'
+import { facilityBrand } from '../modules/gestao/types.ts'
 import { AppShell, EmptyWorkspace } from '../ui/AppShell.tsx'
 import { Btn } from '../ui/Btn.tsx'
 import { Field } from '../ui/Field.tsx'
@@ -9,7 +11,7 @@ import { Notice } from '../ui/Notice.tsx'
 import { PineLogo } from '../ui/PineLogo.tsx'
 
 export const Route = createFileRoute('/login')({
-  loader: () => getWorkSession(),
+  loader: () => loadConfiguracao(),
   component: LoginPage,
 })
 
@@ -17,7 +19,7 @@ function LoginPage() {
   const session = Route.useLoaderData()
   if (session.authenticated) {
     return (
-      <AppShell>
+      <AppShell brand={facilityBrand(session.identity)}>
         <EmptyWorkspace />
       </AppShell>
     )

@@ -24,6 +24,7 @@
         "ADR-0001",
         "ADR-0002",
         "ADR-0003",
+        "ADR-0004",
         "ADR-0005",
         "ADR-0007"
       ],
@@ -45,7 +46,8 @@
         "pricing_matrix",
         "extra_service_catalog"
       ],
-      "conecta_com": []
+      "conecta_com": [],
+      "implementacao": "M1.2: aba Dados do Lar & Identidade em /configuracao (perfil, horário de visitas, cores, logotipo e feriados). Abas 2 a 5 por implementar."
     },
     {
       "id": "mod_estrutura",
