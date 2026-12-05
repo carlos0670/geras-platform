@@ -202,6 +202,7 @@
       "id": "mod_financeiro",
       "nome": "Financeiro & Insumos",
       "rota": "/financeiro",
+      "implementacao": "Contratos, faturação, stock, compras e caixa. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Expõe baixa de stock e conta a pagar.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0002",

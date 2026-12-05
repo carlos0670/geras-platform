@@ -167,6 +167,7 @@ import {
   type ExtraService,
   type FacilityHoliday,
   type FacilityIdentity,
+  type FinanceReference,
   type Floor,
   type FloorType,
   type HolidayScope,
@@ -1633,4 +1634,32 @@ export async function readRhReference(ctx: TenantContext): Promise<RhReference> 
   }
 }
 
-export type { ClinicalReference, RhReference } from './schemas.ts'
+export async function readFinanceReference(ctx: TenantContext): Promise<FinanceReference> {
+  // ADR-0001: leitura pública por facilityId, para quem já validou uma permissão financeira.
+  // ADR-0002: o facilityId vem do contexto, nunca de um identificador solto no corpo.
+  // ADR-0005: a série, a matriz e os extras saem em inteiros, sem permissão config.*.
+  const facilityId = requireFacilityId(ctx)
+  const [identity, rooms, floors, prices, extras] = await Promise.all([
+    readFacilityIdentityRow(facilityId),
+    listRoomRows(facilityId),
+    listFloorRows(facilityId),
+    listPriceRows(facilityId),
+    listExtraRows(facilityId),
+  ])
+  if (!identity) throw new HttpError(400, 'configuração do lar em falta')
+  return {
+    invoiceSeriesPrefix: normalizeInvoiceSeries(identity.invoice_series_prefix),
+    rooms: rooms.map((row) => ({
+      id: row.id,
+      roomTypeId: row.room_type_id,
+      roomTypeName: row.room_type_name,
+      code: row.code,
+      floorName: row.floor_name,
+    })),
+    floors: floors.map((row) => ({ id: row.id, code: row.code, name: row.name })),
+    prices: prices.map(toPrice),
+    extras: extras.map(toExtra),
+  }
+}
+
+export type { ClinicalReference, FinanceReference, RhReference } from './schemas.ts'
