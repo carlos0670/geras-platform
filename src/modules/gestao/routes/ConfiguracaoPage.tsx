@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Settings } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
+import { FacilityIdentityPanel } from './FacilityIdentityPanel.tsx'
 
 const CONFIG_TABS = [
   {
@@ -33,8 +34,8 @@ const CONFIG_TABS = [
 export function ConfiguracaoPage({ permissions }: { permissions: readonly Permission[] }) {
   const tabs = CONFIG_TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof CONFIG_TABS)[number]['id'] | null>(null)
-  const active = tabs.find((tab) => tab.id === selected) ?? tabs[0]
-  if (!active) return null
+  const currentTab = tabs.find((tab) => tab.id === selected) ?? tabs[0]
+  if (!currentTab) return null
 
   return (
     <div className="flex flex-col gap-6">
@@ -44,7 +45,7 @@ export function ConfiguracaoPage({ permissions }: { permissions: readonly Permis
       </div>
       <div role="tablist" aria-label="Configuração do lar" className="flex flex-wrap gap-2">
         {tabs.map((tab) => {
-          const current = tab.id === active.id
+          const current = tab.id === currentTab.id
           return (
             <button
               key={tab.id}
@@ -63,11 +64,12 @@ export function ConfiguracaoPage({ permissions }: { permissions: readonly Permis
       </div>
       <section
         role="tabpanel"
-        id={`config-panel-${active.id}`}
-        aria-labelledby={`config-tab-${active.id}`}
+        id={`config-panel-${currentTab.id}`}
+        aria-labelledby={`config-tab-${currentTab.id}`}
         className="rounded-xl border border-line bg-sand p-6"
       >
-        <h2 className="text-xl">{active.title}</h2>
+        <h2 className="text-xl">{currentTab.title}</h2>
+        {currentTab.id === 'identidade' ? <FacilityIdentityPanel /> : null}
       </section>
     </div>
   )

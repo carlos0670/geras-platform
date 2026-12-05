@@ -5,7 +5,7 @@
 ## 1. Responsabilidade
 Configuração do lar, espaços, preçário, perfis e aparelhos. Não executa clínica, escala, faturação nem o PDA.
 
-A fatia M1.1 mostra o shell autenticado e as cinco abas oficiais, filtradas por permissão atómica. Ainda não há formulários de escrita. `repo.ts` não tem SQL: a sessão, o tema e as permissões saem de `src/core/auth`. Quem escreve `audit_log` e `facility_integrations` continua a ser `src/core`.
+A fatia M1.2 edita a aba Dados do Lar & Identidade: dados institucionais, quatro cores, logótipo e feriados. A permissão `config.facility.manage` valida-se antes de qualquer escrita. Esta fatia não lê nem escreve `facility_settings` e não expõe o interruptor `active`. `audit_log` entra por `writeAudit` de `src/core`. `facility_integrations` continua só no núcleo.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001`
@@ -33,7 +33,10 @@ A fatia M1.1 mostra o shell autenticado e as cinco abas oficiais, filtradas por 
 - `extra_service_catalog`
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função de escrita exportada nesta fatia.
+- `readFacilityIdentity(token)` — lê a ficha da facility da sessão
+- `saveFacilityIdentity(token, input)` — grava dados, quatro cores e logótipo, com auditoria
+- `addFacilityHoliday(token, input)` — acrescenta um feriado do mesmo lar
+- `removeFacilityHoliday(token, input)` — remove um feriado do mesmo lar
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - Nenhuma.
@@ -52,4 +55,6 @@ Nenhuma função de escrita exportada nesta fatia.
 ## 7. Regras de Negócio & Testes de Invariante
 - Sem sessão `work` válida, `/configuracao` redireciona para `/login`.
 - Sem nenhuma permissão `config.*`, a rota responde 403 e mostra `Notice` (ADR-0003). As abas visíveis dependem da permissão atómica, nunca do perfil.
-- As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
+- Sem `config.facility.manage`, a ficha não se lê nem se grava (401/403) e a base não muda.
+- A escrita filtra `facility_id` da sessão, corre em transação com `writeAudit` e não altera a coluna `active` nem `facility_settings`.
+- Prova: `tests/invariants/adr-0003-facility-identity.test.ts`.

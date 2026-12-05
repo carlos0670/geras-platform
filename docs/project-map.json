@@ -19,7 +19,7 @@
       "id": "mod_gestao",
       "nome": "Configuração do Lar & Núcleo",
       "rota": "/configuracao",
-      "implementacao": "M1.1: shell autenticado, tema do lar e abas de /configuracao sem escrita",
+      "implementacao": "M1.2: ficha do lar com quatro cores, logótipo e feriados; sem facility_settings e sem interruptor active",
       "tipo": "core",
       "adrs": [
         "ADR-0001",
