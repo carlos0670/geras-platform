@@ -1,5 +1,5 @@
 import { HttpError } from '../../core/auth/http-error.ts'
-import type { HolidayScope, LogoUpload } from './schemas.ts'
+import { roomStatuses, type HolidayScope, type LogoUpload, type RoomStatus } from './schemas.ts'
 
 const MAX_LOGO_BYTES = 1_500_000
 
@@ -51,4 +51,17 @@ export function decodeLogo(input: LogoUpload): { bytes: Buffer; extension: 'png'
 export function holidayScopeOrNull(value: string): HolidayScope | null {
   if (value === 'nacional' || value === 'municipal' || value === 'lar') return value
   return null
+}
+
+export function asRoomStatus(value: string): RoomStatus {
+  if ((roomStatuses as readonly string[]).includes(value)) return value as RoomStatus
+  throw new HttpError(400, 'dados inválidos')
+}
+
+// Piso cujo tipo tem allows_residents = false nunca admite alojamento de utentes.
+export function assertResidentLodging(allowsResidents: boolean, capacity: number, status: string): void {
+  asRoomStatus(status)
+  if (!allowsResidents && (capacity > 0 || status === 'ocupado')) {
+    throw new HttpError(400, 'piso sem alojamento de utentes')
+  }
 }
