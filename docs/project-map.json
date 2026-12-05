@@ -16,6 +16,49 @@
   },
   "modulos": [
     {
+      "id": "mod_visao_geral",
+      "nome": "Visão Geral",
+      "rota": "/visao-geral",
+      "implementacao": "Painel do turno. Agrega KPIs pelos service.ts de clínica, receção, instalações, RH, financeiro, gestão e PDA. Não tem tabelas nem SQL.",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0001",
+        "ADR-0002",
+        "ADR-0003"
+      ],
+      "tabelas": [],
+      "conecta_com": [
+        {
+          "destino": "mod_clinica",
+          "acao": "utentes, alertas abertos, enfermaria e passagem do turno"
+        },
+        {
+          "destino": "mod_rececao",
+          "acao": "movimentos do dia e visitas pendentes"
+        },
+        {
+          "destino": "mod_estrutura",
+          "acao": "ocupação e ordens abertas"
+        },
+        {
+          "destino": "mod_rh",
+          "acao": "equipa de turno, presenças, extras e férias pedidas"
+        },
+        {
+          "destino": "mod_financeiro",
+          "acao": "caixa, stock baixo e faturas em atraso"
+        },
+        {
+          "destino": "mod_gestao",
+          "acao": "horário de visitas, feriado do dia e limiar de temperatura"
+        },
+        {
+          "destino": "mod_pda",
+          "acao": "utentes no terreno e posto pessoal do turno"
+        }
+      ]
+    },
+    {
       "id": "mod_gestao",
       "nome": "Configuração do Lar & Núcleo",
       "rota": "/configuracao",
