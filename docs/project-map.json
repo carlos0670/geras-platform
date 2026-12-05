@@ -52,6 +52,7 @@
       "id": "mod_estrutura",
       "nome": "Instalações & Manutenção",
       "rota": "/estrutura",
+      "implementacao": "Mapa de pisos e ocupação, ordens de manutenção e equipamentos. Lê pisos por readStructureReference. Baixa stock com recordStockIssueForTenant e abre conta a pagar com openPayableForTenant.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0001",

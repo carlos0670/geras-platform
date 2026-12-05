@@ -1,9 +1,11 @@
 # MODULE.md — Contrato Local do Módulo Instalações & Manutenção
 
-> Id `mod_estrutura`. Rota prevista `/estrutura`. Nesta fase não há rota registada nem função exportada.
+> Id `mod_estrutura`. Rota `/estrutura` em `src/routes/estrutura.tsx`, composta por `EstruturaPage.tsx`.
 
 ## 1. Responsabilidade
-Mapa de pisos, equipamentos e ordens de manutenção. Não guarda dados clínicos nem emite faturas.
+Mapa de pisos e ocupação, equipamentos e ordens de manutenção. Não guarda dados clínicos, não edita pisos e não emite faturas de utentes.
+
+A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo é a soma dos insumos retirados do stock e da conta do prestador. O mapa mostra o estado do quarto, sem ficha clínica.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001`
@@ -16,11 +18,18 @@ Mapa de pisos, equipamentos e ordens de manutenção. Não guarda dados clínico
 - `maintenance_orders`
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função exportada nesta fase.
+- `readMap` — pisos, quartos, ocupação e equipamentos do lar
+- `readEquipment` / `saveEquipment` — cadastro do equipamento
+- `readOrders` / `openOrder` — consulta e abertura da ordem
+- `startOrder` / `cancelOrder` / `completeOrder` — assunção, cancelamento e conclusão
+- `issueOrderStock` — baixa de insumo na ordem em curso
+- `openOrderPayable` — conta a pagar do prestador na ordem em curso
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
-- `mod_financeiro` — baixa de insumos e contas a pagar de prestadores (só via `service.ts`, ainda sem função)
-- `mod_gestao` — leitura de pisos e quartos (só via `service.ts`, ainda sem função)
+- `gestao.readStructureReference({ facilityId })` — pisos e quartos, sem permissão `config.*`
+- `financeiro.readMaintenanceCatalog({ facilityId })` — artigos e fornecedores, sem permissão `financeiro.*`
+- `financeiro.recordStockIssueForTenant` — baixa de stock e custo em cêntimos
+- `financeiro.openPayableForTenant` — conta a pagar do prestador
 
 ## 6. Permissões Atómicas Utilizadas
 - `estrutura.floors.view`
@@ -29,5 +38,9 @@ Nenhuma função exportada nesta fase.
 - `maintenance.order.manage`
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Nenhuma regra de domínio nesta fase.
-- As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
+- Sem sessão `work`, `/estrutura` vai para `/login`. Sem `estrutura.*` nem `maintenance.*`, a rota responde 403. A aba segue a permissão.
+- Cada escrita valida uma permissão atómica, filtra `facility_id` da sessão e, com vários efeitos, corre em transação com `writeAudit`.
+- Não há SQL às tabelas da gestão nem do financeiro. A leitura de pisos usa `readStructureReference`.
+- A ordem nasce `aberta`, passa a `em_curso` e daí a `concluida` ou `cancelada`. Sem piso, quarto ou equipamento, a abertura é recusada.
+- Dinheiro fica em cêntimos. A interface mostra euros e a ocupação em percentagem. Datas em português. Sem nomes de permissões nem identificadores visíveis.
+- Prova: `tests/invariants/adr-0005-estrutura.test.ts`.

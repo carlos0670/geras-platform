@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ClinicaRouteImport } from './routes/clinica'
 import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
+import { Route as EstruturaRouteImport } from './routes/estrutura'
 import { Route as FinanceiroRouteImport } from './routes/financeiro'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RececaoRouteImport } from './routes/rececao'
@@ -31,6 +32,11 @@ const ClinicaRoute = ClinicaRouteImport.update({
 const ConfiguracaoRoute = ConfiguracaoRouteImport.update({
   id: '/configuracao',
   path: '/configuracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EstruturaRoute = EstruturaRouteImport.update({
+  id: '/estrutura',
+  path: '/estrutura',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FinanceiroRoute = FinanceiroRouteImport.update({
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
   '/rececao': typeof RececaoRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
   '/rececao': typeof RececaoRoute
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/clinica': typeof ClinicaRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
   '/rececao': typeof RececaoRoute
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinica'
     | '/configuracao'
+    | '/estrutura'
     | '/financeiro'
     | '/login'
     | '/rececao'
@@ -106,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinica'
     | '/configuracao'
+    | '/estrutura'
     | '/financeiro'
     | '/login'
     | '/rececao'
@@ -116,6 +127,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinica'
     | '/configuracao'
+    | '/estrutura'
     | '/financeiro'
     | '/login'
     | '/rececao'
@@ -127,6 +139,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ClinicaRoute: typeof ClinicaRoute
   ConfiguracaoRoute: typeof ConfiguracaoRoute
+  EstruturaRoute: typeof EstruturaRoute
   FinanceiroRoute: typeof FinanceiroRoute
   LoginRoute: typeof LoginRoute
   RececaoRoute: typeof RececaoRoute
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/configuracao'
       fullPath: '/configuracao'
       preLoaderRoute: typeof ConfiguracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/estrutura': {
+      id: '/estrutura'
+      path: '/estrutura'
+      fullPath: '/estrutura'
+      preLoaderRoute: typeof EstruturaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/financeiro': {
@@ -199,6 +219,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ClinicaRoute: ClinicaRoute,
   ConfiguracaoRoute: ConfiguracaoRoute,
+  EstruturaRoute: EstruturaRoute,
   FinanceiroRoute: FinanceiroRoute,
   LoginRoute: LoginRoute,
   RececaoRoute: RececaoRoute,
