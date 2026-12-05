@@ -10,16 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-type InactiveTo = '/visao-geral'
-type RoutedTo = '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro' | '/configuracao' | '/pessoal'
-
-type InactiveNavItem = {
-  label: string
-  to: InactiveTo
-  icon: LucideIcon
-  permissionPrefixes: readonly string[]
-  routed: false
-}
+type RoutedTo = '/visao-geral' | '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro' | '/configuracao' | '/pessoal'
 
 type RoutedNavItem = {
   label: string
@@ -30,10 +21,10 @@ type RoutedNavItem = {
   session?: boolean
 }
 
-export type AppNavItem = InactiveNavItem | RoutedNavItem
+export type AppNavItem = RoutedNavItem
 
 export const APP_NAV: AppNavItem[] = [
-  { label: 'Visão Geral', to: '/visao-geral', icon: LayoutDashboard, permissionPrefixes: ['dashboard.'], routed: false },
+  { label: 'Visão Geral', to: '/visao-geral', icon: LayoutDashboard, permissionPrefixes: ['dashboard.'], routed: true },
   { label: 'Utentes e Clínica', to: '/clinica', icon: Stethoscope, permissionPrefixes: ['clinica.'], routed: true },
   { label: 'Receção e Famílias', to: '/rececao', icon: DoorOpen, permissionPrefixes: ['rececao.'], routed: true },
   {

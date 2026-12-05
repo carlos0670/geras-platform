@@ -27,33 +27,18 @@ function NavList({
     <ul className="flex flex-col gap-1 px-3">
       {items.map((item) => {
         const Icon = item.icon
-        if (item.routed) {
-          const current = pathname === item.to
-          return (
-            <li key={item.to}>
-              <Link
-                to={item.to}
-                aria-current={current ? 'page' : undefined}
-                onClick={onNavigate}
-                className={`flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
-              >
-                <Icon className="size-4" />
-                {item.label}
-              </Link>
-            </li>
-          )
-        }
+        const current = pathname === item.to
         return (
           <li key={item.to}>
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="flex h-10 w-full cursor-not-allowed items-center gap-2 rounded-lg px-3 text-left text-sm text-sand opacity-60"
+            <Link
+              to={item.to}
+              aria-current={current ? 'page' : undefined}
+              onClick={onNavigate}
+              className={`flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
             >
               <Icon className="size-4" />
               {item.label}
-            </button>
+            </Link>
           </li>
         )
       })}
