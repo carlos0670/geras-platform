@@ -14,7 +14,10 @@
     "seed": "node --experimental-strip-types scripts/seed.ts",
     "check:env": "node --experimental-strip-types scripts/check-env.ts",
     "check:rollback": "node --experimental-strip-types scripts/check-rollback.ts",
-    "check:mechanisms": "node --experimental-strip-types scripts/check-mechanisms.ts"
+    "check:mechanisms": "node --experimental-strip-types scripts/check-mechanisms.ts",
+    "check:auth": "node --experimental-strip-types scripts/check-auth.ts",
+    "issue-password-link": "node --experimental-strip-types scripts/issue-password-link.ts",
+    "set-password": "node --experimental-strip-types scripts/set-password.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",

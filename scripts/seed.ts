@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
+import { hashToken } from '../src/core/auth/token.ts'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,7 +32,7 @@ try {
     await client.query(sql)
     if (process.argv.includes('--issue-password-link')) {
       const token = randomBytes(32).toString('base64url')
-      const tokenHash = createHash('sha256').update(token).digest('hex')
+      const tokenHash = hashToken(token)
       await client.query(
         `INSERT INTO password_links (facility_id, staff_id, token_hash, purpose, expires_at)
          VALUES ($1, $2, $3, 'initial_setup', now() + interval '7 days')`,
