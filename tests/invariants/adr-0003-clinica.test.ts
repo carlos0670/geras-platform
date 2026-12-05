@@ -109,7 +109,7 @@ test('ADR-0003: clínica valida permissão, tenant e fronteira antes da escrita'
   assert.match(source('src/routes/login.tsx'), /firstAccessiblePath/)
   assert.equal(firstAccessiblePath(['clinica.resident.view', 'config.facility.manage']), '/clinica')
   assert.equal(firstAccessiblePath(['config.facility.manage']), '/configuracao')
-  assert.equal(firstAccessiblePath(['maintenance.order.create']), null)
+  assert.equal(firstAccessiblePath(['maintenance.order.create']), '/estrutura')
   assert.equal(celsiusToTenths('37,8'), 378)
   assert.equal(celsiusToTenths('37,8 °C'), 378)
   assert.equal(celsiusToTenths('37.8'), null)

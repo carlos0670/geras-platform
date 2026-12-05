@@ -474,3 +474,28 @@ export type FinanceReference = {
   prices: PriceCell[]
   extras: ExtraService[]
 }
+
+export type StructureFloor = {
+  id: string
+  code: string
+  name: string
+  allowsResidents: boolean
+  sortOrder: number
+}
+
+export type StructureRoom = {
+  id: string
+  floorId: string
+  floorCode: string
+  floorName: string
+  allowsResidents: boolean
+  roomTypeName: string
+  code: string
+  capacity: number
+  status: RoomStatus
+}
+
+export type StructureReference = {
+  floors: StructureFloor[]
+  rooms: StructureRoom[]
+}

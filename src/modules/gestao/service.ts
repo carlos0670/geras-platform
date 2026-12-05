@@ -182,6 +182,7 @@ import {
   type RoomStatus,
   type RoomType,
   type Spaces,
+  type StructureReference,
 } from './schemas.ts'
 
 const FACILITY_PERMISSION = 'config.facility.manage'
@@ -1662,4 +1663,31 @@ export async function readFinanceReference(ctx: TenantContext): Promise<FinanceR
   }
 }
 
-export type { ClinicalReference, FinanceReference, RhReference } from './schemas.ts'
+export async function readStructureReference(ctx: TenantContext): Promise<StructureReference> {
+  // ADR-0001: leitura pública por facilityId, para quem já validou uma permissão de instalações.
+  // ADR-0002: o facilityId vem do contexto, nunca de um identificador solto no corpo.
+  const facilityId = requireFacilityId(ctx)
+  const [floors, rooms] = await Promise.all([listFloorRows(facilityId), listRoomRows(facilityId)])
+  return {
+    floors: floors.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      allowsResidents: row.allows_residents === true,
+      sortOrder: Number(row.sort_order),
+    })),
+    rooms: rooms.map((row) => ({
+      id: row.id,
+      floorId: row.floor_id,
+      floorCode: row.floor_code,
+      floorName: row.floor_name,
+      allowsResidents: row.allows_residents === true,
+      roomTypeName: row.room_type_name,
+      code: row.code,
+      capacity: Number(row.capacity),
+      status: asStatus(row.status),
+    })),
+  }
+}
+
+export type { ClinicalReference, FinanceReference, RhReference, StructureReference } from './schemas.ts'

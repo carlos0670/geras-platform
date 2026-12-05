@@ -101,7 +101,7 @@ test('ADR-0003: receção valida permissão, tenant e fronteira antes da escrita
   assert.equal(firstAccessiblePath(['clinica.resident.view', 'rececao.visit.view']), '/clinica')
   assert.equal(firstAccessiblePath(['rececao.visit.view', 'config.facility.manage']), '/rececao')
   assert.equal(firstAccessiblePath(['rh.staff.view']), '/rh')
-  assert.equal(firstAccessiblePath(['maintenance.order.create']), null)
+  assert.equal(firstAccessiblePath(['maintenance.order.create']), '/estrutura')
 
   assert.equal(assertVisitTransition('pedido', 'aprovado'), 'aprovado')
   assert.equal(assertVisitTransition('pedido', 'recusado'), 'recusado')

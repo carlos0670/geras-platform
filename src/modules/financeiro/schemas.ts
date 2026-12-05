@@ -374,5 +374,23 @@ export type CashBoard = {
   bills: CashBill[]
 }
 
-export type TenantStockResult = { movementId: string; quantityMilli: number }
+export type TenantStockResult = { movementId: string; quantityMilli: number; costCents: number }
 export type TenantPayableResult = { billId: string }
+
+export type MaintenanceSupply = {
+  id: string
+  name: string
+  unit: string
+  quantityMilli: number
+  avgUnitCents: number
+}
+
+export type MaintenanceSupplier = {
+  id: string
+  name: string
+}
+
+export type MaintenanceCatalog = {
+  items: MaintenanceSupply[]
+  suppliers: MaintenanceSupplier[]
+}

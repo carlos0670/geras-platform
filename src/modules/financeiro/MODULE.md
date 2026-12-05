@@ -21,7 +21,8 @@ A mensalidade sai da matriz quarto × tipo, com override manual motivado. A fatu
 - `readContracts` / `saveContract` — contratos do utente
 - `readBilling` / `saveCharge` / `cancelOpenCharge` / `prepareDraft` / `issueInvoice` / `issueFromContract` / `registerPayment` / `issueCreditNote` / `notifyInvoice` / `syncOverdue` — faturação
 - `readStock` / `saveItem` / `consumeStock` / `adjustStock` — stock
-- `recordStockIssueForTenant` — baixa de stock para instalações, depois da permissão do chamador
+- `recordStockIssueForTenant` — baixa de stock para instalações; devolve o custo em cêntimos, depois da permissão do chamador
+- `readMaintenanceCatalog({ facilityId })` — artigos ativos e fornecedores, sem permissão `financeiro.*`
 - `readPurchases` / `saveSupplier` / `createPurchase` / `submitPurchase` / `approvePurchase` / `rejectPurchase` / `cancelPurchase` / `registerSupplierBill` / `paySupplierBill` — compras
 - `openPayableForTenant` — conta a pagar para instalações, depois da permissão do chamador
 - `readCashflow` — recebimentos, pagamentos e valor de stock

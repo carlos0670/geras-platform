@@ -121,6 +121,7 @@ import {
   type InvoiceStatus,
   type InvoiceView,
   type MidMonthRule,
+  type MaintenanceCatalog,
   type MovementLine,
   type PurchaseBoard,
   type PurchaseLine,
@@ -1207,16 +1208,17 @@ async function issueStock(
     reason: string
   },
   floors: ReadonlyArray<{ id: string }>,
-): Promise<string> {
+): Promise<{ movementId: string; costCents: number }> {
   if (input.movementType === 'saida_operacao') {
     if (!input.floorId || !floors.some((floor) => floor.id === input.floorId)) throw new HttpError(400, 'indique o piso')
   }
   const item = await lockItem(tx, facilityId, input.supplyItemId)
   if (!item || item.active !== true) throw new HttpError(400, 'artigo não encontrado')
+  const unitCostCents = centsFromDb(item.avg_unit_cost_cents)
   const movementId = await moveStock(tx, facilityId, actorId, item, {
     deltaMilli: -input.quantityMilli,
     movementType: input.movementType,
-    unitCostCents: centsFromDb(item.avg_unit_cost_cents),
+    unitCostCents,
     supplierBillId: null,
     maintenanceOrderId: input.maintenanceOrderId,
     floorId: input.floorId,
@@ -1232,7 +1234,8 @@ async function issueStock(
     reason: input.reason,
     after: { supplyItemId: item.id, quantityMilli: input.quantityMilli },
   })
-  return movementId
+  // ADR-0005: o custo da baixa é quantidade × custo médio, em cêntimos.
+  return { movementId, costCents: lineNetCents(input.quantityMilli, unitCostCents) }
 }
 
 export async function consumeStock(token: string | null, input: unknown): Promise<StockBoard> {
@@ -1308,7 +1311,7 @@ export async function recordStockIssueForTenant(
   const data = parseInput(tenantStockIssueSchema, input)
   const reference = await readFinanceReference({ facilityId })
   try {
-    const movementId = await withTransaction(async (tx) =>
+    const issued = await withTransaction(async (tx) =>
       issueStock(
         tx,
         facilityId,
@@ -1325,9 +1328,33 @@ export async function recordStockIssueForTenant(
       ),
     )
     const item = (await listItemRows(facilityId)).find((row) => row.id === data.supplyItemId)
-    return { movementId, quantityMilli: item ? qtyFromDb(item.current_qty) : 0 }
+    return {
+      movementId: issued.movementId,
+      quantityMilli: item ? qtyFromDb(item.current_qty) : 0,
+      costCents: issued.costCents,
+    }
   } catch (error) {
     rethrow(error)
+  }
+}
+
+export async function readMaintenanceCatalog(ctx: TenantContext): Promise<MaintenanceCatalog> {
+  // ADR-0001: leitura pública por facilityId, para quem já validou a permissão da ordem.
+  // ADR-0002: artigos e fornecedores ficam no lar do contexto.
+  // ADR-0005: o custo médio sai em cêntimos, sem permissão de faturação.
+  const facilityId = requireFacilityId(ctx)
+  const [items, suppliers] = await Promise.all([listItemRows(facilityId), listSupplierRows(facilityId)])
+  return {
+    items: items
+      .filter((row) => row.active === true)
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        unit: row.unit,
+        quantityMilli: qtyFromDb(row.current_qty),
+        avgUnitCents: centsFromDb(row.avg_unit_cost_cents),
+      })),
+    suppliers: suppliers.map((row) => ({ id: row.id, name: row.name })),
   }
 }
 
