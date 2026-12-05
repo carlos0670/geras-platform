@@ -1,9 +1,11 @@
 # MODULE.md — Contrato Local do Módulo Receção & Famílias
 
-> Id `mod_rececao`. Rota prevista `/rececao`. Nesta fase não há rota registada nem função exportada.
+> Id `mod_rececao`. Rota `/rececao` em `src/routes/rececao.tsx`, composta por `RececaoPage.tsx`. Depende de `mod_clinica` e `mod_rh`.
 
 ## 1. Responsabilidade
-Portaria, visitas e canal familiar, incluindo a fila de webhooks. Não altera a ficha clínica nem a folha de ponto.
+Portaria, visitas e canal familiar. Não altera a ficha clínica, a folha de ponto nem a configuração do lar.
+
+A visita percorre pedido, aprovado ou recusado, entrada e saída. A portaria abre a passagem de uma visita aprovada e, ao fechar, passa a visita a saída. A entrada sem marcação e a saída de utente nascem já em entrada, com a passagem no mesmo passo. O colaborador que entra ou sai pela portaria fica no ponto com origem `portaria`, pela função pública do RH. A mensagem familiar fica no canal; no WhatsApp entra também na caixa de saída.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0002`
@@ -11,25 +13,27 @@ Portaria, visitas e canal familiar, incluindo a fila de webhooks. Não altera a 
 - `ADR-0006`
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
-- `visits`
-- `gate_passes`
-- `family_messages`
-- `webhook_inbound_queue`
-- `whatsapp_outbox`
+`visits`, `gate_passes`, `family_messages`, `whatsapp_outbox`. `webhook_inbound_queue` continua deste módulo e ainda não tem handler HTTP.
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função exportada nesta fase.
+- `readGate` / `openStaffGate` / `openResidentGate` / `openVisitGate` / `closeGate` — folha do dia
+- `readVisits` / `requestVisit` / `approveVisit` / `refuseVisit` / `cancelVisit` / `registerWalkIn` — visitas e entrada sem marcação
+- `readFamilyChannel` / `sendFamilyMessage` — canal e relatório
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
-- `mod_clinica` — consulta utentes e familiares (só via `service.ts`, ainda sem função)
-- `mod_rh` — regista ponto de colaboradores via Portaria (só via `service.ts`, ainda sem função)
+- `clinica.listResidentsForTenant` / `clinica.readResidentFileForTenant` — utentes e familiares do lar, sem permissão de clínica na chamada
+- `rh.listStaffForTenant` — colaboradores ativos, sem vencimento e sem `rh.staff.view`
+- `rh.recordAttendanceForTenant` — ponto de entrada e saída com origem `portaria`, depois de `rececao.portaria.manage`
 
 ## 6. Permissões Atómicas Utilizadas
-- `rececao.portaria.manage`
-- `rececao.visit.view`
-- `rececao.visit.manage`
-- `rececao.family.communicate`
+`rececao.portaria.manage`, `rececao.visit.view`, `rececao.visit.manage`, `rececao.family.communicate`.
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Nenhuma regra de domínio nesta fase.
-- As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
+- Sem sessão `work`, `/rececao` vai para `/login`. Sem `rececao.*`, a rota responde 403. A aba segue a permissão.
+- Cada escrita valida uma permissão atómica, filtra `facility_id` da sessão e, com vários efeitos, corre em transação com `writeAudit`.
+- Não há SQL às tabelas da clínica, do RH ou da gestão. A portaria não usa leituras `read*(token)` que exigem `config.*`.
+- Pedido segue para aprovado, recusado ou cancelado. Aprovado segue para entrada ou cancelado. Entrada segue para saída.
+- Fechar a passagem do colaborador fecha o ponto. O RH exige pelo menos um minuto entre entrada e saída; se o ponto falha, a passagem reabre.
+- A mensagem de WhatsApp grava o canal e a caixa de saída na mesma transação. Sem telefone, recusa.
+- Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
+- Prova: `tests/invariants/adr-0003-rececao.test.ts`.

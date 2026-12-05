@@ -129,6 +129,7 @@
       "id": "mod_rececao",
       "nome": "Receção & Famílias",
       "rota": "/rececao",
+      "implementacao": "Portaria, visitas e canal familiar. Lê utentes por listResidentsForTenant e regista o ponto com recordAttendanceForTenant.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0002",
