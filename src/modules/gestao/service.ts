@@ -175,6 +175,7 @@ import {
   type PriceCell,
   type Pricing,
   type RhConfig,
+  type RhReference,
   type ResidentType,
   type Room,
   type RoomStatus,
@@ -1607,4 +1608,29 @@ export async function readClinicalReference(ctx: TenantContext): Promise<Clinica
   }
 }
 
-export type { ClinicalReference } from './schemas.ts'
+export async function readRhReference(ctx: TenantContext): Promise<RhReference> {
+  // ADR-0001: leitura pública por facilityId, para quem já validou uma permissão de RH.
+  // ADR-0002: o facilityId vem do contexto, nunca de um identificador solto no corpo.
+  const facilityId = requireFacilityId(ctx)
+  const [config, holidays, roles] = await Promise.all([
+    loadRh(facilityId),
+    listHolidayRows(facilityId),
+    listAccessRoleRows(facilityId),
+  ])
+  return {
+    payrollCutoffDay: config.payrollCutoffDay,
+    scaleRetroactiveDays: config.scaleRetroactiveDays,
+    attendanceToleranceMin: config.attendanceToleranceMin,
+    nightShiftStart: config.nightShiftStart,
+    nightShiftEnd: config.nightShiftEnd,
+    overtimeDestination: config.overtimeDestination,
+    holidays: holidays.map((row) => ({ date: row.holiday_date, name: row.name })),
+    roles: roles.map((row) => ({
+      id: row.id,
+      name: row.name,
+      admin: row.code === 'admin',
+    })),
+  }
+}
+
+export type { ClinicalReference, RhReference } from './schemas.ts'

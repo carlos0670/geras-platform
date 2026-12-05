@@ -1,2 +1,327 @@
-// A escrita de domínio ainda não existe nesta fase.
-export {}
+import { z } from 'zod'
+
+const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const clock = z.string().regex(/^\d{2}:\d{2}$/)
+
+export const shiftCodes = ['M', 'T', 'N', 'D', 'G'] as const
+export const cellCodes = ['M', 'T', 'N', 'D', 'G', 'DSR', 'DSC', 'FER', 'AUS'] as const
+export const contractTypes = ['sem_termo', 'termo_certo', 'prestacao'] as const
+export const vacationStatuses = ['pedido', 'aprovado', 'recusado', 'cancelado'] as const
+export const swapStatuses = ['proposta', 'aceite', 'recusada', 'confirmada'] as const
+export const absenceKinds = ['baixa_medica', 'falta_justificada', 'falta_injustificada', 'licenca'] as const
+export const attendanceSources = ['ponto_kiosk', 'portaria', 'manual'] as const
+export const overtimeStatuses = ['pendente_aprovacao', 'aprovada', 'aprovada_parcial', 'rejeitada'] as const
+export const overtimeDecisions = ['aprovada', 'aprovada_parcial', 'rejeitada'] as const
+export const closingStatuses = ['aberto', 'em_revisao', 'fechado'] as const
+export const adjustmentKinds = ['normal', 'noturno', 'extra', 'feriado', 'falta'] as const
+export const scaleStatuses = ['rascunho', 'publicado'] as const
+
+export const shiftCodeSchema = z.enum(shiftCodes)
+export const cellCodeSchema = z.enum(cellCodes)
+export const contractTypeSchema = z.enum(contractTypes)
+export const vacationStatusSchema = z.enum(vacationStatuses)
+export const swapStatusSchema = z.enum(swapStatuses)
+export const absenceKindSchema = z.enum(absenceKinds)
+export const attendanceSourceSchema = z.enum(attendanceSources)
+export const overtimeStatusSchema = z.enum(overtimeStatuses)
+export const closingStatusSchema = z.enum(closingStatuses)
+export const scaleStatusSchema = z.enum(scaleStatuses)
+
+export type ShiftCode = z.infer<typeof shiftCodeSchema>
+export type CellCode = z.infer<typeof cellCodeSchema>
+export type ContractType = z.infer<typeof contractTypeSchema>
+export type VacationStatus = z.infer<typeof vacationStatusSchema>
+export type SwapStatus = z.infer<typeof swapStatusSchema>
+export type AbsenceKind = z.infer<typeof absenceKindSchema>
+export type AttendanceSource = z.infer<typeof attendanceSourceSchema>
+export type OvertimeStatus = z.infer<typeof overtimeStatusSchema>
+export type ClosingStatus = z.infer<typeof closingStatusSchema>
+export type AdjustmentKind = (typeof adjustmentKinds)[number]
+export type ScaleStatus = z.infer<typeof scaleStatusSchema>
+
+export const saveStaffSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  roleId: uuidSchema,
+  badgeCode: z.string().trim().min(1).max(32),
+  fullName: z.string().trim().min(1).max(160),
+  taxId: z.string().trim().max(32),
+  socialSecurityId: z.string().trim().max(32),
+  phone: z.string().trim().max(40),
+  email: z.string().trim().max(200),
+  jobTitle: z.string().trim().max(80),
+  contractType: contractTypeSchema.nullable(),
+  hiredOn: isoDate,
+  defaultShift: shiftCodeSchema.nullable(),
+  vacationLeft: z.number().int().min(0).max(30),
+  vacationPrevious: z.number().int().min(0).max(30),
+  baseSalaryCents: z.number().int().min(0).nullable(),
+  username: z.string().trim().max(64),
+})
+
+export const deactivateStaffSchema = z.strictObject({
+  staffId: uuidSchema,
+  terminatedOn: isoDate,
+  reason: z.string().trim().min(1).max(300),
+})
+
+export const scaleLookupSchema = z.strictObject({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+})
+
+export const editScaleCellSchema = scaleLookupSchema.extend({
+  staffId: uuidSchema,
+  workDate: isoDate,
+  cellCode: cellCodeSchema,
+  reason: z.string().trim().max(300),
+})
+
+export const publishScaleSchema = scaleLookupSchema
+
+export const requestVacationSchema = z.strictObject({
+  staffId: uuidSchema,
+  startsOn: isoDate,
+  endsOn: isoDate,
+})
+
+export const vacationDecisionSchema = z.strictObject({
+  requestId: uuidSchema,
+  note: z.string().trim().max(300),
+})
+
+export const rescheduleVacationSchema = z.strictObject({
+  requestId: uuidSchema,
+  startsOn: isoDate,
+  endsOn: isoDate,
+})
+
+export const proposeSwapSchema = z.strictObject({
+  proposerId: uuidSchema,
+  colleagueId: uuidSchema,
+  workDate: isoDate,
+})
+
+export const swapIdSchema = z.strictObject({
+  swapId: uuidSchema,
+})
+
+export const attendanceLookupSchema = z.strictObject({
+  refYear: z.number().int().min(2000).max(2100).nullable(),
+  refMonth: z.number().int().min(1).max(12).nullable(),
+})
+
+export const manualAttendanceSchema = z.strictObject({
+  staffId: uuidSchema,
+  workDate: isoDate,
+  clockInTime: clock,
+  clockOutTime: clock.nullable(),
+  endsNextDay: z.boolean(),
+  breakMinutes: z.number().int().min(0).max(600),
+  reason: z.string().trim().min(1).max(300),
+})
+
+export const rectifyAttendanceSchema = z.strictObject({
+  attendanceId: uuidSchema,
+  clockInTime: clock,
+  clockOutTime: clock.nullable(),
+  endsNextDay: z.boolean(),
+  breakMinutes: z.number().int().min(0).max(600),
+  reason: z.string().trim().min(1).max(300),
+})
+
+export const recordAbsenceSchema = z.strictObject({
+  staffId: uuidSchema,
+  startsOn: isoDate,
+  endsOn: isoDate,
+  kind: absenceKindSchema,
+  notes: z.string().trim().max(300),
+})
+
+export const decideOvertimeSchema = z.strictObject({
+  overtimeId: uuidSchema,
+  decision: z.enum(overtimeDecisions),
+  approvedMinutes: z.number().int().min(0).nullable(),
+  reason: z.string().trim().max(300),
+})
+
+export const closeTimesheetSchema = z.strictObject({
+  refYear: z.number().int().min(2000).max(2100),
+  refMonth: z.number().int().min(1).max(12),
+})
+
+export const adjustmentSchema = z.strictObject({
+  staffId: uuidSchema,
+  originalDate: isoDate,
+  deltaMinutes: z.number().int().min(-1440).max(1440),
+  kind: z.enum(adjustmentKinds),
+  reason: z.string().trim().min(1).max(300),
+})
+
+export const tenantAttendanceSchema = z.strictObject({
+  staffId: uuidSchema,
+  workDate: isoDate,
+  clockIn: z.string().min(1).nullable(),
+  clockOut: z.string().min(1).nullable(),
+  breakMinutes: z.number().int().min(0).max(600),
+  source: z.enum(['portaria', 'ponto_kiosk']),
+})
+
+export type StaffMember = {
+  id: string
+  badgeCode: string
+  fullName: string
+  taxId: string | null
+  socialSecurityId: string | null
+  phone: string | null
+  email: string | null
+  jobTitle: string | null
+  contractType: ContractType | null
+  hiredOn: string
+  terminatedOn: string | null
+  terminationReason: string | null
+  active: boolean
+  defaultShift: ShiftCode | null
+  vacationLeft: number
+  vacationPrevious: number
+  baseSalaryCents: number | null
+  roleId: string
+  roleName: string
+  username: string | null
+  activeSessions: number
+}
+
+export type StaffBoard = {
+  staff: StaffMember[]
+  roles: { id: string; name: string }[]
+  salaryVisible: boolean
+}
+
+export type ScaleCellView = {
+  staffId: string
+  staffName: string
+  workDate: string
+  cellCode: CellCode
+  rectified: boolean
+}
+
+export type ShiftSwapView = {
+  id: string
+  proposerId: string
+  proposerName: string
+  colleagueId: string
+  colleagueName: string
+  workDate: string
+  status: SwapStatus
+}
+
+export type ScaleBoard = {
+  year: number
+  month: number
+  status: ScaleStatus
+  periodStart: string
+  periodEnd: string
+  retroactiveDays: number
+  staff: { id: string; fullName: string; active: boolean }[]
+  cells: ScaleCellView[]
+  swaps: ShiftSwapView[]
+}
+
+export type VacationView = {
+  id: string
+  staffId: string
+  staffName: string
+  startsOn: string
+  endsOn: string
+  businessDays: number
+  status: VacationStatus
+  decisionNote: string | null
+}
+
+export type VacationBoard = {
+  requests: VacationView[]
+  staff: { id: string; fullName: string; vacationLeft: number; vacationPrevious: number; active: boolean }[]
+}
+
+export type AbsenceView = {
+  id: string
+  staffId: string
+  staffName: string
+  startsOn: string
+  endsOn: string
+  kind: AbsenceKind
+  notes: string | null
+}
+
+export type AttendanceView = {
+  id: string
+  staffId: string
+  staffName: string
+  workDate: string
+  clockIn: string
+  clockOut: string | null
+  breakMinutes: number
+  source: AttendanceSource
+  editReason: string | null
+  rectified: boolean
+}
+
+export type OvertimeView = {
+  id: string
+  staffId: string
+  staffName: string
+  workDate: string
+  detectedMinutes: number
+  approvedMinutes: number | null
+  status: OvertimeStatus
+  destination: 'payment' | 'hour_bank'
+}
+
+export type ClosingLineView = {
+  staffName: string
+  daysWorked: number
+  normalMinutes: number
+  nightMinutes: number
+  sundayHolidayMinutes: number
+  approvedOvertimeMin: number
+  vacationDays: number
+  justifiedAbsenceDays: number
+  unjustifiedAbsenceDays: number
+  estimatedCostCents: number | null
+}
+
+export type ClosingView = {
+  refYear: number
+  refMonth: number
+  periodStart: string
+  periodEnd: string
+  status: ClosingStatus
+  lines: ClosingLineView[]
+}
+
+export type DivergenceView = {
+  staffName: string
+  workDate: string
+  detail: string
+}
+
+export type AttendanceBoard = {
+  refYear: number
+  refMonth: number
+  periodStart: string
+  periodEnd: string
+  cutoffDay: number
+  toleranceMin: number
+  records: AttendanceView[]
+  overtime: OvertimeView[]
+  absences: AbsenceView[]
+  closing: ClosingView | null
+  divergences: DivergenceView[]
+  staff: { id: string; fullName: string; active: boolean }[]
+  salaryVisible: boolean
+}
+
+export type TenantAttendanceResult = {
+  attendanceId: string
+  overtimeMinutes: number
+}

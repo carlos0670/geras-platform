@@ -21,6 +21,7 @@ A ficha (`config.facility.manage`) grava dados, quatro cores, logótipo, feriado
 - `readClinicalSettings` / `saveClinicalSettings` — modo SOAP e limiares, com auditoria na gravação
 - `readClinicalReference(ctx)` — modo SOAP, limiares, quartos e tipos de utente por `{ facilityId }`, sem permissão `config.*`
 - `readRhConfig` / `saveRhConfig` — corte, janela, destino e aprovadores de horas extra, com auditoria na gravação
+- `readRhReference(ctx)` — corte, tolerância, janela, destino, feriados e perfis por `{ facilityId }`, sem permissão `config.*`
 - `readAccessProfiles` / `saveAccessProfile` / `removeAccessProfile` — perfis editáveis, com auditoria na gravação
 - `readDevices` / `registerDevice` / `setDeviceStatus` — aparelhos, token só uma vez, com auditoria na mudança
 - `readIntegrations` / `saveIntegration` — chave cifrada e hint, com auditoria na gravação

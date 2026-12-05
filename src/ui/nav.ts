@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 
 type InactiveTo = '/visao-geral' | '/rececao' | '/estrutura' | '/rh' | '/financeiro'
-type RoutedTo = '/clinica' | '/configuracao'
+type RoutedTo = '/clinica' | '/rh' | '/configuracao'
 
 type InactiveNavItem = {
   label: string
@@ -41,7 +41,7 @@ export const APP_NAV: AppNavItem[] = [
     permissionPrefixes: ['estrutura.', 'maintenance.'],
     routed: false,
   },
-  { label: 'Equipa e RH', to: '/rh', icon: Users, permissionPrefixes: ['rh.'], routed: false },
+  { label: 'Equipa e RH', to: '/rh', icon: Users, permissionPrefixes: ['rh.'], routed: true },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, permissionPrefixes: ['financeiro.'], routed: false },
   { label: 'Configuração', to: '/configuracao', icon: Settings, permissionPrefixes: ['config.'], routed: true },
 ]
