@@ -223,6 +223,66 @@ export type FacilityHoliday = {
   scope: HolidayScope
 }
 
+export const clinicalNoteModes = ['formal', 'simplificado'] as const
+
+export const clinicalNoteModeSchema = z.enum(clinicalNoteModes)
+
+export type ClinicalNoteMode = z.infer<typeof clinicalNoteModeSchema>
+
+const vitalHigh = (min: number, max: number) => z.number().int().min(min).max(max)
+
+export const saveClinicalSettingsSchema = z.strictObject({
+  clinicalNoteMode: clinicalNoteModeSchema,
+  vitalSysHigh: vitalHigh(90, 250),
+  vitalSysLow: vitalHigh(50, 140),
+  vitalDiaHigh: vitalHigh(50, 160),
+  vitalGlucoseHigh: vitalHigh(100, 500),
+  vitalGlucoseLow: vitalHigh(40, 120),
+  vitalTempHighTenths: vitalHigh(350, 420),
+})
+
+export const overtimeDestinations = ['payment', 'hour_bank'] as const
+
+export const overtimeDestinationSchema = z.enum(overtimeDestinations)
+
+export type OvertimeDestination = z.infer<typeof overtimeDestinationSchema>
+
+export const saveRhConfigSchema = z.strictObject({
+  payrollCutoffDay: z.number().int().min(1).max(31),
+  scaleRetroactiveDays: z.number().int().min(0).max(31),
+  attendanceToleranceMin: z.number().int().min(0).max(60),
+  nightShiftStart: timeField,
+  nightShiftEnd: timeField,
+  overtimeDestination: overtimeDestinationSchema,
+  approverRoleIds: z.array(uuidSchema).max(40),
+})
+
+export type ClinicalSettings = {
+  clinicalNoteMode: ClinicalNoteMode
+  vitalSysHigh: number
+  vitalSysLow: number
+  vitalDiaHigh: number
+  vitalGlucoseHigh: number
+  vitalGlucoseLow: number
+  vitalTempHighTenths: number
+}
+
+export type OvertimeRole = {
+  id: string
+  name: string
+  approver: boolean
+}
+
+export type RhConfig = {
+  payrollCutoffDay: number
+  scaleRetroactiveDays: number
+  attendanceToleranceMin: number
+  nightShiftStart: string
+  nightShiftEnd: string
+  overtimeDestination: OvertimeDestination
+  roles: OvertimeRole[]
+}
+
 export type FacilityIdentity = {
   name: string
   legalName: string | null

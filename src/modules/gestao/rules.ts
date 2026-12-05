@@ -1,12 +1,22 @@
 import { HttpError } from '../../core/auth/http-error.ts'
-import { roomStatuses, type HolidayScope, type LogoUpload, type RoomStatus } from './schemas.ts'
+import {
+  clinicalNoteModes,
+  overtimeDestinations,
+  roomStatuses,
+  type ClinicalNoteMode,
+  type HolidayScope,
+  type LogoUpload,
+  type OvertimeDestination,
+  type RoomStatus,
+} from './schemas.ts'
+
+export { assertPayrollCutoffDay, payrollWindow } from './cycle.ts'
 
 const MAX_LOGO_BYTES = 1_500_000
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-
 function matchesMagic(mimeType: LogoUpload['mimeType'], bytes: Buffer): boolean {
-  if (mimeType === 'image/png') return bytes.length >= PNG.length && bytes.subarray(0, PNG.length).equals(PNG)
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  if (mimeType === 'image/png') return bytes.length >= png.length && bytes.subarray(0, png.length).equals(png)
   if (mimeType === 'image/jpeg') return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
   return bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
 }
@@ -73,6 +83,63 @@ export function centsFromDb(value: string | number): number {
   if (typeof value === 'number') return assertCents(value)
   if (/^\d+$/.test(value)) return assertCents(Number(value))
   throw new HttpError(400, 'valor inválido')
+}
+
+function assertWhole(value: number, min: number, max: number, message: string): number {
+  if (!Number.isInteger(value) || value < min || value > max) throw new HttpError(400, message)
+  return value
+}
+
+export function assertClinicalMode(value: string): ClinicalNoteMode {
+  if ((clinicalNoteModes as readonly string[]).includes(value)) return value as ClinicalNoteMode
+  throw new HttpError(400, 'modo SOAP inválido')
+}
+
+export type VitalThresholds = {
+  sysHigh: number
+  sysLow: number
+  diaHigh: number
+  glucoseHigh: number
+  glucoseLow: number
+  tempHighTenths: number
+}
+
+export function assertVitalThresholds(input: VitalThresholds): VitalThresholds {
+  assertWhole(input.sysHigh, 90, 250, 'limiar de tensão inválido')
+  assertWhole(input.sysLow, 50, 140, 'limiar de tensão inválido')
+  assertWhole(input.diaHigh, 50, 160, 'limiar de tensão inválido')
+  if (input.sysHigh <= input.sysLow) throw new HttpError(400, 'limiar de tensão inválido')
+  assertWhole(input.glucoseHigh, 100, 500, 'limiar de glicemia inválido')
+  assertWhole(input.glucoseLow, 40, 120, 'limiar de glicemia inválido')
+  if (input.glucoseHigh <= input.glucoseLow) throw new HttpError(400, 'limiar de glicemia inválido')
+  assertWhole(input.tempHighTenths, 350, 420, 'limiar de temperatura inválido')
+  return input
+}
+
+export function assertScaleRetroactiveDays(value: number): number {
+  return assertWhole(value, 0, 31, 'dias retroativos inválidos')
+}
+
+export function assertAttendanceToleranceMin(value: number): number {
+  return assertWhole(value, 0, 60, 'tolerância inválida')
+}
+
+const clock = /^([01]\d|2[0-3]):[0-5]\d$/
+
+export function assertNightWindow(start: string, end: string): { start: string; end: string } {
+  if (!clock.test(start) || !clock.test(end) || start === end) throw new HttpError(400, 'janela noturna inválida')
+  return { start, end }
+}
+
+export function assertOvertimeDestination(value: string): OvertimeDestination {
+  if ((overtimeDestinations as readonly string[]).includes(value)) return value as OvertimeDestination
+  throw new HttpError(400, 'destino de horas extra inválido')
+}
+
+export function assertApproverRoleIds(ids: readonly string[]): string[] {
+  const normalized = ids.map((id) => id.toLowerCase())
+  if (new Set(normalized).size !== normalized.length) throw new HttpError(400, 'perfil repetido')
+  return normalized
 }
 
 // Piso cujo tipo tem allows_residents = false nunca admite alojamento de utentes.
