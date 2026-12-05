@@ -1,14 +1,26 @@
 import { createServerFn } from '@tanstack/react-start'
-import { setCookie, setResponseStatus } from '@tanstack/react-start/server'
+import { getCookie, setCookie, setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { loadEnv } from '../../config/env.ts'
 import { authenticate } from './authenticate.ts'
 import { HttpError } from './http-error.ts'
-import { sessionCookie } from './session-middleware.ts'
+import { readSession, SESSION_COOKIE, sessionCookie } from './session-middleware.ts'
 
 const loginInput = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+})
+
+export const getWorkSession = createServerFn({ method: 'GET' }).handler(async () => {
+  const token = getCookie(SESSION_COOKIE) ?? null
+  if (!token) return { authenticated: false as const }
+  try {
+    const session = await readSession(token)
+    if (session.area !== 'work') return { authenticated: false as const }
+    return { authenticated: true as const }
+  } catch {
+    return { authenticated: false as const }
+  }
 })
 
 export const loginWork = createServerFn({ method: 'POST' })

@@ -5,6 +5,10 @@ import {
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
+import '@fontsource/ibm-plex-sans/400.css'
+import '@fontsource/ibm-plex-sans/500.css'
+import '@fontsource/ibm-plex-sans/600.css'
+import '@fontsource/ibm-plex-sans/700.css'
 import tokensCss from '../ui/tokens.css?url'
 
 export const Route = createRootRoute({

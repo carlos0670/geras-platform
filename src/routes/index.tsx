@@ -1,9 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/')({
-  component: BlankPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/login' })
+  },
 })
-
-function BlankPage() {
-  return <main />
-}
