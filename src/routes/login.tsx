@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { getWorkContext, loginWork } from '../core/auth/login.ts'
-import { hasConfigAccess } from '../core/rbac/permissions.ts'
 import { AppShell, EmptyWorkspace } from '../ui/AppShell.tsx'
+import { firstAccessiblePath } from '../ui/nav.ts'
 import { Btn } from '../ui/Btn.tsx'
 import { Field } from '../ui/Field.tsx'
 import { Notice } from '../ui/Notice.tsx'
@@ -12,9 +12,8 @@ import { PineLogo } from '../ui/PineLogo.tsx'
 export const Route = createFileRoute('/login')({
   beforeLoad: async () => {
     const context = await getWorkContext()
-    if (context.authenticated && hasConfigAccess(context.permissions)) {
-      throw redirect({ to: '/configuracao' })
-    }
+    const destination = context.authenticated ? firstAccessiblePath(context.permissions) : null
+    if (destination) throw redirect({ to: destination })
     return { work: context }
   },
   loader: ({ context }) => context.work,
@@ -53,6 +52,8 @@ function LoginForm() {
       </section>
       <section className="flex items-center justify-center bg-paper px-6 py-12">
         <form
+          method="post"
+          action="/login"
           className="flex w-full max-w-md flex-col gap-4 rounded-2xl bg-sand p-8"
           onSubmit={async (event) => {
             event.preventDefault()
@@ -65,8 +66,9 @@ function LoginForm() {
               return
             }
             const context = await loadContext()
-            if (context.authenticated && hasConfigAccess(context.permissions)) {
-              await router.navigate({ to: '/configuracao' })
+            const destination = context.authenticated ? firstAccessiblePath(context.permissions) : null
+            if (destination) {
+              await router.navigate({ to: destination })
               return
             }
             await router.invalidate()

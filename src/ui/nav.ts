@@ -9,29 +9,30 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-type NavTarget = '/visao-geral' | '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro'
+type InactiveTo = '/visao-geral' | '/rececao' | '/estrutura' | '/rh' | '/financeiro'
+type RoutedTo = '/clinica' | '/configuracao'
 
 type InactiveNavItem = {
   label: string
-  to: NavTarget
+  to: InactiveTo
   icon: LucideIcon
   permissionPrefixes: readonly string[]
   routed: false
 }
 
-type ConfigNavItem = {
+type RoutedNavItem = {
   label: string
-  to: '/configuracao'
+  to: RoutedTo
   icon: LucideIcon
   permissionPrefixes: readonly string[]
   routed: true
 }
 
-export type AppNavItem = InactiveNavItem | ConfigNavItem
+export type AppNavItem = InactiveNavItem | RoutedNavItem
 
 export const APP_NAV: AppNavItem[] = [
   { label: 'Visão Geral', to: '/visao-geral', icon: LayoutDashboard, permissionPrefixes: ['dashboard.'], routed: false },
-  { label: 'Utentes e Clínica', to: '/clinica', icon: Stethoscope, permissionPrefixes: ['clinica.'], routed: false },
+  { label: 'Utentes e Clínica', to: '/clinica', icon: Stethoscope, permissionPrefixes: ['clinica.'], routed: true },
   { label: 'Receção e Famílias', to: '/rececao', icon: DoorOpen, permissionPrefixes: ['rececao.'], routed: false },
   {
     label: 'Instalações',
@@ -47,4 +48,11 @@ export const APP_NAV: AppNavItem[] = [
 
 export function navItemVisible(item: AppNavItem, permissions: readonly string[]): boolean {
   return item.permissionPrefixes.some((prefix) => permissions.some((permission) => permission.startsWith(prefix)))
+}
+
+export function firstAccessiblePath(permissions: readonly string[]): RoutedTo | null {
+  for (const item of APP_NAV) {
+    if (item.routed && navItemVisible(item, permissions)) return item.to
+  }
+  return null
 }

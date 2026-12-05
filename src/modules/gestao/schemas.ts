@@ -413,3 +413,25 @@ export type AuditEntry = {
 export type AuditTrail = {
   entries: AuditEntry[]
 }
+
+export type ClinicalReferenceRoom = {
+  id: string
+  floorCode: string
+  floorName: string
+  allowsResidents: boolean
+  roomTypeName: string
+  code: string
+  capacity: number
+  status: RoomStatus
+}
+
+export type ClinicalReferenceType = {
+  id: string
+  name: string
+  active: boolean
+}
+
+export type ClinicalReference = ClinicalSettings & {
+  rooms: ClinicalReferenceRoom[]
+  residentTypes: ClinicalReferenceType[]
+}
