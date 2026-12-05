@@ -19,7 +19,7 @@
       "id": "mod_gestao",
       "nome": "Configuração do Lar & Núcleo",
       "rota": "/configuracao",
-      "implementacao": "M1.3: espaços e alojamento (tipos de piso, pisos, tipos de quarto e quartos); piso sem allows_residents não aloja utentes",
+      "implementacao": "M1.4: tipos de utente, matriz de mensalidades em cêntimos e catálogo de extras",
       "tipo": "core",
       "adrs": [
         "ADR-0001",

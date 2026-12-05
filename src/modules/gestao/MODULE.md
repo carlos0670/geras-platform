@@ -9,6 +9,8 @@ A fatia M1.2 edita a aba Dados do Lar & Identidade: dados institucionais, quatro
 
 A fatia M1.3 edita a aba Espaços & Alojamento: `floor_types`, `floors`, `room_types` e `rooms`. A permissão `config.spaces.manage` valida-se antes de qualquer leitura ou escrita. Um piso cujo tipo tem `allows_residents = false` não admite quartos com lotação acima de zero nem estado `ocupado`. Não há SQL para tabelas de outros módulos.
 
+A fatia M1.4 edita a aba Tipos de Utente & Preçário: `resident_types`, `pricing_matrix` e `extra_service_catalog`. A permissão `config.pricing.manage` valida-se antes de qualquer leitura ou escrita. Mensalidades e extras gravam-se em cêntimos inteiros (`monthly_cents`, `default_cents`) e o IVA em pontos base (`tax_rate_bps`). A matriz cruza o tipo de quarto já existente com o tipo de utente do mesmo lar. Não há SQL para tabelas de outros módulos.
+
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001`
 - `ADR-0002`
@@ -44,6 +46,10 @@ A fatia M1.3 edita a aba Espaços & Alojamento: `floor_types`, `floors`, `room_t
 - `saveFloor(token, input)` — cria ou atualiza um piso, com auditoria
 - `saveRoomType(token, input)` — cria ou atualiza um tipo de quarto, com auditoria
 - `saveRoom(token, input)` — cria ou atualiza um quarto, com auditoria
+- `readPricing(token)` — lê tipos de utente, tipos de quarto, matriz e extras do lar da sessão
+- `saveResidentType(token, input)` — cria ou atualiza um tipo de utente, com auditoria
+- `savePrice(token, input)` — cria ou atualiza uma célula da matriz em cêntimos, com auditoria
+- `saveExtra(token, input)` — cria ou atualiza um extra padrão em cêntimos, com auditoria
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - Nenhuma.
@@ -66,4 +72,7 @@ A fatia M1.3 edita a aba Espaços & Alojamento: `floor_types`, `floors`, `room_t
 - A escrita filtra `facility_id` da sessão, corre em transação com `writeAudit` e não altera a coluna `active` nem `facility_settings`.
 - Sem `config.spaces.manage`, os espaços não se leem nem se gravam (401/403) e a base não muda.
 - Piso com `allows_residents = false` rejeita quarto com lotação acima de zero ou estado `ocupado`. A mesma recusa vale ao retirar o alojamento de um tipo, ou ao mudar um piso para esse tipo, enquanto existir um quarto nessas condições.
-- Prova: `tests/invariants/adr-0003-facility-identity.test.ts` e `tests/invariants/adr-0003-spaces.test.ts`.
+- Sem `config.pricing.manage`, o preçário não se lê nem se grava (401/403) e a base não muda.
+- Um valor monetário que não seja inteiro em cêntimos é recusado. `monthly_cents` e `default_cents` permanecem inteiros.
+- A célula da matriz só liga tipos de quarto e de utente do mesmo lar.
+- Prova: `tests/invariants/adr-0003-facility-identity.test.ts`, `tests/invariants/adr-0003-spaces.test.ts` e `tests/invariants/adr-0005-pricing.test.ts`.
