@@ -1031,3 +1031,339 @@ export async function replaceOvertimeApprovers(
     after: afterRows.map((row) => row.role_id),
   }
 }
+
+export type AccessRoleRow = {
+  id: string
+  code: string
+  name: string
+  is_system: boolean
+  permissions: string[] | null
+}
+
+export type DeviceRow = {
+  id: string
+  device_kind: string
+  label: string
+  status: string
+  last_seen_at: string | null
+}
+
+export type IntegrationRow = {
+  id: string
+  category: string
+  provider: string
+  environment: string
+  enabled: boolean
+  config_public_json: unknown
+  secrets_hint: string | null
+  has_secret: boolean
+}
+
+export type AuditRow = {
+  id: string
+  action: string
+  entity_type: string
+  entity_id: string | null
+  reason: string | null
+  created_at: string
+}
+
+const integrationPublicColumns = `
+  id, category, provider, environment, enabled, config_public_json, secrets_hint,
+  (secrets_ciphertext IS NOT NULL) AS has_secret
+`
+
+export async function listAccessRoleRows(facilityId: string): Promise<AccessRoleRow[]> {
+  // ADR-0002: perfis e permissões do lar da sessão.
+  return query<AccessRoleRow>(
+    { facilityId },
+    `SELECT r.id, r.code, r.name, r.is_system,
+            COALESCE(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}') AS permissions
+     FROM roles r
+     LEFT JOIN role_permissions rp
+       ON rp.facility_id = r.facility_id
+      AND rp.role_id = r.id
+     WHERE r.facility_id = $1
+     GROUP BY r.id, r.code, r.name, r.is_system
+     ORDER BY r.name`,
+  )
+}
+
+export async function lockAccessRole(
+  tx: Transaction,
+  facilityId: string,
+  roleId: string,
+): Promise<Omit<AccessRoleRow, 'permissions'> | null> {
+  const rows = await queryInTransaction<Omit<AccessRoleRow, 'permissions'>>(
+    tx,
+    { facilityId },
+    `SELECT id, code, name, is_system
+     FROM roles
+     WHERE facility_id = $1 AND id = $2
+     FOR UPDATE`,
+    [roleId],
+  )
+  return rows.length === 1 ? rows[0]! : null
+}
+
+export async function lockAdminRoleIds(tx: Transaction, facilityId: string): Promise<string[]> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `SELECT id
+     FROM roles
+     WHERE facility_id = $1 AND code = 'admin'
+     FOR UPDATE`,
+  )
+  return rows.map((row) => row.id)
+}
+
+export async function insertAccessRole(
+  tx: Transaction,
+  facilityId: string,
+  input: { code: string; name: string },
+): Promise<Omit<AccessRoleRow, 'permissions'> | null> {
+  const rows = await queryInTransaction<Omit<AccessRoleRow, 'permissions'>>(
+    tx,
+    { facilityId },
+    `INSERT INTO roles (facility_id, code, name, is_system)
+     VALUES ($1, $2, $3, FALSE)
+     RETURNING id, code, name, is_system`,
+    [input.code, input.name],
+  )
+  return rows[0] ?? null
+}
+
+export async function updateAccessRole(
+  tx: Transaction,
+  facilityId: string,
+  roleId: string,
+  input: { code: string; name: string },
+): Promise<Omit<AccessRoleRow, 'permissions'> | null> {
+  const rows = await queryInTransaction<Omit<AccessRoleRow, 'permissions'>>(
+    tx,
+    { facilityId },
+    `UPDATE roles
+     SET code = $3, name = $4
+     WHERE facility_id = $1 AND id = $2
+     RETURNING id, code, name, is_system`,
+    [roleId, input.code, input.name],
+  )
+  return rows[0] ?? null
+}
+
+export async function deleteAccessRole(tx: Transaction, facilityId: string, roleId: string): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `DELETE FROM roles
+     WHERE facility_id = $1 AND id = $2 AND is_system = FALSE
+     RETURNING id`,
+    [roleId],
+  )
+  return rows.length === 1
+}
+
+export async function replaceRolePermissions(
+  tx: Transaction,
+  facilityId: string,
+  roleId: string,
+  permissions: readonly string[],
+): Promise<{ before: string[]; after: string[] }> {
+  // ADR-0007: rh.overtime.approve não se altera neste ecrã.
+  const beforeRows = await queryInTransaction<{ permission: string }>(
+    tx,
+    { facilityId },
+    `SELECT permission
+     FROM role_permissions
+     WHERE facility_id = $1 AND role_id = $2
+     ORDER BY permission
+     FOR UPDATE`,
+    [roleId],
+  )
+  await queryInTransaction(
+    tx,
+    { facilityId },
+    `DELETE FROM role_permissions
+     WHERE facility_id = $1
+       AND role_id = $2
+       AND permission <> 'rh.overtime.approve'`,
+    [roleId],
+  )
+  if (permissions.length > 0) {
+    await queryInTransaction(
+      tx,
+      { facilityId },
+      `INSERT INTO role_permissions (facility_id, role_id, permission)
+       SELECT $1, $2, item.permission
+       FROM unnest($3::text[]) AS item(permission)
+       WHERE item.permission <> 'rh.overtime.approve'`,
+      [roleId, permissions],
+    )
+  }
+  const afterRows = await queryInTransaction<{ permission: string }>(
+    tx,
+    { facilityId },
+    `SELECT permission
+     FROM role_permissions
+     WHERE facility_id = $1 AND role_id = $2
+     ORDER BY permission`,
+    [roleId],
+  )
+  return {
+    before: beforeRows.map((row) => row.permission),
+    after: afterRows.map((row) => row.permission),
+  }
+}
+
+export async function listDeviceRows(facilityId: string): Promise<DeviceRow[]> {
+  // ADR-0002: aparelhos do lar da sessão. O token fica só como hash.
+  return query<DeviceRow>(
+    { facilityId },
+    `SELECT id, device_kind, label, status,
+            to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at
+     FROM kiosk_devices
+     WHERE facility_id = $1
+     ORDER BY label, id`,
+  )
+}
+
+export async function insertDevice(
+  tx: Transaction,
+  facilityId: string,
+  input: { deviceKind: string; label: string; tokenHash: string },
+): Promise<DeviceRow | null> {
+  const rows = await queryInTransaction<DeviceRow>(
+    tx,
+    { facilityId },
+    `INSERT INTO kiosk_devices (facility_id, device_kind, label, token_hash, status)
+     VALUES ($1, $2, $3, $4, 'pending')
+     RETURNING id, device_kind, label, status,
+               to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at`,
+    [input.deviceKind, input.label, input.tokenHash],
+  )
+  return rows[0] ?? null
+}
+
+export async function lockDevice(tx: Transaction, facilityId: string, deviceId: string): Promise<DeviceRow | null> {
+  const rows = await queryInTransaction<DeviceRow>(
+    tx,
+    { facilityId },
+    `SELECT id, device_kind, label, status,
+            to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at
+     FROM kiosk_devices
+     WHERE facility_id = $1 AND id = $2
+     FOR UPDATE`,
+    [deviceId],
+  )
+  return rows.length === 1 ? rows[0]! : null
+}
+
+export async function updateDeviceStatus(
+  tx: Transaction,
+  facilityId: string,
+  deviceId: string,
+  status: string,
+): Promise<DeviceRow | null> {
+  const rows = await queryInTransaction<DeviceRow>(
+    tx,
+    { facilityId },
+    `UPDATE kiosk_devices
+     SET status = $3
+     WHERE facility_id = $1 AND id = $2
+     RETURNING id, device_kind, label, status,
+               to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at`,
+    [deviceId, status],
+  )
+  return rows[0] ?? null
+}
+
+export async function listIntegrationRows(facilityId: string): Promise<IntegrationRow[]> {
+  // ADR-0005: a leitura não traz ciphertext, iv nem auth tag.
+  return query<IntegrationRow>(
+    { facilityId },
+    `SELECT ${integrationPublicColumns}
+     FROM facility_integrations
+     WHERE facility_id = $1
+     ORDER BY category`,
+  )
+}
+
+export async function lockIntegration(
+  tx: Transaction,
+  facilityId: string,
+  category: string,
+): Promise<IntegrationRow | null> {
+  const rows = await queryInTransaction<IntegrationRow>(
+    tx,
+    { facilityId },
+    `SELECT ${integrationPublicColumns}
+     FROM facility_integrations
+     WHERE facility_id = $1 AND category = $2
+     FOR UPDATE`,
+    [category],
+  )
+  return rows.length === 1 ? rows[0]! : null
+}
+
+export async function upsertIntegration(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    category: string
+    provider: string
+    environment: string
+    enabled: boolean
+    configPublic: Record<string, string>
+    ciphertext: Buffer | null
+    iv: Buffer | null
+    authTag: Buffer | null
+    hint: string | null
+  },
+): Promise<IntegrationRow | null> {
+  // ADR-0005: grava o segredo já cifrado com AES-256-GCM. Sem chave nova, mantém a anterior.
+  const rows = await queryInTransaction<IntegrationRow>(
+    tx,
+    { facilityId },
+    `INSERT INTO facility_integrations (
+       facility_id, category, provider, environment, enabled, config_public_json,
+       secrets_ciphertext, secrets_iv, secrets_auth_tag, secrets_hint, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, now())
+     ON CONFLICT (facility_id, category) DO UPDATE SET
+       provider = EXCLUDED.provider,
+       environment = EXCLUDED.environment,
+       enabled = EXCLUDED.enabled,
+       config_public_json = EXCLUDED.config_public_json,
+       secrets_ciphertext = COALESCE(EXCLUDED.secrets_ciphertext, facility_integrations.secrets_ciphertext),
+       secrets_iv = COALESCE(EXCLUDED.secrets_iv, facility_integrations.secrets_iv),
+       secrets_auth_tag = COALESCE(EXCLUDED.secrets_auth_tag, facility_integrations.secrets_auth_tag),
+       secrets_hint = COALESCE(EXCLUDED.secrets_hint, facility_integrations.secrets_hint),
+       updated_at = now()
+     RETURNING ${integrationPublicColumns}`,
+    [
+      input.category,
+      input.provider,
+      input.environment,
+      input.enabled,
+      JSON.stringify(input.configPublic),
+      input.ciphertext,
+      input.iv,
+      input.authTag,
+      input.hint,
+    ],
+  )
+  return rows[0] ?? null
+}
+
+export async function listAuditRows(facilityId: string): Promise<AuditRow[]> {
+  // ADR-0002: a trilha lida é a do lar da sessão. Sem o JSON, para não ecoar segredos.
+  return query<AuditRow>(
+    { facilityId },
+    `SELECT id, action, entity_type, entity_id::text, reason,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+     FROM audit_log
+     WHERE facility_id = $1
+     ORDER BY created_at DESC, id DESC
+     LIMIT 40`,
+  )
+}

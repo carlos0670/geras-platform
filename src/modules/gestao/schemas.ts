@@ -300,3 +300,114 @@ export type FacilityIdentity = {
   logo: { url: string; originalName: string } | null
   holidays: FacilityHoliday[]
 }
+
+export const integrationCategories = ['payment_gateway', 'fiscal', 'whatsapp'] as const
+
+export const integrationCategorySchema = z.enum(integrationCategories)
+
+export type IntegrationCategory = z.infer<typeof integrationCategorySchema>
+
+export const integrationEnvironments = ['sandbox', 'production'] as const
+
+export const integrationEnvironmentSchema = z.enum(integrationEnvironments)
+
+export type IntegrationEnvironment = z.infer<typeof integrationEnvironmentSchema>
+
+export const deviceKinds = ['pda', 'attendance'] as const
+
+export const deviceKindSchema = z.enum(deviceKinds)
+
+export type DeviceKind = z.infer<typeof deviceKindSchema>
+
+export const deviceStatuses = ['pending', 'authorized', 'refused', 'revoked'] as const
+
+export const deviceStatusSchema = z.enum(deviceStatuses)
+
+export type DeviceStatus = z.infer<typeof deviceStatusSchema>
+
+const roleCodeSchema = z.string().trim().regex(/^[a-z][a-z0-9_]{1,31}$/)
+
+export const saveAccessProfileSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  code: roleCodeSchema,
+  name: z.string().trim().min(1).max(80),
+  permissions: z.array(z.string().trim().min(1).max(80)).max(60),
+})
+
+export const removeAccessProfileSchema = z.strictObject({
+  roleId: uuidSchema,
+})
+
+export const registerDeviceSchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  deviceKind: deviceKindSchema,
+})
+
+export const setDeviceStatusSchema = z.strictObject({
+  deviceId: uuidSchema,
+  status: z.enum(['authorized', 'refused', 'revoked']),
+})
+
+export const saveIntegrationSchema = z.strictObject({
+  category: integrationCategorySchema,
+  provider: z.string().trim().regex(/^[a-z][a-z0-9_]{0,39}$/),
+  environment: integrationEnvironmentSchema,
+  enabled: z.boolean(),
+  configPublic: z.record(z.string(), z.string()),
+  secret: z.string().max(400).optional(),
+})
+
+export type AccessRole = {
+  id: string
+  code: string
+  name: string
+  system: boolean
+  permissions: string[]
+}
+
+export type AccessProfiles = {
+  roles: AccessRole[]
+}
+
+export type KioskDevice = {
+  id: string
+  deviceKind: DeviceKind
+  label: string
+  status: DeviceStatus
+  lastSeenAt: string | null
+}
+
+export type DeviceList = {
+  devices: KioskDevice[]
+}
+
+export type DeviceRegistration = DeviceList & {
+  pairingToken: string
+}
+
+export type IntegrationSlot = {
+  category: IntegrationCategory
+  provider: string | null
+  environment: IntegrationEnvironment
+  enabled: boolean
+  configPublic: Record<string, string>
+  secretsHint: string | null
+  configured: boolean
+}
+
+export type IntegrationList = {
+  integrations: IntegrationSlot[]
+}
+
+export type AuditEntry = {
+  id: string
+  action: string
+  entityType: string
+  entityId: string | null
+  reason: string | null
+  createdAt: string
+}
+
+export type AuditTrail = {
+  entries: AuditEntry[]
+}
