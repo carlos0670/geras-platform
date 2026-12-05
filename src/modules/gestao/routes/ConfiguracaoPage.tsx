@@ -1,0 +1,74 @@
+import { useState } from 'react'
+import { Settings } from 'lucide-react'
+import type { Permission } from '../../../core/rbac/permissions.ts'
+
+const CONFIG_TABS = [
+  {
+    id: 'identidade',
+    title: 'Dados do Lar & Identidade',
+    permissions: ['config.facility.manage'],
+  },
+  {
+    id: 'espacos',
+    title: 'Espaços & Alojamento',
+    permissions: ['config.spaces.manage'],
+  },
+  {
+    id: 'precario',
+    title: 'Tipos de Utente & Preçário',
+    permissions: ['config.pricing.manage'],
+  },
+  {
+    id: 'clinica-rh',
+    title: 'Clínica & RH',
+    permissions: ['config.clinical_mode.manage', 'config.rbac.manage'],
+  },
+  {
+    id: 'acessos',
+    title: 'Acessos, PDA & Integrações',
+    permissions: ['config.rbac.manage', 'config.devices.manage', 'config.integrations.manage', 'config.audit.view'],
+  },
+] as const
+
+export function ConfiguracaoPage({ permissions }: { permissions: readonly Permission[] }) {
+  const tabs = CONFIG_TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
+  const [selected, setSelected] = useState<(typeof CONFIG_TABS)[number]['id'] | null>(null)
+  const active = tabs.find((tab) => tab.id === selected) ?? tabs[0]
+  if (!active) return null
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center gap-2">
+        <Settings className="size-5 text-pine" aria-hidden="true" />
+        <h1 className="text-2xl">Configuração do Lar</h1>
+      </div>
+      <div role="tablist" aria-label="Configuração do lar" className="flex flex-wrap gap-2">
+        {tabs.map((tab) => {
+          const current = tab.id === active.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`config-tab-${tab.id}`}
+              aria-selected={current}
+              aria-controls={`config-panel-${tab.id}`}
+              className={`h-10 rounded-lg px-3 text-sm font-medium ${current ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              onClick={() => setSelected(tab.id)}
+            >
+              {tab.title}
+            </button>
+          )
+        })}
+      </div>
+      <section
+        role="tabpanel"
+        id={`config-panel-${active.id}`}
+        aria-labelledby={`config-tab-${active.id}`}
+        className="rounded-xl border border-line bg-sand p-6"
+      >
+        <h2 className="text-xl">{active.title}</h2>
+      </section>
+    </div>
+  )
+}

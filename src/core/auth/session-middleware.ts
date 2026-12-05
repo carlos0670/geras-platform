@@ -133,6 +133,17 @@ export async function readSession(token: string | null): Promise<SessionRecord> 
   }
 }
 
+export async function revokeSession(session: Pick<SessionRecord, 'id' | 'facilityId'>): Promise<void> {
+  const facilityId = requireFacilityId({ facilityId: session.facilityId })
+  // ADR-0002: a revogação fica presa à facility da sessão.
+  await getPool().query(
+    `UPDATE staff_sessions
+     SET revoked_at = now()
+     WHERE id = $1 AND facility_id = $2`,
+    [session.id, facilityId],
+  )
+}
+
 export function applySessionCookie(token: string): { name: string; value: string; secure: boolean } {
   const cookie = sessionCookie(token, loadEnv().appEnv)
   return { name: cookie.name, value: cookie.value, secure: cookie.secure }

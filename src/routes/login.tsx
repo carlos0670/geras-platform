@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { getWorkSession, loginWork } from '../core/auth/login.ts'
+import { getWorkContext, loginWork } from '../core/auth/login.ts'
+import { hasConfigAccess } from '../core/rbac/permissions.ts'
 import { AppShell, EmptyWorkspace } from '../ui/AppShell.tsx'
 import { Btn } from '../ui/Btn.tsx'
 import { Field } from '../ui/Field.tsx'
@@ -9,15 +10,22 @@ import { Notice } from '../ui/Notice.tsx'
 import { PineLogo } from '../ui/PineLogo.tsx'
 
 export const Route = createFileRoute('/login')({
-  loader: () => getWorkSession(),
+  beforeLoad: async () => {
+    const context = await getWorkContext()
+    if (context.authenticated && hasConfigAccess(context.permissions)) {
+      throw redirect({ to: '/configuracao' })
+    }
+    return { work: context }
+  },
+  loader: ({ context }) => context.work,
   component: LoginPage,
 })
 
 function LoginPage() {
-  const session = Route.useLoaderData()
-  if (session.authenticated) {
+  const context = Route.useLoaderData()
+  if (context.authenticated) {
     return (
-      <AppShell>
+      <AppShell facility={context.facility} staff={context.staff} permissions={context.permissions}>
         <EmptyWorkspace />
       </AppShell>
     )
@@ -28,6 +36,7 @@ function LoginPage() {
 function LoginForm() {
   const router = useRouter()
   const login = useServerFn(loginWork)
+  const loadContext = useServerFn(getWorkContext)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
@@ -50,12 +59,18 @@ function LoginForm() {
             setPending(true)
             setNotice(null)
             const result = await login({ data: { username, password } })
-            setPending(false)
             if (!result.ok) {
+              setPending(false)
               setNotice(result.message)
               return
             }
+            const context = await loadContext()
+            if (context.authenticated && hasConfigAccess(context.permissions)) {
+              await router.navigate({ to: '/configuracao' })
+              return
+            }
             await router.invalidate()
+            setPending(false)
           }}
         >
           <h1 className="text-2xl">Entrar</h1>

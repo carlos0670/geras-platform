@@ -1,11 +1,11 @@
 # MODULE.md — Contrato Local do Módulo Configuração do Lar & Núcleo
 
-> Id `mod_gestao`. Rota prevista `/configuracao`. Nesta fase não há rota registada nem função exportada.
+> Id `mod_gestao`. Rota `/configuracao` montada em `src/routes/configuracao.tsx`, que só compõe `src/modules/gestao/routes/ConfiguracaoPage.tsx`.
 
 ## 1. Responsabilidade
 Configuração do lar, espaços, preçário, perfis e aparelhos. Não executa clínica, escala, faturação nem o PDA.
 
-Nesta fase quem escreve `audit_log` e `facility_integrations` é `src/core`. O ecrã de gestão fica para depois. `repo.ts` não tem SQL.
+A fatia M1.1 mostra o shell autenticado e as cinco abas oficiais, filtradas por permissão atómica. Ainda não há formulários de escrita. `repo.ts` não tem SQL: a sessão, o tema e as permissões saem de `src/core/auth`. Quem escreve `audit_log` e `facility_integrations` continua a ser `src/core`.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001`
@@ -33,7 +33,7 @@ Nesta fase quem escreve `audit_log` e `facility_integrations` é `src/core`. O e
 - `extra_service_catalog`
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função exportada nesta fase.
+Nenhuma função de escrita exportada nesta fatia.
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - Nenhuma.
@@ -50,5 +50,6 @@ Nenhuma função exportada nesta fase.
 - `config.audit.view`
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Nenhuma regra de domínio nesta fase.
+- Sem sessão `work` válida, `/configuracao` redireciona para `/login`.
+- Sem nenhuma permissão `config.*`, a rota responde 403 e mostra `Notice` (ADR-0003). As abas visíveis dependem da permissão atómica, nunca do perfil.
 - As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
