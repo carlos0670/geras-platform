@@ -17,7 +17,9 @@
     "check:mechanisms": "node --experimental-strip-types scripts/check-mechanisms.ts",
     "check:auth": "node --experimental-strip-types scripts/check-auth.ts",
     "issue-password-link": "node --experimental-strip-types scripts/issue-password-link.ts",
-    "set-password": "node --experimental-strip-types scripts/set-password.ts"
+    "set-password": "node --experimental-strip-types scripts/set-password.ts",
+    "test": "node --experimental-strip-types --test --test-concurrency=1 tests/invariants/*.test.ts",
+    "check:boundaries": "node --experimental-strip-types scripts/check-boundaries.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.0",
