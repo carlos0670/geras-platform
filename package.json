@@ -13,7 +13,8 @@
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
     "seed": "node --experimental-strip-types scripts/seed.ts",
     "check:env": "node --experimental-strip-types scripts/check-env.ts",
-    "check:rollback": "node --experimental-strip-types scripts/check-rollback.ts"
+    "check:rollback": "node --experimental-strip-types scripts/check-rollback.ts",
+    "check:mechanisms": "node --experimental-strip-types scripts/check-mechanisms.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
