@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+import { useServerFn } from '@tanstack/react-start'
+import { DataTable } from '../../../ui/DataTable.tsx'
+import { Notice } from '../../../ui/Notice.tsx'
+import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import type { CashBoard } from '../schemas.ts'
+import { formatEuros, formatIsoDate, lisbonToday } from './display-units.ts'
+import { billLabel, billTone, invoiceLabel, invoiceTone } from './labels.ts'
+import { loadCashFn } from './financeiro-fns.ts'
+
+export function CaixaPanel() {
+  const load = useServerFn(loadCashFn)
+  const [board, setBoard] = useState<CashBoard | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const today = lisbonToday()
+
+  useEffect(() => {
+    let active = true
+    void load().then((result) => {
+      if (!active) return
+      if (!result.ok) setMessage(result.message)
+      else setBoard(result.board)
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
+
+  return (
+    <div className="flex flex-col gap-6">
+      {message ? <Notice>{message}</Notice> : null}
+      <div className="grid gap-4 md:grid-cols-3">
+        <article className="rounded-xl border border-line bg-sand-muted p-4">
+          <p className="text-sm text-mist">A receber</p>
+          <p className="text-right text-2xl font-semibold tabular-nums">{formatEuros(board?.receivableCents ?? 0)}</p>
+        </article>
+        <article className="rounded-xl border border-line bg-sand-muted p-4">
+          <p className="text-sm text-mist">A pagar</p>
+          <p className="text-right text-2xl font-semibold tabular-nums">{formatEuros(board?.payableCents ?? 0)}</p>
+        </article>
+        <article className="rounded-xl border border-line bg-sand-muted p-4">
+          <p className="text-sm text-mist">Stock</p>
+          <p className="text-right text-2xl font-semibold tabular-nums">{formatEuros(board?.stockCents ?? 0)}</p>
+        </article>
+      </div>
+      <DataTable
+        columns={[
+          { key: 'doc', header: 'Fatura', cell: (row) => row.number },
+          { key: 'utente', header: 'Utente', cell: (row) => row.residentName },
+          { key: 'venc', header: 'Vencimento', numeric: true, cell: (row) => formatIsoDate(row.dueOn) },
+          { key: 'aberto', header: 'Em aberto', align: 'right', numeric: true, cell: (row) => formatEuros(row.openCents) },
+          { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={invoiceTone(row.status)}>{invoiceLabel(row.status, row.dueOn, today)}</StatusBadge> },
+        ]}
+        rows={board?.invoices ?? []}
+      />
+      <DataTable
+        columns={[
+          { key: 'fornecedor', header: 'Fornecedor', cell: (row) => row.supplierName },
+          { key: 'doc', header: 'Fatura', cell: (row) => row.invoiceNumber },
+          { key: 'venc', header: 'Vencimento', numeric: true, cell: (row) => formatIsoDate(row.dueOn) },
+          { key: 'aberto', header: 'Em aberto', align: 'right', numeric: true, cell: (row) => formatEuros(row.openCents) },
+          { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={billTone(row.status)}>{billLabel(row.status)}</StatusBadge> },
+        ]}
+        rows={board?.bills ?? []}
+      />
+    </div>
+  )
+}

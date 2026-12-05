@@ -452,3 +452,25 @@ export type ClinicalReference = ClinicalSettings & {
   rooms: ClinicalReferenceRoom[]
   residentTypes: ClinicalReferenceType[]
 }
+
+export type FinanceRoom = {
+  id: string
+  roomTypeId: string
+  roomTypeName: string
+  code: string
+  floorName: string
+}
+
+export type FinanceFloor = {
+  id: string
+  code: string
+  name: string
+}
+
+export type FinanceReference = {
+  invoiceSeriesPrefix: string
+  rooms: FinanceRoom[]
+  floors: FinanceFloor[]
+  prices: PriceCell[]
+  extras: ExtraService[]
+}

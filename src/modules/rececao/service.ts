@@ -2,7 +2,7 @@ import { writeAudit } from '../../core/audit/write-audit.ts'
 import { HttpError } from '../../core/auth/http-error.ts'
 import { requirePermission } from '../../core/auth/require-permission.ts'
 import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
-import { withTransaction } from '../../core/db/transaction.ts'
+import { isTransaction, withTransaction, type Transaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { listResidentsForTenant, readResidentFileForTenant, type ResidentFile } from '../clinica/service.ts'
 import { listStaffForTenant, recordAttendanceForTenant } from '../rh/service.ts'
@@ -11,6 +11,7 @@ import {
   findOpenGateForVisit,
   insertFamilyMessage,
   insertGatePass,
+  insertInvoiceOutbox,
   insertVisit,
   insertWhatsappOutbox,
   listGateRows,
@@ -633,6 +634,21 @@ export async function sendFamilyMessage(token: string | null, input: unknown): P
     rethrow(error)
   }
   return loadFamilies(facilityId)
+}
+
+export async function enqueueInvoiceNotice(
+  tx: Transaction,
+  ctx: TenantContext,
+  input: { phone: string; body: string },
+): Promise<string> {
+  // ADR-0003: o financeiro valida financeiro.whatsapp.notify antes de chamar.
+  // ADR-0002: a caixa de saída fica no lar do contexto.
+  if (!isTransaction(tx)) throw new Error('enqueueInvoiceNotice exige uma transação já aberta')
+  const facilityId = requireFacilityId(ctx)
+  const phone = input.phone.trim()
+  const body = input.body.trim()
+  if (!phone || !body) throw new HttpError(400, 'dados inválidos')
+  return insertInvoiceOutbox(tx, facilityId, { phone, body })
 }
 
 export type { FamilyBoard, GateBoard, VisitBoard }

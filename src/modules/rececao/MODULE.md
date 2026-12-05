@@ -19,6 +19,7 @@ A visita percorre pedido, aprovado ou recusado, entrada e saída. A portaria abr
 - `readGate` / `openStaffGate` / `openResidentGate` / `openVisitGate` / `closeGate` — folha do dia
 - `readVisits` / `requestVisit` / `approveVisit` / `refuseVisit` / `cancelVisit` / `registerWalkIn` — visitas e entrada sem marcação
 - `readFamilyChannel` / `sendFamilyMessage` — canal e relatório
+- `enqueueInvoiceNotice` — caixa de saída do aviso de fatura, chamada pelo financeiro depois de `financeiro.whatsapp.notify`
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - `clinica.listResidentsForTenant` / `clinica.readResidentFileForTenant` — utentes e familiares do lar, sem permissão de clínica na chamada

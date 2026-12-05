@@ -269,6 +269,24 @@ export async function insertFamilyMessage(
   return id
 }
 
+export async function insertInvoiceOutbox(
+  tx: Transaction,
+  facilityId: string,
+  input: { phone: string; body: string },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO whatsapp_outbox (facility_id, phone_to, context_kind, body)
+     VALUES ($1, $2, 'invoice', $3)
+     RETURNING id`,
+    [input.phone, input.body],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('aviso não gravado')
+  return id
+}
+
 export async function insertWhatsappOutbox(
   tx: Transaction,
   facilityId: string,

@@ -9,8 +9,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-type InactiveTo = '/visao-geral' | '/estrutura' | '/financeiro'
-type RoutedTo = '/clinica' | '/rececao' | '/rh' | '/configuracao'
+type InactiveTo = '/visao-geral' | '/estrutura'
+type RoutedTo = '/clinica' | '/rececao' | '/rh' | '/financeiro' | '/configuracao'
 
 type InactiveNavItem = {
   label: string
@@ -42,7 +42,7 @@ export const APP_NAV: AppNavItem[] = [
     routed: false,
   },
   { label: 'Equipa e RH', to: '/rh', icon: Users, permissionPrefixes: ['rh.'], routed: true },
-  { label: 'Financeiro', to: '/financeiro', icon: Wallet, permissionPrefixes: ['financeiro.'], routed: false },
+  { label: 'Financeiro', to: '/financeiro', icon: Wallet, permissionPrefixes: ['financeiro.'], routed: true },
   { label: 'Configuração', to: '/configuracao', icon: Settings, permissionPrefixes: ['config.'], routed: true },
 ]
 

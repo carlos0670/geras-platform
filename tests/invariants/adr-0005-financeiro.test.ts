@@ -1,0 +1,586 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { after, test } from 'node:test'
+import { HttpError } from '../../src/core/auth/http-error.ts'
+import { createSession } from '../../src/core/auth/session-middleware.ts'
+import { closePool, getPool } from '../../src/core/db/index.ts'
+import { eurosToCents, formatEuros, formatPercent, percentToBps } from '../../src/modules/financeiro/routes/display-units.ts'
+import {
+  approvePurchase,
+  consumeStock,
+  createPurchase,
+  issueCreditNote,
+  issueFromContract,
+  notifyInvoice,
+  openPayableForTenant,
+  readBilling,
+  readCashflow,
+  readContracts,
+  readPurchases,
+  readStock,
+  recordStockIssueForTenant,
+  registerPayment,
+  registerSupplierBill,
+  saveContract,
+  saveItem,
+  saveSupplier,
+  saveTemplate,
+  submitPurchase,
+} from '../../src/modules/financeiro/service.ts'
+import {
+  assertInvoiceTransition,
+  assertPurchaseTransition,
+  lineNetCents,
+  monthChargeCents,
+  taxCents,
+  weightedAverageCents,
+} from '../../src/modules/financeiro/rules.ts'
+import { firstAccessiblePath } from '../../src/ui/nav.ts'
+
+const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
+const OTHER_ID = '00000000-0000-4000-8000-0000000000f5'
+
+function source(path: string): string {
+  return readFileSync(path, 'utf8')
+}
+
+function sliceFn(text: string, name: string): string {
+  const start = text.indexOf(`export async function ${name}`)
+  const next = text.indexOf('\nexport async function ', start + 10)
+  const nextSync = text.indexOf('\nexport function ', start + 10)
+  const end = [next, nextSync].filter((index) => index >= 0).sort((a, b) => a - b)[0]
+  return text.slice(start, end === undefined ? undefined : end)
+}
+
+function rejected(status: 400 | 401 | 403) {
+  return (error: unknown) => error instanceof HttpError && error.status === status
+}
+
+test('ADR-0005: financeiro guarda cêntimos, respeita a fronteira e mostra euros', () => {
+  const service = source('src/modules/financeiro/service.ts')
+  const repo = source('src/modules/financeiro/repo.ts')
+  assert.match(service, /from '\.\.\/clinica\/service\.ts'/)
+  assert.match(service, /from '\.\.\/gestao\/service\.ts'/)
+  assert.match(service, /from '\.\.\/rececao\/service\.ts'/)
+  assert.match(service, /listResidentsForTenant/)
+  assert.match(service, /readResidentFileForTenant/)
+  assert.match(service, /readFinanceReference/)
+  assert.match(service, /enqueueInvoiceNotice/)
+  assert.match(service, /recordStockIssueForTenant/)
+  assert.match(service, /openPayableForTenant/)
+  assert.equal(/clinica\/repo|gestao\/repo|rececao\/repo/.test(service), false)
+  assert.equal(service.includes('readPricing'), false)
+  assert.equal(service.includes('readSpaces'), false)
+  assert.equal(service.includes('readFacilityIdentity'), false)
+  assert.equal(/\bDELETE\b/.test(repo), false)
+  assert.equal(/role\s*===|job_function\s*===/.test(service + repo), false)
+  assert.equal(/parseFloat|Number\.parseFloat|\bFLOAT\b|\bDOUBLE\b/.test(service + repo), false)
+  for (const table of ['residents', 'families', 'pricing_matrix', 'extra_service_catalog', 'facilities', 'floors', 'rooms', 'whatsapp_outbox']) {
+    assert.equal(new RegExp(`\\b${table}\\b`).test(repo), false, table)
+  }
+  assert.match(repo, /facility_id = \$1/)
+  for (const name of ['saveContract', 'issueFromContract', 'registerPayment', 'issueCreditNote', 'registerSupplierBill', 'consumeStock']) {
+    const body = sliceFn(service, name)
+    assert.ok(body.indexOf('await authorize') < body.indexOf('withTransaction'), name)
+  }
+  for (const name of ['saveContract', 'registerPayment', 'issueCreditNote', 'registerSupplierBill']) {
+    const body = sliceFn(service, name)
+    assert.ok(body.indexOf('withTransaction') < body.indexOf('writeAudit'), name)
+  }
+  assert.match(service.slice(service.indexOf('async function writeDraft')), /writeAudit/)
+  assert.match(service.slice(service.indexOf('async function issueLocked')), /writeAudit/)
+  assert.match(service.slice(service.indexOf('async function issueStock')), /writeAudit/)
+  const stockIssue = sliceFn(service, 'recordStockIssueForTenant')
+  assert.match(stockIssue, /readFinanceReference/)
+  assert.equal(stockIssue.includes('requirePermission'), false)
+  const payable = sliceFn(service, 'openPayableForTenant')
+  assert.match(payable, /insertBill/)
+  assert.equal(payable.includes('maintenance_orders'), false)
+
+  assert.equal(taxCents(185_000, 2_300), 42_550)
+  assert.equal(taxCents(100, 2_300), 23)
+  assert.equal(lineNetCents(2_000, 450), 900)
+  assert.equal(weightedAverageCents(0, 0, 2_000, 450), 450)
+  assert.equal(monthChargeCents(185_000, 2026, 12, '2026-12-01', null, 'mes_inteiro'), 185_000)
+  assert.equal(monthChargeCents(185_000, 2026, 12, '2026-12-20', null, 'quinzenal'), 92_500)
+  assert.equal(monthChargeCents(31_000, 2026, 12, '2026-12-02', '2026-12-02', 'pro_rata_diario'), 1_000)
+  assert.equal(assertInvoiceTransition('rascunho', 'emitida'), 'emitida')
+  assert.equal(assertInvoiceTransition('emitida', 'anulada'), 'anulada')
+  assert.equal(assertPurchaseTransition('rascunho', 'pendente_aprovacao'), 'pendente_aprovacao')
+  assert.equal(assertPurchaseTransition('aprovado', 'faturado'), 'faturado')
+  assert.throws(() => assertInvoiceTransition('paga', 'anulada'), rejected(400))
+  assert.throws(() => assertInvoiceTransition('rascunho', 'paga'), rejected(400))
+  assert.throws(() => assertPurchaseTransition('rejeitado', 'aprovado'), rejected(400))
+
+  assert.equal(eurosToCents('1 850,00 €'), 185_000)
+  assert.equal(formatEuros(185_000), '1 850,00 €')
+  assert.equal(formatEuros(227_550), '2 275,50 €')
+  assert.equal(percentToBps('23%'), 2_300)
+  assert.equal(percentToBps('23,00'), 2_300)
+  assert.equal(formatPercent(2_300), '23%')
+  assert.equal(Number.isInteger(eurosToCents('1 850,00 €')), true)
+
+  for (const file of ['ContratosPanel.tsx', 'FaturacaoPanel.tsx', 'StockPanel.tsx', 'ComprasPanel.tsx', 'CaixaPanel.tsx']) {
+    const panel = source(`src/modules/financeiro/routes/${file}`)
+    assert.match(panel, /<Notice/)
+    assert.match(panel, /DataTable/)
+    assert.match(panel, /formatEuros/)
+    assert.equal(panel.includes('financeiro.'), false, file)
+    assert.equal(/role\s*===|job_function\s*===/.test(panel), false, file)
+    assert.equal(panel.includes('parseFloat'), false, file)
+  }
+  assert.match(source('src/modules/financeiro/routes/ContratosPanel.tsx'), /formatPercent/)
+  assert.match(source('src/modules/financeiro/routes/FaturacaoPanel.tsx'), /formatPercent/)
+  assert.match(source('src/modules/financeiro/routes/ContratosPanel.tsx'), /<Sheet/)
+  assert.match(source('src/modules/financeiro/routes/FaturacaoPanel.tsx'), /<Btn/)
+  assert.match(source('src/modules/financeiro/routes/StockPanel.tsx'), /StatusBadge/)
+  assert.match(source('src/routes/financeiro.tsx'), /FinanceiroPage/)
+  assert.match(source('src/ui/nav.ts'), /to: '\/financeiro'[\s\S]*routed: true/)
+  assert.match(source('src/routes/login.tsx'), /firstAccessiblePath/)
+  assert.equal(firstAccessiblePath(['financeiro.invoice.view']), '/financeiro')
+  assert.equal(firstAccessiblePath(['clinica.resident.view', 'financeiro.cashflow.view']), '/clinica')
+  assert.equal(firstAccessiblePath(['financeiro.stock.view', 'config.pricing.manage']), '/financeiro')
+})
+
+after(async () => {
+  await closePool()
+})
+
+test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem stock', async () => {
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  const ids = {
+    role: '',
+    viewRole: '',
+    noneRole: '',
+    clerk: '',
+    viewer: '',
+    outsider: '',
+    floorType: '',
+    floor: '',
+    roomType: '',
+    room: '',
+    residentType: '',
+    resident: '',
+    family: '',
+    foreignResident: '',
+  }
+
+  try {
+    await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
+    await pool.query(`INSERT INTO facilities (id, name, invoice_series_prefix) VALUES ($1, 'Outro Lar Financeiro', 'ZZ')`, [OTHER_ID])
+    await pool.query(`INSERT INTO facility_settings (facility_id) VALUES ($1)`, [OTHER_ID])
+    const foreignResident = await pool.query<{ id: string }>(
+      `INSERT INTO residents (facility_id, full_name) VALUES ($1, $2) RETURNING id`,
+      [OTHER_ID, `Alheio ${probe}`],
+    )
+    ids.foreignResident = foreignResident.rows[0]!.id
+
+    const role = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Financeiro de prova', FALSE) RETURNING id`,
+      [FACILITY_ID, `fn${probe}`],
+    )
+    ids.role = role.rows[0]!.id
+    const viewRole = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Consulta de faturas', FALSE) RETURNING id`,
+      [FACILITY_ID, `fv${probe}`],
+    )
+    ids.viewRole = viewRole.rows[0]!.id
+    const noneRole = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Sem financeiro', FALSE) RETURNING id`,
+      [FACILITY_ID, `fx${probe}`],
+    )
+    ids.noneRole = noneRole.rows[0]!.id
+    for (const permission of [
+      'financeiro.contract_template.manage',
+      'financeiro.contract.manage',
+      'financeiro.charge.manage',
+      'financeiro.invoice.view',
+      'financeiro.invoice.issue',
+      'financeiro.whatsapp.notify',
+      'financeiro.stock.view',
+      'financeiro.stock.consume',
+      'financeiro.stock.manage',
+      'financeiro.purchase.request',
+      'financeiro.purchase.approve',
+      'financeiro.bill.manage',
+      'financeiro.cashflow.view',
+    ]) {
+      await pool.query(`INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, $3)`, [
+        FACILITY_ID,
+        ids.role,
+        permission,
+      ])
+    }
+    await pool.query(`INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'financeiro.invoice.view')`, [
+      FACILITY_ID,
+      ids.viewRole,
+    ])
+    await pool.query(`INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'dashboard.view')`, [
+      FACILITY_ID,
+      ids.noneRole,
+    ])
+
+    const clerk = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.role, `FN${probe}`, `Tesoureiro ${probe}`],
+    )
+    ids.clerk = clerk.rows[0]!.id
+    const viewer = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.viewRole, `FW${probe}`, `Consulta ${probe}`],
+    )
+    ids.viewer = viewer.rows[0]!.id
+    const outsider = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.noneRole, `FO${probe}`, `Externo ${probe}`],
+    )
+    ids.outsider = outsider.rows[0]!.id
+
+    const floorType = await pool.query<{ id: string }>(
+      `INSERT INTO floor_types (facility_id, name, allows_residents) VALUES ($1, $2, TRUE) RETURNING id`,
+      [FACILITY_ID, `Alojamento ${probe}`],
+    )
+    ids.floorType = floorType.rows[0]!.id
+    const floor = await pool.query<{ id: string }>(
+      `INSERT INTO floors (facility_id, floor_type_id, code, name) VALUES ($1, $2, $3, 'Piso prova') RETURNING id`,
+      [FACILITY_ID, ids.floorType, `P${probe.slice(0, 4)}`],
+    )
+    ids.floor = floor.rows[0]!.id
+    const roomType = await pool.query<{ id: string }>(
+      `INSERT INTO room_types (facility_id, name) VALUES ($1, $2) RETURNING id`,
+      [FACILITY_ID, `Individual ${probe}`],
+    )
+    ids.roomType = roomType.rows[0]!.id
+    const room = await pool.query<{ id: string }>(
+      `INSERT INTO rooms (facility_id, floor_id, room_type_id, code) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [FACILITY_ID, ids.floor, ids.roomType, `Q${probe.slice(0, 4)}`],
+    )
+    ids.room = room.rows[0]!.id
+    const residentType = await pool.query<{ id: string }>(
+      `INSERT INTO resident_types (facility_id, name) VALUES ($1, $2) RETURNING id`,
+      [FACILITY_ID, `Dependente ${probe}`],
+    )
+    ids.residentType = residentType.rows[0]!.id
+    await pool.query(
+      `INSERT INTO pricing_matrix (facility_id, room_type_id, resident_type_id, monthly_cents, tax_rate_bps)
+       VALUES ($1, $2, $3, 185000, 2300)`,
+      [FACILITY_ID, ids.roomType, ids.residentType],
+    )
+    const resident = await pool.query<{ id: string }>(
+      `INSERT INTO residents (facility_id, room_id, resident_type_id, full_name, status)
+       VALUES ($1, $2, $3, $4, 'ativo') RETURNING id`,
+      [FACILITY_ID, ids.room, ids.residentType, `Utente ${probe}`],
+    )
+    ids.resident = resident.rows[0]!.id
+    const family = await pool.query<{ id: string }>(
+      `INSERT INTO families (facility_id, resident_id, full_name, relation, phone, is_financial_responsible)
+       VALUES ($1, $2, $3, 'filha', '910000222', TRUE) RETURNING id`,
+      [FACILITY_ID, ids.resident, `Familiar ${probe}`],
+    )
+    ids.family = family.rows[0]!.id
+
+    const clerkSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.clerk, area: 'work' })
+    const viewerSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.viewer, area: 'work' })
+    const outsiderSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.outsider, area: 'work' })
+
+    await assert.rejects(() => readContracts(null), rejected(401))
+    await assert.rejects(() => readContracts(outsiderSession.token), rejected(403))
+    await assert.rejects(
+      () => saveContract(viewerSession.token, {
+        id: null,
+        residentId: ids.resident,
+        templateId: null,
+        startsOn: '2026-12-01',
+        endsOn: '',
+        monthlyCents: 185_000,
+        manualOverride: false,
+        overrideReason: '',
+        billingTiming: 'antecipada',
+        extrasBillingMode: 'mes_seguinte',
+        midMonthRule: 'mes_inteiro',
+        dueDay: 8,
+        taxRateBps: 2_300,
+        exemptionReason: '',
+        status: 'ativo',
+      }),
+      rejected(403),
+    )
+
+    const templates = await saveTemplate(clerkSession.token, {
+      id: null,
+      name: `Mensal ${probe}`,
+      billingTiming: 'antecipada',
+      extrasBillingMode: 'mes_seguinte',
+      midMonthRule: 'mes_inteiro',
+      defaultDueDay: 8,
+      defaultTaxRateBps: 2_300,
+      defaultExemptionCode: '',
+      active: true,
+    })
+    const template = templates.find((item) => item.name === `Mensal ${probe}`)
+    assert.ok(template)
+    assert.equal(template.defaultTaxRateBps, 2_300)
+
+    await assert.rejects(
+      () => saveContract(clerkSession.token, {
+        id: null,
+        residentId: ids.foreignResident,
+        templateId: template.id,
+        startsOn: '2026-12-01',
+        endsOn: '',
+        monthlyCents: 1,
+        manualOverride: false,
+        overrideReason: '',
+        billingTiming: 'antecipada',
+        extrasBillingMode: 'mes_seguinte',
+        midMonthRule: 'mes_inteiro',
+        dueDay: 8,
+        taxRateBps: 0,
+        exemptionReason: '',
+        status: 'ativo',
+      }),
+      rejected(400),
+    )
+
+    const contracts = await saveContract(clerkSession.token, {
+      id: null,
+      residentId: ids.resident,
+      templateId: template.id,
+      startsOn: '2026-12-01',
+      endsOn: '',
+      monthlyCents: 1,
+      manualOverride: false,
+      overrideReason: '',
+      billingTiming: 'antecipada',
+      extrasBillingMode: 'mes_seguinte',
+      midMonthRule: 'mes_inteiro',
+      dueDay: 8,
+      taxRateBps: 0,
+      exemptionReason: '',
+      status: 'ativo',
+    })
+    const contract = contracts.contracts.find((item) => item.residentName === `Utente ${probe}`)
+    assert.ok(contract)
+    assert.equal(contract.monthlyCents, 185_000)
+    assert.equal(contract.taxRateBps, 2_300)
+    assert.equal(contract.familyName, `Familiar ${probe}`)
+    assert.equal(contracts.contracts.some((item) => item.residentName === `Alheio ${probe}`), false)
+    const contractId = contracts.contracts.find((item) => item.residentName === `Utente ${probe}`)!.id
+
+    const issued = await issueFromContract(clerkSession.token, {
+      contractId,
+      refYear: 2026,
+      refMonth: 12,
+      kind: 'mensalidade',
+    })
+    const invoice = issued.invoices.find((item) => item.residentName === `Utente ${probe}` && item.docType === 'fatura')
+    assert.ok(invoice)
+    assert.match(invoice.number ?? '', /^FT 2026\/\d+$/)
+    assert.equal(invoice.subtotalCents, 185_000)
+    assert.equal(invoice.taxCents, 42_550)
+    assert.equal(invoice.totalCents, 227_550)
+    assert.equal(invoice.taxRateBps, 2_300)
+    assert.equal(invoice.status, 'emitida')
+    assert.equal(formatEuros(invoice.subtotalCents), '1 850,00 €')
+    assert.equal(formatEuros(invoice.totalCents), '2 275,50 €')
+    assert.equal(formatPercent(invoice.taxRateBps), '23%')
+    await assert.rejects(() => issueFromContract(viewerSession.token, {
+      contractId,
+      refYear: 2026,
+      refMonth: 12,
+      kind: 'mensalidade',
+    }), rejected(403))
+
+    const visible = await readBilling(viewerSession.token)
+    assert.equal(visible.invoices.some((item) => item.id === invoice.id), true)
+
+    const notified = await notifyInvoice(clerkSession.token, { invoiceId: invoice.id })
+    assert.equal(notified.invoices.some((item) => item.id === invoice.id), true)
+    const outbox = await pool.query<{ context_kind: string }>(
+      `SELECT context_kind FROM whatsapp_outbox WHERE facility_id = $1 AND phone_to = '910000222'`,
+      [FACILITY_ID],
+    )
+    assert.equal(outbox.rows.length, 1)
+    assert.equal(outbox.rows[0]!.context_kind, 'invoice')
+
+    const paid = await registerPayment(clerkSession.token, {
+      invoiceId: invoice.id,
+      amountCents: 100_000,
+      method: 'transferencia',
+      notes: '',
+    })
+    assert.equal(paid.invoices.find((item) => item.id === invoice.id)?.status, 'paga_parcial')
+    assert.equal(paid.invoices.find((item) => item.id === invoice.id)?.paidCents, 100_000)
+    const payment = await pool.query<{ id: string }>(
+      `SELECT id FROM payments WHERE facility_id = $1 AND invoice_id = $2`,
+      [FACILITY_ID, invoice.id],
+    )
+    assert.equal(payment.rows.length, 1)
+
+    const credited = await issueCreditNote(clerkSession.token, { invoiceId: invoice.id, reason: `Acerto ${probe}` })
+    const original = credited.invoices.find((item) => item.id === invoice.id)
+    const credit = credited.invoices.find((item) => item.docType === 'nota_credito' && item.residentName === `Utente ${probe}`)
+    assert.equal(original?.status, 'anulada')
+    assert.ok(credit)
+    assert.equal(credit.totalCents, 227_550)
+    const stillThere = await pool.query<{ status: string }>(
+      `SELECT status FROM invoices WHERE facility_id = $1 AND id = $2`,
+      [FACILITY_ID, invoice.id],
+    )
+    assert.equal(stillThere.rows[0]!.status, 'anulada')
+    const paymentRemains = await pool.query<{ id: string }>(
+      `SELECT id FROM payments WHERE facility_id = $1 AND invoice_id = $2`,
+      [FACILITY_ID, invoice.id],
+    )
+    assert.equal(paymentRemains.rows.length, 1)
+
+    const items = await saveItem(clerkSession.token, {
+      id: null,
+      sku: '',
+      name: `Luvas ${probe}`,
+      category: 'higiene',
+      unit: 'cx',
+      minMilli: 1_000,
+      active: true,
+    })
+    const item = items.items.find((row) => row.name === `Luvas ${probe}`)
+    assert.ok(item)
+    assert.equal(item.low, true)
+
+    const suppliers = await saveSupplier(clerkSession.token, {
+      name: `Fornecedor ${probe}`,
+      taxId: '',
+      phone: '',
+      email: '',
+      category: 'higiene',
+    })
+    const supplier = suppliers.suppliers.find((row) => row.name === `Fornecedor ${probe}`)
+    assert.ok(supplier)
+    const draft = await createPurchase(clerkSession.token, {
+      supplierId: supplier.id,
+      notes: '',
+      items: [{ supplyItemId: item.id, description: `Luvas ${probe}`, quantityMilli: 2_000, estUnitCents: 450 }],
+    })
+    const request = draft.requests.find((row) => row.supplierName === `Fornecedor ${probe}`)
+    assert.equal(request?.status, 'rascunho')
+    assert.equal(request?.estimatedCents, 900)
+    const submitted = await submitPurchase(clerkSession.token, { requestId: request!.id, note: '' })
+    assert.equal(submitted.requests.find((row) => row.id === request!.id)?.status, 'pendente_aprovacao')
+    const approved = await approvePurchase(clerkSession.token, { requestId: request!.id, note: '' })
+    assert.equal(approved.requests.find((row) => row.id === request!.id)?.status, 'aprovado')
+    const billed = await registerSupplierBill(clerkSession.token, {
+      requestId: request!.id,
+      invoiceNumber: `FR ${probe}`,
+      issuedOn: '2026-12-05',
+      dueOn: '2026-12-20',
+    })
+    assert.equal(billed.requests.find((row) => row.id === request!.id)?.status, 'faturado')
+    const bill = billed.bills.find((row) => row.invoiceNumber === `FR ${probe}`)
+    assert.equal(bill?.totalCents, 900)
+    assert.equal(bill?.status, 'aberta')
+    const stock = await readStock(clerkSession.token)
+    const stored = stock.items.find((row) => row.id === item.id)
+    assert.equal(stored?.quantityMilli, 2_000)
+    assert.equal(stored?.avgUnitCents, 450)
+    const movement = await pool.query<{ id: string }>(
+      `SELECT id FROM stock_movements WHERE facility_id = $1 AND supply_item_id = $2 AND movement_type = 'entrada_compra'`,
+      [FACILITY_ID, item.id],
+    )
+    assert.equal(movement.rows.length, 1)
+
+    const consumed = await consumeStock(clerkSession.token, {
+      supplyItemId: item.id,
+      quantityMilli: 500,
+      floorId: ids.floor,
+      reason: `Piso ${probe}`,
+    })
+    assert.equal(consumed.items.find((row) => row.id === item.id)?.quantityMilli, 1_500)
+    const issuedStock = await recordStockIssueForTenant(
+      { facilityId: FACILITY_ID, actorStaffId: ids.clerk },
+      {
+        supplyItemId: item.id,
+        quantityMilli: 500,
+        movementType: 'saida_operacao',
+        floorId: ids.floor,
+        maintenanceOrderId: null,
+        reason: `Baixa ${probe}`,
+      },
+    )
+    assert.equal(issuedStock.quantityMilli, 1_000)
+    const movementsRemain = await pool.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM stock_movements WHERE facility_id = $1 AND supply_item_id = $2`,
+      [FACILITY_ID, item.id],
+    )
+    assert.equal(Number(movementsRemain.rows[0]!.n), 3)
+
+    const payable = await openPayableForTenant(
+      { facilityId: FACILITY_ID, actorStaffId: ids.clerk },
+      {
+        supplierId: supplier.id,
+        maintenanceOrderId: null,
+        category: 'manutencao',
+        invoiceNumber: `OM ${probe}`,
+        issuedOn: '2026-12-05',
+        dueOn: '2026-12-28',
+        totalCents: 5_000,
+      },
+    )
+    const purchases = await readPurchases(clerkSession.token)
+    assert.equal(purchases.bills.some((row) => row.id === payable.billId && row.totalCents === 5_000), true)
+
+    const cash = await readCashflow(clerkSession.token)
+    assert.equal(cash.receivableCents, 0)
+    assert.equal(cash.payableCents, 5_900)
+    assert.equal(cash.stockCents, 450)
+    assert.equal(formatEuros(cash.payableCents), '59,00 €')
+    assert.equal(formatEuros(cash.stockCents), '4,50 €')
+    assert.equal(cash.invoices.some((row) => row.residentName === `Alheio ${probe}`), false)
+  } finally {
+    const staffIds = [ids.clerk, ids.viewer, ids.outsider].filter(Boolean)
+    if (ids.resident) {
+      await pool.query(`DELETE FROM payments WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM resident_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM invoice_lines WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM invoices WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM resident_contracts WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM families WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM residents WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.resident])
+    }
+    await pool.query(`DELETE FROM contract_templates WHERE facility_id = $1 AND name = $2`, [FACILITY_ID, `Mensal ${probe}`])
+    await pool.query(`DELETE FROM stock_movements WHERE facility_id = $1 AND supply_item_id IN (SELECT id FROM supply_items WHERE facility_id = $1 AND name = $2)`, [FACILITY_ID, `Luvas ${probe}`])
+    await pool.query(`DELETE FROM supplier_bills WHERE facility_id = $1 AND invoice_number IN ($2, $3)`, [FACILITY_ID, `FR ${probe}`, `OM ${probe}`])
+    await pool.query(
+      `DELETE FROM purchase_request_items WHERE facility_id = $1 AND purchase_request_id IN (
+         SELECT id FROM purchase_requests WHERE facility_id = $1 AND supplier_id IN (SELECT id FROM suppliers WHERE facility_id = $1 AND name = $2)
+       )`,
+      [FACILITY_ID, `Fornecedor ${probe}`],
+    )
+    await pool.query(
+      `DELETE FROM purchase_requests WHERE facility_id = $1 AND supplier_id IN (SELECT id FROM suppliers WHERE facility_id = $1 AND name = $2)`,
+      [FACILITY_ID, `Fornecedor ${probe}`],
+    )
+    await pool.query(`DELETE FROM supply_items WHERE facility_id = $1 AND name = $2`, [FACILITY_ID, `Luvas ${probe}`])
+    await pool.query(`DELETE FROM suppliers WHERE facility_id = $1 AND name = $2`, [FACILITY_ID, `Fornecedor ${probe}`])
+    await pool.query(`DELETE FROM pricing_matrix WHERE facility_id = $1 AND room_type_id = $2`, [FACILITY_ID, ids.roomType || '00000000-0000-4000-8000-000000000000'])
+    if (ids.room) await pool.query(`DELETE FROM rooms WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.room])
+    if (ids.roomType) await pool.query(`DELETE FROM room_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.roomType])
+    if (ids.residentType) await pool.query(`DELETE FROM resident_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.residentType])
+    if (ids.floor) await pool.query(`DELETE FROM floors WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floor])
+    if (ids.floorType) await pool.query(`DELETE FROM floor_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floorType])
+    await pool.query(`DELETE FROM whatsapp_outbox WHERE facility_id = $1 AND phone_to = '910000222'`, [FACILITY_ID])
+    if (staffIds.length > 0) {
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+    }
+    const roleIds = [ids.role, ids.viewRole, ids.noneRole].filter(Boolean)
+    if (roleIds.length > 0) {
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, roleIds])
+    }
+    await pool.query(`DELETE FROM residents WHERE facility_id = $1`, [OTHER_ID])
+    await pool.query(`DELETE FROM facility_settings WHERE facility_id = $1`, [OTHER_ID])
+    await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
+  }
+})
