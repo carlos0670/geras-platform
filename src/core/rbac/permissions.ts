@@ -74,3 +74,7 @@ const permissionSet = new Set<string>(PERMISSIONS)
 export function isPermission(value: string): value is Permission {
   return permissionSet.has(value)
 }
+
+export function hasConfigAccess(permissions: readonly string[]): boolean {
+  return permissions.some((permission) => permission.startsWith('config.'))
+}

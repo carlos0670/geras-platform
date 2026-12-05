@@ -37,6 +37,20 @@ after(async () => {
   await closePool()
 })
 
+test('ADR-0003: contexto de trabalho fail-closed por facility', () => {
+  // ADR-0003
+  const source = readFileSync('src/core/auth/work-context.ts', 'utf8')
+  const logout = readFileSync('src/core/auth/login.ts', 'utf8')
+  const sessions = readFileSync('src/core/auth/session-middleware.ts', 'utf8')
+  assert.match(source, /facility_id = \$2/)
+  assert.match(source, /actor\.active !== true/)
+  assert.equal(/role\s*===/.test(source), false)
+  assert.match(sessions, /WHERE id = \$1 AND facility_id = \$2/)
+  assert.match(logout, /revokeSession/)
+  assert.match(logout, /deleteCookie/)
+  assert.match(logout, /setResponseStatus\(403\)/)
+})
+
 test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
   // ADR-0003
   const markdown = readFileSync('docs/RBAC.md', 'utf8')
