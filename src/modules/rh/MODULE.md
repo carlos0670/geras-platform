@@ -1,11 +1,13 @@
 # MODULE.md — Contrato Local do Módulo Equipa, Escala & Ponto
 
-> Id `mod_rh`. Rota prevista `/rh`. Nesta fase não há rota registada nem função exportada.
+> Id `mod_rh`. Rota `/rh` em `src/routes/rh.tsx`, composta por `RhPage.tsx`. Depende de `mod_gestao`.
 
 ## 1. Responsabilidade
-Colaboradores, escala, férias, trocas, ponto e fecho. Não envia mensagens nem publica o custo da folha por conta própria.
+Colaboradores, escala, férias, trocas, ponto e fecho da folha. Não envia mensagens e não publica o custo no financeiro.
 
-Nesta fase quem escreve `staff_logins` e `staff_sessions` é `src/core/auth`, para a prova do ADR-0002. `repo.ts` não tem SQL, para não haver dois escritores das mesmas tabelas.
+A ficha guarda identificação, contrato, saldo de férias e vencimento em cêntimos. A UI mostra euros. Desativar um colaborador revoga as sessões ativas. A escala distingue edição aberta, recente, retificação e dia de folha fechada. As férias aprovadas descontam o saldo e marcam a escala. A troca confirmada reescreve as duas células. O ponto manual e o ponto de portaria geram hora extra pendente. O fecho grava o período e o snapshot.
+
+`src/core/auth` continua a criar sessões e a gravar a senha. Este módulo cria o utilizador, revoga sessões ao desativar e recusa a autenticação de quem está inativo.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0002`
@@ -14,42 +16,34 @@ Nesta fase quem escreve `staff_logins` e `staff_sessions` é `src/core/auth`, pa
 - `ADR-0007`
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
-- `staff`
-- `staff_logins`
-- `staff_sessions`
-- `password_links`
-- `scale_months`
-- `scale_cells`
-- `scale_revisions`
-- `vacation_requests`
-- `shift_swaps`
-- `staff_absences`
-- `attendance_records`
-- `overtime_requests`
-- `timesheet_closings`
-- `timesheet_closing_lines`
-- `timesheet_adjustments`
+`staff`, `staff_logins`, `staff_sessions`, `password_links`, `scale_months`, `scale_cells`, `scale_revisions`, `vacation_requests`, `shift_swaps`, `staff_absences`, `attendance_records`, `overtime_requests`, `timesheet_closings`, `timesheet_closing_lines`, `timesheet_adjustments`.
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função exportada nesta fase.
+- `listStaffForTenant` — colaboradores do lar, sem vencimento; o chamador valida `rh.*`
+- `recordAttendanceForTenant` — ponto de portaria ou quiosque; o chamador valida a permissão
+- `listStaff` / `saveStaff` / `deactivateStaff` — fichas da sessão
+- `readScale` / `editScaleCell` / `publishScale` — escala
+- `proposeShiftSwap` / `acceptShiftSwap` / `refuseShiftSwap` / `confirmShiftSwap` — trocas
+- `readVacations` / `requestVacation` / `approveVacation` / `refuseVacation` / `cancelVacation` / `rescheduleVacation` — férias
+- `readAttendance` / `recordManualAttendance` / `rectifyAttendance` / `recordAbsence` — ponto
+- `decideOvertime` / `closeTimesheet` / `addTimesheetAdjustment` — hora extra, fecho e acerto
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
-- `mod_rececao` — enfileira notificações de escala/férias/trocas (só via `service.ts`, ainda sem função)
-- `mod_financeiro` — publica custo estimado da folha fechada (só via `service.ts`, ainda sem função)
+- `gestao.readRhReference({ facilityId })` — corte, tolerância, janela noturna, destino da hora extra, feriados e perfis, sem permissão `config.*`
+- `mod_rececao` — ainda sem função pública para a fila de mensagens
+- `mod_financeiro` — ainda sem função pública para o custo da folha
 
 ## 6. Permissões Atómicas Utilizadas
-- `rh.staff.view`
-- `rh.staff.manage`
-- `rh.staff.salary_view`
-- `rh.scale.view`
-- `rh.scale.manage`
-- `rh.scale.edit_past`
-- `rh.vacation.approve`
-- `rh.swap.confirm`
-- `rh.attendance.manage`
-- `rh.overtime.approve`
-- `rh.timesheet.close`
+`rh.staff.view`, `rh.staff.manage`, `rh.staff.salary_view`, `rh.scale.view`, `rh.scale.manage`, `rh.scale.edit_past`, `rh.vacation.approve`, `rh.swap.confirm`, `rh.attendance.manage`, `rh.overtime.approve`, `rh.timesheet.close`.
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Nenhuma regra de domínio nesta fase.
-- As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
+- Sem sessão `work`, `/rh` vai para `/login`. Sem `rh.*`, a rota responde 403. A aba segue a permissão.
+- Cada escrita valida uma permissão atómica, filtra `facility_id` da sessão e, com vários efeitos, corre em transação com `writeAudit`.
+- Corte, feriados e perfis leem-se por `readRhReference`. Não há SQL às tabelas da gestão.
+- Desativar revoga `staff_sessions`. `authenticate` exige `staff.active = TRUE` e responde 401.
+- O último administrador ativo não é desativado. Ninguém desativa a própria conta.
+- Aprovação de férias desconta `vacation_previous` e depois `vacation_left`, marca `FER` e falha sem saldo, com recuo da transação.
+- A troca confirmada troca os códigos das duas células.
+- Hora extra acima da tolerância bloqueia o fecho. Dia de folha fechada não se edita na escala; o acerto vai para a folha seguinte.
+- O ponto de portaria fica no lar do contexto. Vencimento e custo ficam em cêntimos; a UI converte euros sem float.
+- Prova: `tests/invariants/adr-0003-rh.test.ts`.

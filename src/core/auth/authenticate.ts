@@ -49,6 +49,17 @@ export async function authenticate(
     throw new HttpError(403, 'área recusada')
   }
 
+  const staff = await getPool().query<{ active: boolean }>(
+    `SELECT active
+     FROM staff
+     WHERE id = $1 AND facility_id = $2`,
+    [login.staff_id, login.facility_id],
+  )
+  if (staff.rows.length !== 1 || staff.rows[0]!.active !== true) {
+    // ADR-0003: colaborador inativo não autentica.
+    throw new HttpError(401, 'credenciais inválidas')
+  }
+
   const matches =
     login.password_hash && login.password_salt
       ? await verifyPassword(password, login.password_hash, login.password_salt)

@@ -1,2 +1,316 @@
-// A escrita de domínio ainda não existe nesta fase.
-export {}
+import { HttpError } from '../../core/auth/http-error.ts'
+
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
+const WORK_SHIFTS = new Set(['M', 'T', 'N', 'D', 'G'])
+const MONTHLY_MINUTES = 22 * 8 * 60
+
+export function assertIsoDate(value: string): string {
+  const match = ISO.exec(value)
+  if (!match) throw new HttpError(400, 'data inválida')
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw new HttpError(400, 'data inválida')
+  }
+  return value
+}
+
+export function addIsoDays(iso: string, days: number): string {
+  const [year, month, day] = assertIsoDate(iso).split('-').map(Number)
+  const date = new Date(Date.UTC(year!, month! - 1, day! + days))
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(date.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function daysBetween(earlier: string, later: string): number {
+  const start = Date.parse(`${assertIsoDate(earlier)}T00:00:00Z`)
+  const end = Date.parse(`${assertIsoDate(later)}T00:00:00Z`)
+  return Math.round((end - start) / 86_400_000)
+}
+
+function lisbonClock(now: Date): { date: string; hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Lisbon',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(now)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
+  let hour = Number(pick('hour'))
+  if (hour === 24) hour = 0
+  return { date: `${pick('year')}-${pick('month')}-${pick('day')}`, hour, minute: Number(pick('minute')) }
+}
+
+export function todayLisbon(now = new Date()): string {
+  return lisbonClock(now).date
+}
+
+export function lisbonWallToUtc(date: string, time: string): Date {
+  assertIsoDate(date)
+  if (!CLOCK.test(time)) throw new HttpError(400, 'hora inválida')
+  const guess = new Date(`${date}T${time}:00Z`)
+  if (Number.isNaN(guess.getTime())) throw new HttpError(400, 'data inválida')
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Lisbon',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(guess)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 'NaN')
+  const asZoned = Date.UTC(pick('year'), pick('month') - 1, pick('day'), pick('hour'), pick('minute'), pick('second'))
+  return new Date(guess.getTime() - (asZoned - guess.getTime()))
+}
+
+function lastDay(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+function isoParts(year: number, month: number, day: number): string {
+  const clamped = Math.min(Math.max(day, 1), lastDay(year, month))
+  return `${year}-${String(month).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`
+}
+
+export function assertCutoffDay(value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 31) throw new HttpError(400, 'dia de corte inválido')
+  return value
+}
+
+export function computePayrollWindow(
+  refYear: number,
+  refMonth: number,
+  cutoffDay: number,
+): { periodStart: string; periodEnd: string } {
+  if (!Number.isInteger(refYear) || !Number.isInteger(refMonth) || refMonth < 1 || refMonth > 12) {
+    throw new HttpError(400, 'mês inválido')
+  }
+  const cutoff = assertCutoffDay(cutoffDay)
+  const periodEnd = isoParts(refYear, refMonth, cutoff)
+  const prevYear = refMonth === 1 ? refYear - 1 : refYear
+  const prevMonth = refMonth === 1 ? 12 : refMonth - 1
+  const periodStart = addIsoDays(isoParts(prevYear, prevMonth, cutoff), 1)
+  return { periodStart, periodEnd }
+}
+
+export function payrollRefForDate(iso: string, cutoffDay: number): { refYear: number; refMonth: number } {
+  const cutoff = assertCutoffDay(cutoffDay)
+  const [yearText, monthText, dayText] = assertIsoDate(iso).split('-')
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  if (day <= Math.min(cutoff, lastDay(year, month))) return { refYear: year, refMonth: month }
+  if (month === 12) return { refYear: year + 1, refMonth: 1 }
+  return { refYear: year, refMonth: month + 1 }
+}
+
+export function weekdayIndex(iso: string): number {
+  const [year, month, day] = assertIsoDate(iso).split('-').map(Number)
+  return new Date(Date.UTC(year!, month! - 1, day)).getUTCDay()
+}
+
+export function businessDays(start: string, end: string, holidays: readonly string[]): string[] {
+  const first = assertIsoDate(start)
+  const last = assertIsoDate(end)
+  if (last < first) throw new HttpError(400, 'o fim é anterior ao início')
+  const closed = new Set(holidays)
+  const days: string[] = []
+  let cursor = first
+  while (cursor <= last) {
+    const dow = weekdayIndex(cursor)
+    if (dow !== 0 && dow !== 6 && !closed.has(cursor)) days.push(cursor)
+    if (days.length > 30) throw new HttpError(400, 'o pedido ultrapassa 30 dias úteis')
+    cursor = addIsoDays(cursor, 1)
+  }
+  if (days.length === 0) throw new HttpError(400, 'o período não tem dias úteis')
+  return days
+}
+
+export function assertFutureDays(days: readonly string[], today: string): void {
+  const current = assertIsoDate(today)
+  if (days.some((day) => day <= current)) throw new HttpError(400, 'as datas têm de ser posteriores a hoje')
+}
+
+export type VacationSplit = {
+  previous: number
+  current: number
+  deductedPrev: number
+  deductedCurr: number
+}
+
+export function deductVacation(previous: number, current: number, days: number): VacationSplit {
+  if (!Number.isInteger(previous) || !Number.isInteger(current) || !Number.isInteger(days) || days < 1) {
+    throw new HttpError(400, 'saldo de férias inválido')
+  }
+  if (previous + current < days) throw new HttpError(400, 'saldo de férias insuficiente')
+  const deductedPrev = Math.min(previous, days)
+  const deductedCurr = days - deductedPrev
+  return {
+    previous: previous - deductedPrev,
+    current: current - deductedCurr,
+    deductedPrev,
+    deductedCurr,
+  }
+}
+
+export function restoreVacation(previous: number, current: number, deductedPrev: number, deductedCurr: number): {
+  previous: number
+  current: number
+} {
+  const nextPrev = previous + deductedPrev
+  const nextCurr = current + deductedCurr
+  if (nextPrev > 30 || nextCurr > 30 || nextPrev < 0 || nextCurr < 0) {
+    throw new HttpError(400, 'saldo de férias inválido')
+  }
+  return { previous: nextPrev, current: nextCurr }
+}
+
+export type ScaleLayer = 'open' | 'recent' | 'rectify' | 'closed'
+
+export function scaleEditLayer(input: {
+  workDate: string
+  today: string
+  retroactiveDays: number
+  cycleClosed: boolean
+}): ScaleLayer {
+  if (input.cycleClosed) return 'closed'
+  const workDate = assertIsoDate(input.workDate)
+  const today = assertIsoDate(input.today)
+  if (workDate >= today) return 'open'
+  const age = daysBetween(workDate, today)
+  if (age <= input.retroactiveDays) return 'recent'
+  return 'rectify'
+}
+
+export function plannedMinutes(cellCode: string | null): number {
+  if (cellCode && WORK_SHIFTS.has(cellCode)) return 8 * 60
+  return 0
+}
+
+export function detectOvertime(input: { plannedMinutes: number; workedMinutes: number; toleranceMin: number }): number {
+  const excess = input.workedMinutes - input.plannedMinutes
+  if (excess <= input.toleranceMin) return 0
+  return excess
+}
+
+function clockMinutes(value: string): number {
+  if (!CLOCK.test(value)) throw new HttpError(400, 'janela noturna inválida')
+  const [hour, minute] = value.split(':').map(Number)
+  return hour! * 60 + minute!
+}
+
+function inNight(minuteOfDay: number, start: number, end: number): boolean {
+  if (start === end) return false
+  if (start < end) return minuteOfDay >= start && minuteOfDay < end
+  return minuteOfDay >= start || minuteOfDay < end
+}
+
+export function classifyWorkedMinutes(input: {
+  clockIn: Date
+  clockOut: Date
+  breakMinutes: number
+  nightStart: string
+  nightEnd: string
+  holidays: readonly string[]
+}): { normal: number; night: number; sundayHoliday: number; worked: number } {
+  if (!Number.isInteger(input.breakMinutes) || input.breakMinutes < 0) throw new HttpError(400, 'pausa inválida')
+  const gross = Math.trunc((input.clockOut.getTime() - input.clockIn.getTime()) / 60_000)
+  if (gross <= 0) throw new HttpError(400, 'a saída tem de ser depois da entrada')
+  if (input.breakMinutes >= gross) throw new HttpError(400, 'a pausa excede o tempo trabalhado')
+  const limit = input.clockOut.getTime() - input.breakMinutes * 60_000
+  const nightStart = clockMinutes(input.nightStart)
+  const nightEnd = clockMinutes(input.nightEnd)
+  const holidays = new Set(input.holidays)
+  let normal = 0
+  let night = 0
+  let sundayHoliday = 0
+  for (let cursor = input.clockIn.getTime(); cursor + 60_000 <= limit; cursor += 60_000) {
+    const part = lisbonClock(new Date(cursor))
+    const minuteOfDay = part.hour * 60 + part.minute
+    if (weekdayIndex(part.date) === 0 || holidays.has(part.date)) sundayHoliday += 1
+    else if (inNight(minuteOfDay, nightStart, nightEnd)) night += 1
+    else normal += 1
+  }
+  const worked = normal + night + sundayHoliday
+  return { normal, night, sundayHoliday, worked }
+}
+
+export function estimateCostCents(salaryCents: number | null, paidMinutes: number): number | null {
+  if (salaryCents === null) return null
+  if (!Number.isSafeInteger(salaryCents) || salaryCents < 0 || !Number.isSafeInteger(paidMinutes) || paidMinutes < 0) {
+    throw new HttpError(400, 'custo estimado inválido')
+  }
+  if (salaryCents === 0 || paidMinutes === 0) return 0
+  const product = salaryCents * paidMinutes
+  if (!Number.isSafeInteger(product)) throw new HttpError(400, 'custo estimado inválido')
+  return Math.trunc(product / MONTHLY_MINUTES)
+}
+
+export function centsFromDb(value: string | number | null): number | null {
+  if (value === null) return null
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, 'valor inválido')
+    return value
+  }
+  if (!/^\d+$/.test(value)) throw new HttpError(400, 'valor inválido')
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) throw new HttpError(400, 'valor inválido')
+  return parsed
+}
+
+export function assertUsername(value: string): string {
+  if (!/^[A-Za-z0-9._-]{3,64}$/.test(value)) throw new HttpError(400, 'utilizador inválido')
+  return value
+}
+
+export function assertEmail(value: string): string | null {
+  const text = value.trim()
+  if (!text) return null
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new HttpError(400, 'email inválido')
+  return text
+}
+
+export function blankToNull(value: string): string | null {
+  const text = value.trim()
+  return text ? text : null
+}
+
+export function monthBounds(year: number, month: number): { start: string; end: string } {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new HttpError(400, 'mês inválido')
+  }
+  const start = `${year}-${String(month).padStart(2, '0')}-01`
+  const next = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`
+  return { start, end: addIsoDays(next, -1) }
+}
+
+export function eachDate(start: string, end: string): string[] {
+  const first = assertIsoDate(start)
+  const last = assertIsoDate(end)
+  if (last < first) throw new HttpError(400, 'o fim é anterior ao início')
+  const days: string[] = []
+  let cursor = first
+  while (cursor <= last) {
+    days.push(cursor)
+    if (days.length > 366) throw new HttpError(400, 'período demasiado longo')
+    cursor = addIsoDays(cursor, 1)
+  }
+  return days
+}
+
+export function overlapDays(start: string, end: string, periodStart: string, periodEnd: string): string[] {
+  const first = start > periodStart ? start : periodStart
+  const last = end < periodEnd ? end : periodEnd
+  if (last < first) return []
+  return eachDate(first, last)
+}

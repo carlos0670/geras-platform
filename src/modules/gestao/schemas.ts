@@ -284,6 +284,23 @@ export type RhConfig = {
   roles: OvertimeRole[]
 }
 
+export type RhReferenceRole = {
+  id: string
+  name: string
+  admin: boolean
+}
+
+export type RhReference = {
+  payrollCutoffDay: number
+  scaleRetroactiveDays: number
+  attendanceToleranceMin: number
+  nightShiftStart: string
+  nightShiftEnd: string
+  overtimeDestination: OvertimeDestination
+  holidays: { date: string; name: string }[]
+  roles: RhReferenceRole[]
+}
+
 export type FacilityIdentity = {
   name: string
   legalName: string | null
