@@ -38,13 +38,13 @@ export function Sheet({
         className={panel}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex h-14 items-center justify-between px-4">
+        <div className="flex h-14 shrink-0 items-center justify-between px-4">
           <h2 className={heading}>{title}</h2>
           <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-2">
             <X className="size-5" />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </div>
   )

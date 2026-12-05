@@ -4,6 +4,7 @@ import { HttpError } from '../../core/auth/http-error.ts'
 import { requirePermission } from '../../core/auth/require-permission.ts'
 import { hashToken, newOpaqueToken } from '../../core/auth/token.ts'
 import { sealSecret, secretForUi } from '../../core/crypto/secrets.ts'
+import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import { loadEnv } from '../../config/env.ts'
 import { createStorage } from '../../core/storage/index.ts'
@@ -152,6 +153,7 @@ import {
   type AccessRole,
   type AuditTrail,
   type ClinicalNoteMode,
+  type ClinicalReference,
   type ClinicalSettings,
   type DeviceKind,
   type DeviceList,
@@ -1567,3 +1569,42 @@ export async function readAuditTrail(token: string | null): Promise<AuditTrail> 
   const principal = await authorizeAudit(token)
   return loadAudit(principal.facilityId)
 }
+
+export async function readClinicalReference(ctx: TenantContext): Promise<ClinicalReference> {
+  // ADR-0001: leitura pública por facilityId, para quem já validou uma permissão clínica.
+  // ADR-0002: o facilityId vem do contexto, nunca de um identificador solto no corpo.
+  const facilityId = requireFacilityId(ctx)
+  const [settings, rooms, types] = await Promise.all([
+    readClinicalSettingsRow(facilityId),
+    listRoomRows(facilityId),
+    listResidentTypeRows(facilityId),
+  ])
+  if (!settings) throw new HttpError(400, 'configuração do lar em falta')
+  const clinical = toClinical(settings)
+  return {
+    clinicalNoteMode: clinical.clinicalNoteMode,
+    vitalSysHigh: clinical.vitalSysHigh,
+    vitalSysLow: clinical.vitalSysLow,
+    vitalDiaHigh: clinical.vitalDiaHigh,
+    vitalGlucoseHigh: clinical.vitalGlucoseHigh,
+    vitalGlucoseLow: clinical.vitalGlucoseLow,
+    vitalTempHighTenths: clinical.vitalTempHighTenths,
+    rooms: rooms.map((row) => ({
+      id: row.id,
+      floorCode: row.floor_code,
+      floorName: row.floor_name,
+      allowsResidents: row.allows_residents === true,
+      roomTypeName: row.room_type_name,
+      code: row.code,
+      capacity: Number(row.capacity),
+      status: asStatus(row.status),
+    })),
+    residentTypes: types.map((row) => ({
+      id: row.id,
+      name: row.name,
+      active: row.active === true,
+    })),
+  }
+}
+
+export type { ClinicalReference } from './schemas.ts'

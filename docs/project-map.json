@@ -78,6 +78,7 @@
       "id": "mod_clinica",
       "nome": "Utentes & Clínica",
       "rota": "/clinica",
+      "implementacao": "Utentes, enfermaria, alertas e passagem de turno. Lê modo SOAP, limiares, quartos e tipos por readClinicalReference.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0001",
