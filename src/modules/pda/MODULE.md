@@ -1,9 +1,11 @@
 # MODULE.md — Contrato Local do Módulo Operação em Campo (PDA)
 
-> Id `mod_pda`. Rota prevista `/pda`. Nesta fase não há rota registada nem função exportada.
+> Id `mod_pda`. Rotas `/pda`, `/pda-kiosk` e `/pessoal`. O quiosque não entra na primeira rota do login.
 
 ## 1. Responsabilidade
-Operação de campo no aparelho. Não tem tabelas próprias: grava cuidados e avarias pelos serviços de clínica e de instalações.
+Quiosque de campo e página pessoal. Não tem tabelas próprias.
+
+O quiosque lista os cuidadores ativos e só depois pede o PIN. Cinco falhas bloqueiam esse colaborador 15 minutos. O aparelho continua disponível. O relato de cuidado nasce com `client_event_uuid` e o servidor ignora o duplicado. A avaria abre uma ordem no piso escolhido. A página pessoal mostra a escala, as férias, o ponto e o PIN do próprio colaborador.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0002`
@@ -11,18 +13,28 @@ Operação de campo no aparelho. Não tem tabelas próprias: grava cuidados e av
 - `ADR-0006`
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
-- Nenhuma. O mapa declara zero tabelas próprias.
+- Nenhuma.
 
 ## 4. Contrato Público (`service.ts`)
-Nenhuma função exportada nesta fase.
+- `readKioskBoard` / `enterKiosk` — aparelho autorizado, escolha do cuidador e PIN
+- `readFieldBoard` / `recordFieldEvent` / `reportFieldFault` — cuidado idempotente e avaria
+- `readPersonalDesk` / `savePersonalPin` / `askPersonalVacation` — página pessoal da sessão
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
-- `mod_clinica` — grava care_events idempotentes e abre alerts (só via `service.ts`, ainda sem função)
-- `mod_estrutura` — abre ordens de manutenção no terreno (só via `service.ts`, ainda sem função)
+- `clinica.listResidentsForTenant` / `clinica.recordFieldCareForTenant` — utentes e ocorrência idempotente
+- `estrutura.listOrderTargetsForTenant` / `estrutura.openOrderForTenant` — pisos e abertura da ordem
+- `rh.listPdaCaregivers` / `rh.checkPdaPin` / `rh.readOwnDesk` / `rh.setOwnPdaPin` / `rh.requestOwnVacation` — cuidadores, PIN, escala, férias e ponto
+- `gestao.readAuthorizedKiosk` — aparelho PDA autorizado, sem permissão `config.*`
 
 ## 6. Permissões Atómicas Utilizadas
-- `pda.record.create`
+- `pda.record.create` — modo de campo e relato
+- `maintenance.order.create` — avaria no terreno
+
+A página pessoal exige sessão `work`, `personal` ou `pda` do próprio colaborador. Não exige permissão de RH.
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Nenhuma regra de domínio nesta fase.
-- As travas da fundação ficam em `tests/invariants/`, sem importar este `service.ts`.
+- O login continua na primeira rota acessível. O quiosque é um atalho no ecrã de entrada, não um destino da sessão de secretaria.
+- A página pessoal está em `src/ui/nav.ts` com `routed: true`, depois dos módulos operacionais.
+- Cada escrita de campo valida uma permissão atómica antes de chamar o serviço do outro módulo. O `facility_id` sai da sessão ou do aparelho autorizado.
+- O PIN não se compara com a lista inteira. O bloqueio grava-se no colaborador. A temperatura entra em décimos e o ecrã mostra °C. Datas em português. Sem nomes de permissões nem identificadores visíveis.
+- Prova: `tests/invariants/adr-0006-pda-kiosk.test.ts`.

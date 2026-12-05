@@ -1,3 +1,4 @@
+import { getPool } from '../../core/db/pool.ts'
 import { query, queryInTransaction } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
 import type { HolidayScope } from './schemas.ts'
@@ -1280,6 +1281,25 @@ export async function updateDeviceStatus(
     [deviceId, status],
   )
   return rows[0] ?? null
+}
+
+export async function findDevicesByTokenHash(tokenHash: string): Promise<
+  Array<{ id: string; facility_id: string; device_kind: string; label: string; status: string }>
+> {
+  // ADR-0006: o código do aparelho identifica o lar. A consulta não usa LIMIT.
+  const result = await getPool().query<{
+    id: string
+    facility_id: string
+    device_kind: string
+    label: string
+    status: string
+  }>(
+    `SELECT id, facility_id, device_kind, label, status
+     FROM kiosk_devices
+     WHERE token_hash = $1`,
+    [tokenHash],
+  )
+  return result.rows
 }
 
 export async function listIntegrationRows(facilityId: string): Promise<IntegrationRow[]> {

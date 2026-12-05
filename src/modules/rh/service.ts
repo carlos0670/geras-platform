@@ -7,6 +7,7 @@ import type { Transaction } from '../../core/db/transaction.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { readRhReference, type RhReference } from '../gestao/service.ts'
+import { hashPdaPin, verifyPdaPinSecret } from './pin.ts'
 import {
   countActiveWithRoles,
   countOpenAttendance,
@@ -29,7 +30,9 @@ import {
   insertSwap,
   insertVacation,
   latestVacationPrevious,
+  clearPinFailure,
   listAbsencesBetween,
+  listActivePinRows,
   listAdjustments,
   listAttendanceBetween,
   listCellsBetween,
@@ -38,6 +41,7 @@ import {
   listStaffRows,
   listSwapsBetween,
   listVacationRows,
+  lockPin,
   lockAttendance,
   lockCell,
   lockClosedCovering,
@@ -54,6 +58,7 @@ import {
   readClosing,
   readScaleMonth,
   replaceClosingLines,
+  readPinDefined,
   revokeActiveSessions,
   updateAttendanceClocks,
   updateLoginUsername,
@@ -63,6 +68,8 @@ import {
   updateVacation,
   updateVacationBalance,
   upsertCell,
+  writePinFailure,
+  writePinSecret,
   type AbsenceRow,
   type AttendanceRow,
   type CellRow,
@@ -92,6 +99,7 @@ import {
   estimateCostCents,
   lisbonWallToUtc,
   monthBounds,
+  nextPdaPinLock,
   overlapDays,
   payrollRefForDate,
   plannedMinutes,
@@ -125,6 +133,10 @@ import {
   swapIdSchema,
   swapStatusSchema,
   attendanceLookupSchema,
+  checkPinSchema,
+  ownDeskSchema,
+  ownPinSchema,
+  ownVacationSchema,
   tenantAttendanceSchema,
   vacationDecisionSchema,
   vacationStatusSchema,
@@ -138,6 +150,9 @@ import {
   type ClosingView,
   type ContractType,
   type DivergenceView,
+  type OwnDesk,
+  type PdaCaregiver,
+  type PinCheck,
   type OvertimeStatus,
   type OvertimeView,
   type ScaleBoard,
@@ -1675,4 +1690,206 @@ export async function recordAttendanceForTenant(
   }
 }
 
-export type { AttendanceBoard, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }
+function assertActor(staffId: string): void {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(staffId)) {
+    throw new HttpError(400, 'dados inválidos')
+  }
+}
+
+function clockIso(value: Date | string | null): string | null {
+  if (value === null) return null
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) throw new HttpError(400, 'dados inválidos')
+  return date.toISOString()
+}
+
+async function ownDesk(facilityId: string, staffId: string, year: number, month: number): Promise<OwnDesk> {
+  const bounds = monthBounds(year, month)
+  const [staffRows, cells, vacations, attendance, pinDefined] = await Promise.all([
+    listStaffRows(facilityId),
+    listCellsBetween(facilityId, bounds.start, bounds.end),
+    listVacationRows(facilityId),
+    listAttendanceBetween(facilityId, bounds.start, bounds.end),
+    readPinDefined(facilityId, staffId),
+  ])
+  const staff = staffRows.find((row) => row.id === staffId)
+  if (!staff || staff.active !== true) throw new HttpError(403, 'permissão recusada')
+  return {
+    year,
+    month,
+    vacationLeft: Number(staff.vacation_left),
+    vacationPrevious: Number(staff.vacation_previous),
+    pinDefined,
+    shifts: cells
+      .filter((row) => row.staff_id === staffId)
+      .map((row) => {
+        const code = cellCodeSchema.safeParse(row.cell_code)
+        if (!code.success) throw new HttpError(400, 'dados inválidos')
+        return { workDate: row.work_date, cellCode: code.data }
+      }),
+    vacations: vacations
+      .filter((row) => row.staff_id === staffId)
+      .map((row) => {
+        const status = vacationStatusSchema.safeParse(row.status)
+        if (!status.success) throw new HttpError(400, 'dados inválidos')
+        return {
+          startsOn: row.starts_on,
+          endsOn: row.ends_on,
+          businessDays: Number(row.business_days),
+          status: status.data,
+        }
+      }),
+    attendance: attendance
+      .filter((row) => row.staff_id === staffId)
+      .map((row) => ({
+        workDate: row.work_date,
+        clockIn: clockIso(row.clock_in) ?? '',
+        clockOut: clockIso(row.clock_out),
+      })),
+  }
+}
+
+export async function listPdaCaregivers(ctx: TenantContext): Promise<PdaCaregiver[]> {
+  // ADR-0002: a lista do quiosque fica no lar do aparelho autorizado.
+  // ADR-0006: só nome e crachá. O PIN não se percorre.
+  const facilityId = requireFacilityId(ctx)
+  const rows = await listActivePinRows(facilityId)
+  const now = Date.now()
+  return rows.map((row) => {
+    const until = row.locked_until ? new Date(row.locked_until) : null
+    const locked = until !== null && !Number.isNaN(until.getTime()) && until.getTime() > now
+    return {
+      id: row.id,
+      fullName: row.full_name,
+      badgeCode: row.badge_code,
+      pinDefined: row.pin_defined === true,
+      lockedUntil: locked && until ? until.toISOString() : null,
+    }
+  })
+}
+
+export async function checkPdaPin(ctx: TenantContext, input: unknown): Promise<PinCheck> {
+  // ADR-0006: o PIN compara-se só com o colaborador já escolhido. O bloqueio fica nele.
+  const facilityId = requireFacilityId(ctx)
+  const data = parseInput(checkPinSchema, input)
+  try {
+    return await withTransaction(async (tx) => {
+      const row = await lockPin(tx, facilityId, data.staffId)
+      if (!row || row.active !== true) throw new HttpError(400, 'colaborador não encontrado')
+      const lockedUntil = row.pda_pin_locked_until ? new Date(row.pda_pin_locked_until) : null
+      if (lockedUntil && !Number.isNaN(lockedUntil.getTime()) && lockedUntil.getTime() > Date.now()) {
+        return { ok: false, lockedUntil: lockedUntil.toISOString(), reason: 'locked' }
+      }
+      if (!row.pda_pin_hash || !row.pda_pin_salt) {
+        return { ok: false, lockedUntil: null, reason: 'missing' }
+      }
+      const matches = await verifyPdaPinSecret(data.pin, row.pda_pin_hash, row.pda_pin_salt)
+      if (!matches) {
+        const fails = Number(row.pda_pin_fails) + 1
+        const until = nextPdaPinLock(fails)
+        const saved = await writePinFailure(tx, facilityId, row.id, fails, until)
+        if (!saved) throw new HttpError(400, 'colaborador não encontrado')
+        await writeAudit(tx, {
+          facilityId,
+          actorStaffId: row.id,
+          action: 'pda.pin.reject',
+          entityType: 'staff',
+          entityId: row.id,
+          after: { fails, locked: until !== null },
+        })
+        return { ok: false, lockedUntil: until ? until.toISOString() : null, reason: 'rejected' }
+      }
+      const cleared = await clearPinFailure(tx, facilityId, row.id)
+      if (!cleared) throw new HttpError(400, 'colaborador não encontrado')
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: row.id,
+        action: 'pda.pin.accept',
+        entityType: 'staff',
+        entityId: row.id,
+        after: { fails: 0 },
+      })
+      return { ok: true }
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function readOwnDesk(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  // ADR-0002: a página pessoal lê só o colaborador da sessão, neste lar.
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(ownDeskSchema, input)
+  return ownDesk(facilityId, ctx.staffId, data.year, data.month)
+}
+
+export async function setOwnPdaPin(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(ownPinSchema, input)
+  if (data.pin !== data.confirm) throw new HttpError(400, 'os PIN não coincidem')
+  const sealed = await hashPdaPin(data.pin)
+  const today = todayLisbon()
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7))
+  try {
+    await withTransaction(async (tx) => {
+      const row = await lockPin(tx, facilityId, ctx.staffId)
+      if (!row || row.active !== true) throw new HttpError(403, 'permissão recusada')
+      const saved = await writePinSecret(tx, facilityId, ctx.staffId, sealed.hash, sealed.salt)
+      if (!saved) throw new HttpError(403, 'permissão recusada')
+      // ADR-0004: o PIN e a auditoria gravam-se juntos. O segredo não entra na auditoria.
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action: 'pda.pin.set',
+        entityType: 'staff',
+        entityId: ctx.staffId,
+        after: { pinDefined: true },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return ownDesk(facilityId, ctx.staffId, year, month)
+}
+
+export async function requestOwnVacation(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(ownVacationSchema, input)
+  const reference = await readRhReference({ facilityId })
+  const days = businessDays(data.startsOn, data.endsOn, reference.holidays.map((holiday) => holiday.date))
+  assertFutureDays(days, todayLisbon())
+  if (days.length < 1) throw new HttpError(400, 'o pedido não tem dias úteis')
+  const today = todayLisbon()
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7))
+  try {
+    await withTransaction(async (tx) => {
+      const staff = await lockStaff(tx, facilityId, ctx.staffId)
+      if (!staff?.active) throw new HttpError(403, 'permissão recusada')
+      const id = await insertVacation(tx, facilityId, {
+        staffId: ctx.staffId,
+        startsOn: data.startsOn,
+        endsOn: data.endsOn,
+        businessDays: days.length,
+      })
+      // ADR-0004: o pedido próprio e a auditoria gravam-se juntos.
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action: 'vacation.request.own',
+        entityType: 'vacation_request',
+        entityId: id,
+        after: { startsOn: data.startsOn, endsOn: data.endsOn, businessDays: days.length },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return ownDesk(facilityId, ctx.staffId, year, month)
+}
+
+export type { AttendanceBoard, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }

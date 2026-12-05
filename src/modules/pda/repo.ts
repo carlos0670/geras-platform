@@ -1,2 +1,2 @@
-// A escrita de domínio ainda não existe nesta fase.
+// O PDA não tem tabelas próprias. Cuidados, avarias, PIN e aparelho passam pelos serviços públicos.
 export {}

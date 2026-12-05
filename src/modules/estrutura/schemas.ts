@@ -56,6 +56,17 @@ export const openOrderPayableSchema = z.strictObject({
   totalCents: z.number().int().positive().max(10_000_000_000),
 })
 
+export type OrderTarget = {
+  id: string
+  label: string
+}
+
+export type OrderTargets = {
+  floors: OrderTarget[]
+  rooms: Array<OrderTarget & { floorId: string }>
+  equipment: OrderTarget[]
+}
+
 export type EquipmentPin = {
   name: string
   status: EquipmentStatus

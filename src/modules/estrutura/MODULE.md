@@ -21,6 +21,7 @@ A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo
 - `readMap` — pisos, quartos, ocupação e equipamentos do lar
 - `readEquipment` / `saveEquipment` — cadastro do equipamento
 - `readOrders` / `openOrder` — consulta e abertura da ordem
+- `listOrderTargetsForTenant` / `openOrderForTenant` — pisos e abertura a partir do PDA; o chamador valida `maintenance.order.create`
 - `startOrder` / `cancelOrder` / `completeOrder` — assunção, cancelamento e conclusão
 - `issueOrderStock` — baixa de insumo na ordem em curso
 - `openOrderPayable` — conta a pagar do prestador na ordem em curso

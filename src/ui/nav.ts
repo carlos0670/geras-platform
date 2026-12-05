@@ -4,13 +4,14 @@ import {
   LayoutDashboard,
   Settings,
   Stethoscope,
+  UserRound,
   Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
 
 type InactiveTo = '/visao-geral'
-type RoutedTo = '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro' | '/configuracao'
+type RoutedTo = '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro' | '/configuracao' | '/pessoal'
 
 type InactiveNavItem = {
   label: string
@@ -26,6 +27,7 @@ type RoutedNavItem = {
   icon: LucideIcon
   permissionPrefixes: readonly string[]
   routed: true
+  session?: boolean
 }
 
 export type AppNavItem = InactiveNavItem | RoutedNavItem
@@ -44,9 +46,11 @@ export const APP_NAV: AppNavItem[] = [
   { label: 'Equipa e RH', to: '/rh', icon: Users, permissionPrefixes: ['rh.'], routed: true },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, permissionPrefixes: ['financeiro.'], routed: true },
   { label: 'Configuração', to: '/configuracao', icon: Settings, permissionPrefixes: ['config.'], routed: true },
+  { label: 'Página Pessoal', to: '/pessoal', icon: UserRound, permissionPrefixes: [], session: true, routed: true },
 ]
 
 export function navItemVisible(item: AppNavItem, permissions: readonly string[]): boolean {
+  if (item.routed && item.session) return true
   return item.permissionPrefixes.some((prefix) => permissions.some((permission) => permission.startsWith(prefix)))
 }
 

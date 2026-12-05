@@ -1,6 +1,23 @@
 import { query, queryInTransaction } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
 
+export type ActivePinRow = {
+  id: string
+  full_name: string
+  badge_code: string
+  pin_defined: boolean
+  locked_until: Date | null
+}
+
+export type PinSecretRow = {
+  id: string
+  active: boolean
+  pda_pin_hash: string | null
+  pda_pin_salt: string | null
+  pda_pin_fails: number
+  pda_pin_locked_until: Date | null
+}
+
 export type StaffRow = {
   id: string
   role_id: string
@@ -1219,4 +1236,97 @@ export async function insertAdjustment(
     ],
   )
   return rows[0]!.id
+}
+
+export async function listActivePinRows(facilityId: string): Promise<ActivePinRow[]> {
+  return query<ActivePinRow>(
+    { facilityId },
+    `SELECT id, full_name, badge_code,
+            (pda_pin_hash IS NOT NULL) AS pin_defined,
+            pda_pin_locked_until AS locked_until
+     FROM staff
+     WHERE facility_id = $1 AND active = TRUE
+     ORDER BY full_name, badge_code`,
+  )
+}
+
+export async function readPinDefined(facilityId: string, staffId: string): Promise<boolean> {
+  const rows = await query<{ defined: boolean }>(
+    { facilityId },
+    `SELECT (pda_pin_hash IS NOT NULL) AS defined
+     FROM staff
+     WHERE facility_id = $1 AND id = $2`,
+    [staffId],
+  )
+  return rows.length === 1 && rows[0]!.defined === true
+}
+
+export async function lockPin(tx: Transaction, facilityId: string, staffId: string): Promise<PinSecretRow | null> {
+  const rows = await queryInTransaction<PinSecretRow>(
+    tx,
+    { facilityId },
+    `SELECT id, active, pda_pin_hash, pda_pin_salt, pda_pin_fails, pda_pin_locked_until
+     FROM staff
+     WHERE facility_id = $1 AND id = $2
+     FOR UPDATE`,
+    [staffId],
+  )
+  return rows.length === 1 ? rows[0]! : null
+}
+
+export async function writePinFailure(
+  tx: Transaction,
+  facilityId: string,
+  staffId: string,
+  fails: number,
+  lockedUntil: Date | null,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE staff
+     SET pda_pin_fails = $3,
+         pda_pin_locked_until = $4,
+         updated_at = now()
+     WHERE facility_id = $1 AND id = $2
+     RETURNING id`,
+    [staffId, fails, lockedUntil],
+  )
+  return rows.length === 1
+}
+
+export async function clearPinFailure(tx: Transaction, facilityId: string, staffId: string): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE staff
+     SET pda_pin_fails = 0, pda_pin_locked_until = NULL, updated_at = now()
+     WHERE facility_id = $1 AND id = $2
+     RETURNING id`,
+    [staffId],
+  )
+  return rows.length === 1
+}
+
+export async function writePinSecret(
+  tx: Transaction,
+  facilityId: string,
+  staffId: string,
+  pinHash: string,
+  pinSalt: string,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE staff
+     SET pda_pin_hash = $3,
+         pda_pin_salt = $4,
+         pda_pin_fails = 0,
+         pda_pin_locked_until = NULL,
+         updated_at = now()
+     WHERE facility_id = $1 AND id = $2 AND active = TRUE
+     RETURNING id`,
+    [staffId, pinHash, pinSalt],
+  )
+  return rows.length === 1
 }
