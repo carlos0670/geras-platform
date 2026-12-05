@@ -5,7 +5,7 @@ import { requireFacilityId } from '../db/query.ts'
 import { isPermission, PERMISSIONS, type Permission } from '../rbac/permissions.ts'
 import { createStorage } from '../storage/index.ts'
 import { HttpError } from './http-error.ts'
-import { readSession } from './session-middleware.ts'
+import { readSession, type SessionArea } from './session-middleware.ts'
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 
@@ -79,6 +79,10 @@ async function logoUrlFor(storageKey: string | null): Promise<string | null> {
 }
 
 export async function loadWorkContext(token: string | null): Promise<WorkContext> {
+  return loadSessionContext(token, ['work'])
+}
+
+export async function loadSessionContext(token: string | null, areas: readonly SessionArea[]): Promise<WorkContext> {
   if (!token) return unauthenticated()
 
   let session
@@ -88,7 +92,7 @@ export async function loadWorkContext(token: string | null): Promise<WorkContext
     if (error instanceof HttpError) return unauthenticated()
     throw error
   }
-  if (session.area !== 'work') return unauthenticated()
+  if (!areas.includes(session.area)) return unauthenticated()
 
   const facilityId = requireFacilityId({ facilityId: session.facilityId })
   const staff = await getPool().query<StaffRow>(

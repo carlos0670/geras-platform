@@ -12,6 +12,7 @@ import {
   deleteAccessRole,
   deleteHoliday,
   insertAccessRole,
+  findDevicesByTokenHash,
   insertDevice,
   insertExtra,
   insertFloor,
@@ -1688,6 +1689,24 @@ export async function readStructureReference(ctx: TenantContext): Promise<Struct
       status: asStatus(row.status),
     })),
   }
+}
+
+export type AuthorizedKiosk = {
+  facilityId: string
+  deviceId: string
+  label: string
+}
+
+export async function readAuthorizedKiosk(rawToken: string): Promise<AuthorizedKiosk | null> {
+  // ADR-0006: só um aparelho PDA autorizado abre o quiosque. O bloqueio não fica no aparelho.
+  // ADR-0002: o lar sai da linha do aparelho, nunca de um identificador no corpo.
+  const token = rawToken.trim()
+  if (token.length < 20 || token.length > 200) return null
+  const rows = await findDevicesByTokenHash(hashToken(token))
+  if (rows.length !== 1) return null
+  const row = rows[0]!
+  if (row.status !== 'authorized' || row.device_kind !== 'pda') return null
+  return { facilityId: requireFacilityId({ facilityId: row.facility_id }), deviceId: row.id, label: row.label }
 }
 
 export type { ClinicalReference, FinanceReference, RhReference, StructureReference } from './schemas.ts'

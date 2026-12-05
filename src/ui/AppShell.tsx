@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { LogOut, Menu } from 'lucide-react'
+import { LogOut, Menu, Smartphone } from 'lucide-react'
 import { logoutWork } from '../core/auth/login.ts'
 import type { WorkFacility, WorkStaff } from '../core/auth/work-context.ts'
 import type { Permission } from '../core/rbac/permissions.ts'
@@ -61,15 +61,43 @@ function NavList({
   )
 }
 
+function PdaShortcut({
+  permissions,
+  pathname,
+  onNavigate,
+}: {
+  permissions: readonly Permission[]
+  pathname: string
+  onNavigate?: () => void
+}) {
+  if (!permissions.includes('pda.record.create')) return null
+  const current = pathname === '/pda'
+  return (
+    <div className="p-3">
+      <Link
+        to="/pda"
+        aria-current={current ? 'page' : undefined}
+        onClick={onNavigate}
+        className={`flex min-h-16 items-center gap-2 rounded-lg px-3 text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
+      >
+        <Smartphone className="size-8" />
+        Abrir modo PDA
+      </Link>
+    </div>
+  )
+}
+
 export function AppShell({
   facility,
   staff,
   permissions,
+  mode = 'work',
   children,
 }: {
   facility: WorkFacility
   staff: WorkStaff
   permissions: readonly Permission[]
+  mode?: 'work' | 'pda'
   children?: ReactNode
 }) {
   const router = useRouter()
@@ -94,10 +122,38 @@ export function AppShell({
           )}
           <span className="truncate font-semibold">{facility.name}</span>
         </div>
-        <NavList permissions={permissions} pathname={pathname} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {mode === 'work' ? <NavList permissions={permissions} pathname={pathname} /> : null}
+        </div>
+        {mode === 'work' ? <PdaShortcut permissions={permissions} pathname={pathname} /> : null}
+        {mode === 'pda' ? (
+          <div className="flex flex-col gap-1 p-3">
+            <Link to="/pda" className="flex min-h-16 items-center gap-2 rounded-lg px-3 text-sm text-sand hover:bg-pine-deep">
+              <Smartphone className="size-8" />
+              Modo PDA
+            </Link>
+            <Link to="/pessoal" className="flex h-10 items-center rounded-lg px-3 text-sm text-sand hover:bg-pine-deep">
+              Página pessoal
+            </Link>
+          </div>
+        ) : null}
       </aside>
       <Sheet open={menuOpen} title="Menu" onClose={() => setMenuOpen(false)}>
-        <NavList permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+        {mode === 'work' ? (
+          <>
+            <NavList permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+            <PdaShortcut permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+          </>
+        ) : (
+          <div className="flex flex-col gap-1 px-3">
+            <Link to="/pda" onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center text-sm text-sand">
+              Modo PDA
+            </Link>
+            <Link to="/pessoal" onClick={() => setMenuOpen(false)} className="flex h-10 items-center text-sm text-sand">
+              Página pessoal
+            </Link>
+          </div>
+        )}
       </Sheet>
       <div className="md:pl-64">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-sand px-4">
@@ -106,10 +162,10 @@ export function AppShell({
           </button>
           <span className="truncate font-medium">{facility.name}</span>
           <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-right sm:block">
+            <Link to="/pessoal" className="hidden text-right sm:block">
               <span className="block text-sm font-medium text-ink">{staff.fullName}</span>
               <span className="block text-xs text-mist tabular-nums">{staff.badgeCode}</span>
-            </span>
+            </Link>
             <Btn
               tone="neutral"
               size="sm"
@@ -120,7 +176,7 @@ export function AppShell({
                 try {
                   await logout()
                   await router.invalidate()
-                  await router.navigate({ to: '/login' })
+                  await router.navigate({ to: mode === 'pda' ? '/pda-kiosk' : '/login' })
                 } finally {
                   setLeaving(false)
                 }

@@ -15,6 +15,9 @@ import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
 import { Route as EstruturaRouteImport } from './routes/estrutura'
 import { Route as FinanceiroRouteImport } from './routes/financeiro'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PdaRouteImport } from './routes/pda'
+import { Route as PdaKioskRouteImport } from './routes/pda-kiosk'
+import { Route as PessoalRouteImport } from './routes/pessoal'
 import { Route as RececaoRouteImport } from './routes/rececao'
 import { Route as RhRouteImport } from './routes/rh'
 import { Route as StorageRouteImport } from './routes/storage'
@@ -49,6 +52,21 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PdaRoute = PdaRouteImport.update({
+  id: '/pda',
+  path: '/pda',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PdaKioskRoute = PdaKioskRouteImport.update({
+  id: '/pda-kiosk',
+  path: '/pda-kiosk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PessoalRoute = PessoalRouteImport.update({
+  id: '/pessoal',
+  path: '/pessoal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RececaoRoute = RececaoRouteImport.update({
   id: '/rececao',
   path: '/rececao',
@@ -72,6 +90,9 @@ export interface FileRoutesByFullPath {
   '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
+  '/pda': typeof PdaRoute
+  '/pda-kiosk': typeof PdaKioskRoute
+  '/pessoal': typeof PessoalRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -83,6 +104,9 @@ export interface FileRoutesByTo {
   '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
+  '/pda': typeof PdaRoute
+  '/pda-kiosk': typeof PdaKioskRoute
+  '/pessoal': typeof PessoalRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -95,6 +119,9 @@ export interface FileRoutesById {
   '/estrutura': typeof EstruturaRoute
   '/financeiro': typeof FinanceiroRoute
   '/login': typeof LoginRoute
+  '/pda': typeof PdaRoute
+  '/pda-kiosk': typeof PdaKioskRoute
+  '/pessoal': typeof PessoalRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -108,6 +135,9 @@ export interface FileRouteTypes {
     | '/estrutura'
     | '/financeiro'
     | '/login'
+    | '/pda'
+    | '/pda-kiosk'
+    | '/pessoal'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -119,6 +149,9 @@ export interface FileRouteTypes {
     | '/estrutura'
     | '/financeiro'
     | '/login'
+    | '/pda'
+    | '/pda-kiosk'
+    | '/pessoal'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -130,6 +163,9 @@ export interface FileRouteTypes {
     | '/estrutura'
     | '/financeiro'
     | '/login'
+    | '/pda'
+    | '/pda-kiosk'
+    | '/pessoal'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -142,6 +178,9 @@ export interface RootRouteChildren {
   EstruturaRoute: typeof EstruturaRoute
   FinanceiroRoute: typeof FinanceiroRoute
   LoginRoute: typeof LoginRoute
+  PdaRoute: typeof PdaRoute
+  PdaKioskRoute: typeof PdaKioskRoute
+  PessoalRoute: typeof PessoalRoute
   RececaoRoute: typeof RececaoRoute
   RhRoute: typeof RhRoute
   StorageRoute: typeof StorageRoute
@@ -191,6 +230,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pda': {
+      id: '/pda'
+      path: '/pda'
+      fullPath: '/pda'
+      preLoaderRoute: typeof PdaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pda-kiosk': {
+      id: '/pda-kiosk'
+      path: '/pda-kiosk'
+      fullPath: '/pda-kiosk'
+      preLoaderRoute: typeof PdaKioskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pessoal': {
+      id: '/pessoal'
+      path: '/pessoal'
+      fullPath: '/pessoal'
+      preLoaderRoute: typeof PessoalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rececao': {
       id: '/rececao'
       path: '/rececao'
@@ -222,6 +282,9 @@ const rootRouteChildren: RootRouteChildren = {
   EstruturaRoute: EstruturaRoute,
   FinanceiroRoute: FinanceiroRoute,
   LoginRoute: LoginRoute,
+  PdaRoute: PdaRoute,
+  PdaKioskRoute: PdaKioskRoute,
+  PessoalRoute: PessoalRoute,
   RececaoRoute: RececaoRoute,
   RhRoute: RhRoute,
   StorageRoute: StorageRoute,

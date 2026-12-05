@@ -1,6 +1,7 @@
 import { writeAudit } from '../../core/audit/write-audit.ts'
 import { HttpError } from '../../core/auth/http-error.ts'
 import { requirePermission, type Principal } from '../../core/auth/require-permission.ts'
+import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { openPayableForTenant, readMaintenanceCatalog, recordStockIssueForTenant } from '../financeiro/service.ts'
@@ -48,6 +49,7 @@ import {
   type MapBoard,
   type OrderBoard,
   type OrderLine,
+  type OrderTargets,
   type OrderPriority,
   type OrderStatus,
 } from './schemas.ts'
@@ -398,6 +400,63 @@ export async function openOrder(token: string | null, input: unknown): Promise<O
   }
   const managed = await authorizeFirst(token, [MANAGE_PERMISSION, CREATE_PERMISSION])
   return loadOrders(facilityId, managed.permission === MANAGE_PERMISSION)
+}
+
+export async function listOrderTargetsForTenant(ctx: TenantContext): Promise<OrderTargets> {
+  // ADR-0002: pisos e equipamentos do lar do contexto, sem permissão config.*.
+  const facilityId = requireFacilityId(ctx)
+  const [reference, equipment] = await Promise.all([readStructureReference({ facilityId }), listEquipment(facilityId)])
+  return {
+    floors: reference.floors.map((floor) => ({ id: floor.id, label: `${floor.code} · ${floor.name}` })),
+    rooms: reference.rooms.map((room) => ({
+      id: room.id,
+      floorId: room.floorId,
+      label: `${room.floorCode} · ${room.code}`,
+    })),
+    equipment: equipment.map((row) => ({ id: row.id, label: row.name })),
+  }
+}
+
+export async function openOrderForTenant(
+  ctx: TenantContext & { staffId: string },
+  input: unknown,
+): Promise<{ orderId: string }> {
+  // ADR-0003: o PDA valida maintenance.order.create antes de chamar esta função.
+  // ADR-0002: a ordem fica no lar do contexto.
+  const facilityId = requireFacilityId(ctx)
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.staffId)) {
+    throw new HttpError(400, 'dados inválidos')
+  }
+  const data = parseInput(openOrderSchema, input)
+  const reference = await readStructureReference({ facilityId })
+  const equipment = data.equipmentId ? await findEquipment(facilityId, data.equipmentId) : null
+  const target = resolveOrderTarget(data, reference, equipment)
+  try {
+    const orderId = await withTransaction(async (tx) => {
+      const id = await insertOrder(tx, facilityId, {
+        floorId: target.floorId,
+        roomId: target.roomId,
+        equipmentId: target.equipmentId,
+        reportedBy: ctx.staffId,
+        priority: data.priority,
+        title: data.title,
+        description: blankToNull(data.description),
+      })
+      await applyEquipmentStatus(tx, facilityId, target.equipmentId, equipmentStatusOnOpen)
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action: 'maintenance.open',
+        entityType: 'maintenance_order',
+        entityId: id,
+        after: { title: data.title, priority: data.priority, status: 'aberta' },
+      })
+      return id
+    })
+    return { orderId }
+  } catch (error) {
+    rethrow(error)
+  }
 }
 
 export async function startOrder(token: string | null, input: unknown): Promise<OrderBoard> {

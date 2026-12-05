@@ -308,6 +308,14 @@ export function eachDate(start: string, end: string): string[] {
   return days
 }
 
+export const PDA_PIN_LOCK_AFTER = 5
+export const PDA_PIN_LOCK_MINUTES = 15
+
+export function nextPdaPinLock(fails: number, now = new Date()): Date | null {
+  if (!Number.isInteger(fails) || fails < PDA_PIN_LOCK_AFTER) return null
+  return new Date(now.getTime() + PDA_PIN_LOCK_MINUTES * 60_000)
+}
+
 export function overlapDays(start: string, end: string, periodStart: string, periodEnd: string): string[] {
   const first = start > periodStart ? start : periodStart
   const last = end < periodEnd ? end : periodEnd

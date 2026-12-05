@@ -108,6 +108,7 @@
       "id": "mod_pda",
       "nome": "Operação em Campo (PDA)",
       "rota": "/pda",
+      "implementacao": "Quiosque com escolha do cuidador antes do PIN, bloqueio por colaborador e relato idempotente. Página pessoal com escala, férias, ponto e PIN. Lê o aparelho por readAuthorizedKiosk.",
       "tipo": "dispositivo",
       "adrs": [
         "ADR-0002",
@@ -123,6 +124,14 @@
         {
           "destino": "mod_estrutura",
           "acao": "abre ordens de manutenção no terreno"
+        },
+        {
+          "destino": "mod_rh",
+          "acao": "lista cuidadores, valida o PIN e lê a página pessoal"
+        },
+        {
+          "destino": "mod_gestao",
+          "acao": "reconhece o aparelho PDA autorizado"
         }
       ]
     },

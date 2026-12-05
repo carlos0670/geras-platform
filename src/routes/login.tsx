@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { createFileRoute, Link, redirect, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { getWorkContext, loginWork } from '../core/auth/login.ts'
 import { AppShell, EmptyWorkspace } from '../ui/AppShell.tsx'
@@ -40,6 +40,11 @@ function LoginForm() {
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    setReady(true)
+  }, [])
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
@@ -92,9 +97,12 @@ function LoginForm() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
-          <Btn type="submit" disabled={pending}>
+          <Btn type="submit" disabled={pending || !ready}>
             {pending ? 'A entrar' : 'Entrar'}
           </Btn>
+          <Link to="/pda-kiosk" className="text-center text-sm font-medium text-pine">
+            Modo quiosque PDA
+          </Link>
         </form>
       </section>
     </div>

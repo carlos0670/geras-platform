@@ -325,3 +325,64 @@ export type TenantAttendanceResult = {
   attendanceId: string
   overtimeMinutes: number
 }
+
+export const checkPinSchema = z.strictObject({
+  staffId: uuidSchema,
+  pin: z.string().regex(/^\d{4}$/),
+})
+
+export const ownPinSchema = z.strictObject({
+  pin: z.string().regex(/^\d{4}$/),
+  confirm: z.string().regex(/^\d{4}$/),
+})
+
+export const ownDeskSchema = z.strictObject({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+})
+
+export const ownVacationSchema = z.strictObject({
+  startsOn: isoDate,
+  endsOn: isoDate,
+})
+
+export type PdaCaregiver = {
+  id: string
+  fullName: string
+  badgeCode: string
+  pinDefined: boolean
+  lockedUntil: string | null
+}
+
+export type PinCheck =
+  | { ok: true }
+  | { ok: false; lockedUntil: string | null; reason: 'locked' | 'missing' | 'rejected' }
+
+export type OwnShift = {
+  workDate: string
+  cellCode: string
+}
+
+export type OwnVacation = {
+  startsOn: string
+  endsOn: string
+  businessDays: number
+  status: VacationStatus
+}
+
+export type OwnAttendance = {
+  workDate: string
+  clockIn: string
+  clockOut: string | null
+}
+
+export type OwnDesk = {
+  year: number
+  month: number
+  vacationLeft: number
+  vacationPrevious: number
+  pinDefined: boolean
+  shifts: OwnShift[]
+  vacations: OwnVacation[]
+  attendance: OwnAttendance[]
+}

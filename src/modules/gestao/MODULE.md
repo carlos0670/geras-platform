@@ -26,6 +26,7 @@ A ficha (`config.facility.manage`) grava dados, quatro cores, logótipo, feriado
 - `readStructureReference(ctx)` — pisos e quartos (código, lotação e estado) por `{ facilityId }`, sem permissão `config.*`
 - `readAccessProfiles` / `saveAccessProfile` / `removeAccessProfile` — perfis editáveis, com auditoria na gravação
 - `readDevices` / `registerDevice` / `setDeviceStatus` — aparelhos, token só uma vez, com auditoria na mudança
+- `readAuthorizedKiosk(rawToken)` — aparelho PDA já autorizado, sem permissão `config.*`; o lar sai da linha do aparelho
 - `readIntegrations` / `saveIntegration` — chave cifrada e hint, com auditoria na gravação
 - `readAuditTrail` — trilha do lar, sem JSON e sem chaves
 
