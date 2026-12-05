@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { PERMISSIONS, type Permission } from '../../../core/rbac/permissions.ts'
+import { formatPtDateTime } from './display-units.ts'
+import { isProfilePermission, permissionLabel } from './permission-labels.ts'
 import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
@@ -50,15 +52,13 @@ type IntegrationEditor = {
   configPublic: Record<string, string>
 }
 
-const OVERTIME = 'rh.overtime.approve'
-
 const GROUPS: { title: string; match: (permission: string) => boolean }[] = [
   { title: 'Visão geral', match: (permission) => permission.startsWith('dashboard.') },
   { title: 'Utentes e clínica', match: (permission) => permission.startsWith('clinica.') },
   { title: 'PDA', match: (permission) => permission.startsWith('pda.') },
   { title: 'Receção', match: (permission) => permission.startsWith('rececao.') },
   { title: 'Instalações', match: (permission) => permission.startsWith('estrutura.') || permission.startsWith('maintenance.') },
-  { title: 'Equipa e RH', match: (permission) => permission.startsWith('rh.') && permission !== OVERTIME },
+  { title: 'Equipa e RH', match: (permission) => permission.startsWith('rh.') },
   { title: 'Financeiro', match: (permission) => permission.startsWith('financeiro.') },
   { title: 'Configuração', match: (permission) => permission.startsWith('config.') },
 ]
@@ -123,7 +123,7 @@ function editorFromRole(role: AccessRole): RoleEditor {
     code: role.code,
     name: role.name,
     system: role.system,
-    selected: role.permissions.filter((permission) => permission !== OVERTIME),
+    selected: role.permissions.filter(isProfilePermission),
   }
 }
 
@@ -456,7 +456,13 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
   ]
 
   const auditColumns: Array<DataTableColumn<AuditEntry>> = [
-    { key: 'when', header: 'Quando', numeric: true, cell: (row) => row.createdAt },
+    {
+      key: 'when',
+      header: 'Quando',
+      align: 'right',
+      numeric: true,
+      cell: (row) => formatPtDateTime(row.createdAt),
+    },
     { key: 'action', header: 'Ação', cell: (row) => row.action },
     { key: 'entity', header: 'Entidade', cell: (row) => row.entityType },
     { key: 'reason', header: 'Motivo', cell: (row) => row.reason ?? '—' },
@@ -485,8 +491,8 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
           </div>
           {roleNotice ? <Notice tone={roleNotice.tone}>{roleNotice.text}</Notice> : null}
           <p className="text-sm text-mist">
-            Cada perfil recebe permissões atómicas. A permissão rh.overtime.approve continua na aba Clínica e RH. O último
-            administrador não pode ser removido.
+            Cada perfil marcado pode executar as ações escolhidas. A aprovação de horas extra marca-se na aba Clínica e RH. O
+            último administrador não pode ser removido nem perder a gestão de acessos.
           </p>
           <DataTable columns={roleColumns} rows={roles} />
         </section>
@@ -562,20 +568,21 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
             <p className="text-sm text-mist">A aprovação de horas extra não se marca aqui.</p>
             <div className="flex max-h-80 flex-col gap-4 overflow-y-auto rounded-xl border border-line p-3">
               {GROUPS.map((group) => {
-                const items = PERMISSIONS.filter(group.match)
+                const items = PERMISSIONS.filter((permission) => isProfilePermission(permission) && group.match(permission))
                 if (items.length === 0) return null
                 return (
                   <fieldset key={group.title} className="flex flex-col gap-2">
                     <legend className="text-sm font-medium">{group.title}</legend>
                     {items.map((permission) => (
-                      <label key={permission} className="flex items-center gap-2 text-sm">
+                      <label key={permission} className="flex items-start gap-2 text-sm">
                         <input
                           type="checkbox"
-                          className="size-4"
+                          className="mt-0.5 size-4"
                           checked={roleEditor.selected.includes(permission)}
+                          aria-label={permissionLabel(permission)}
                           onChange={() => togglePermission(permission)}
                         />
-                        <span className="tabular-nums">{permission}</span>
+                        <span>{permissionLabel(permission)}</span>
                       </label>
                     ))}
                   </fieldset>

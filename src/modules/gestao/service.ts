@@ -92,6 +92,7 @@ import {
 } from './repo.ts'
 import {
   assertAdminProfileRemains,
+  assertLastAdminKeepsRbac,
   assertApproverRoleIds,
   assertAttendanceToleranceMin,
   assertDeviceKind,
@@ -119,6 +120,7 @@ import {
   decodeLogo,
   holidayScopeOrNull,
   normalizeHex,
+  normalizeInvoiceSeries,
 } from './rules.ts'
 import {
   addHolidaySchema,
@@ -232,6 +234,7 @@ async function present(row: FacilityIdentityRow, holidays: HolidayRow[]): Promis
     municipality: row.municipality,
     phone: row.phone,
     email: row.email,
+    invoiceSeriesPrefix: row.invoice_series_prefix,
     launchOn: row.launch_on,
     visitHoursStart: row.visit_hours_start,
     visitHoursEnd: row.visit_hours_end,
@@ -257,6 +260,7 @@ function auditIdentity(row: FacilityIdentityRow) {
     municipality: row.municipality,
     phone: row.phone,
     email: row.email,
+    invoiceSeriesPrefix: row.invoice_series_prefix,
     launchOn: row.launch_on,
     visitHoursStart: row.visit_hours_start,
     visitHoursEnd: row.visit_hours_end,
@@ -292,6 +296,7 @@ export async function saveFacilityIdentity(token: string | null, input: unknown)
   assertVisitWindow(data.visitHoursStart, data.visitHoursEnd)
   const launchOn = blankToNull(data.launchOn)
   if (launchOn) assertIsoDate(launchOn)
+  const invoiceSeriesPrefix = normalizeInvoiceSeries(data.invoiceSeriesPrefix)
   const colors = {
     primary: normalizeHex(data.colors.primary),
     primaryDeep: normalizeHex(data.colors.primaryDeep),
@@ -334,6 +339,7 @@ export async function saveFacilityIdentity(token: string | null, input: unknown)
         municipality: blankToNull(data.municipality),
         phone: blankToNull(data.phone),
         email: blankToNull(data.email),
+        invoiceSeriesPrefix,
         launchOn,
         visitHoursStart: data.visitHoursStart,
         visitHoursEnd: data.visitHoursEnd,
@@ -1373,6 +1379,12 @@ export async function saveAccessProfile(token: string | null, input: unknown): P
           adminRoleCount: adminIds.length,
           nextCode: code,
           removing: false,
+        })
+        assertLastAdminKeepsRbac({
+          roleCode: current.code,
+          nextCode: code,
+          adminRoleCount: adminIds.length,
+          permissions,
         })
         if (current.is_system === true && current.code !== code) {
           throw new HttpError(400, 'código do perfil de sistema não muda')

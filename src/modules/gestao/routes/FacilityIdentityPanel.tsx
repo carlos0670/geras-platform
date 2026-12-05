@@ -33,6 +33,7 @@ type Draft = {
   municipality: string
   phone: string
   email: string
+  invoiceSeriesPrefix: string
   launchOn: string
   visitHoursStart: string
   visitHoursEnd: string
@@ -52,6 +53,7 @@ function draftFrom(identity: FacilityIdentity): Draft {
     municipality: identity.municipality ?? '',
     phone: identity.phone ?? '',
     email: identity.email ?? '',
+    invoiceSeriesPrefix: identity.invoiceSeriesPrefix,
     launchOn: identity.launchOn ?? '',
     visitHoursStart: identity.visitHoursStart,
     visitHoursEnd: identity.visitHoursEnd,
@@ -160,6 +162,16 @@ export function FacilityIdentityPanel() {
               onChange={(event) => setDraft({ ...draft, legalName: event.target.value })}
             />
             <Field label="NIF" name="taxId" value={draft.taxId} onChange={(event) => setDraft({ ...draft, taxId: event.target.value })} />
+            <Field
+              label="Série de faturação"
+              name="invoiceSeriesPrefix"
+              value={draft.invoiceSeriesPrefix}
+              maxLength={10}
+              className="tabular-nums"
+              placeholder="FT"
+              hint="Padrão FT. De 1 a 10 letras ou algarismos."
+              onChange={(event) => setDraft({ ...draft, invoiceSeriesPrefix: event.target.value.toUpperCase() })}
+            />
             <Field label="Telefone" name="phone" value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
             <Field label="Email" name="email" type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
             <Field

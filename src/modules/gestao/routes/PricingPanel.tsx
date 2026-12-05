@@ -7,6 +7,7 @@ import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import type { ExtraService, Pricing, ResidentType, RoomType } from '../schemas.ts'
+import { eurosToCents, formatEuros, formatPercent, percentToBps } from './display-units.ts'
 import { loadPricingFn, saveExtraFn, savePriceFn, saveResidentTypeFn } from './pricing-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success' | 'warn'; text: string }
@@ -18,35 +19,28 @@ type Editor =
       id: string | null
       roomTypeId: string
       residentTypeId: string
-      monthlyCents: string
-      taxRateBps: string
+      monthlyEuros: string
+      taxPercent: string
       exemptionReason: string
     }
   | {
       kind: 'extra'
       id: string | null
       name: string
-      defaultCents: string
-      taxRateBps: string
+      defaultEuros: string
+      taxPercent: string
       exemptionReason: string
       active: 'sim' | 'nao'
     }
 
-const MAX_CENTS = 10_000_000_000
-
-function digits(value: string, max: number): number | null {
-  if (!/^\d{1,12}$/.test(value)) return null
-  const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || parsed > max) return null
-  return parsed
+function moneyOrKeep(value: string): string {
+  const cents = eurosToCents(value)
+  return cents === null ? value : formatEuros(cents)
 }
 
-function euroHint(value: string): string {
-  const cents = digits(value, MAX_CENTS)
-  if (cents === null) return 'Inteiro em cêntimos, sem decimais.'
-  const euros = Math.trunc(cents / 100)
-  const rest = cents % 100
-  return `Equivale a ${euros},${String(rest).padStart(2, '0')} €. O valor guardado são os cêntimos.`
+function percentOrKeep(value: string): string {
+  const bps = percentToBps(value)
+  return bps === null ? value : formatPercent(bps)
 }
 
 function Choice({
@@ -150,8 +144,8 @@ export function PricingPanel() {
         const price = pricing.prices.find((item) => item.roomTypeId === row.id && item.residentTypeId === resident.id)
         return (
           <div className="flex flex-col items-end gap-2">
-            <span className="tabular-nums">{price ? price.monthlyCents : '—'}</span>
-            {price ? <span className="text-xs text-mist tabular-nums">IVA {price.taxRateBps}</span> : null}
+            <span className="tabular-nums">{price ? formatEuros(price.monthlyCents) : '—'}</span>
+            {price ? <span className="text-xs text-mist tabular-nums">IVA {formatPercent(price.taxRateBps)}</span> : null}
             <Btn
               type="button"
               size="sm"
@@ -164,8 +158,8 @@ export function PricingPanel() {
                   id: price?.id ?? null,
                   roomTypeId: row.id,
                   residentTypeId: resident.id,
-                  monthlyCents: price ? String(price.monthlyCents) : '',
-                  taxRateBps: price ? String(price.taxRateBps) : '0',
+                  monthlyEuros: price ? formatEuros(price.monthlyCents) : '',
+                  taxPercent: price ? formatPercent(price.taxRateBps) : '0%',
                   exemptionReason: price?.exemptionReason ?? '',
                 })
               }
@@ -196,7 +190,7 @@ export function PricingPanel() {
   return (
     <div className="mt-6 flex flex-col gap-8">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <p className="text-sm text-mist">Mensalidades e extras guardam-se em cêntimos inteiros. A matriz cruza o tipo de quarto com o tipo de utente.</p>
+      <p className="text-sm text-mist">Mensalidades e extras mostram-se em euros, com o IVA em percentagem. A matriz cruza o tipo de quarto com o tipo de utente.</p>
 
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
@@ -254,7 +248,7 @@ export function PricingPanel() {
           <Btn
             type="button"
             disabled={pending}
-            onClick={() => open({ kind: 'extra', id: null, name: '', defaultCents: '', taxRateBps: '0', exemptionReason: '', active: 'sim' })}
+            onClick={() => open({ kind: 'extra', id: null, name: '', defaultEuros: '', taxPercent: '0%', exemptionReason: '', active: 'sim' })}
           >
             Novo extra
           </Btn>
@@ -264,18 +258,18 @@ export function PricingPanel() {
           columns={[
             { key: 'name', header: 'Nome', cell: (row: ExtraService) => row.name },
             {
-              key: 'cents',
-              header: 'Valor (cêntimos)',
+              key: 'euros',
+              header: 'Valor',
               align: 'right',
               numeric: true,
-              cell: (row: ExtraService) => row.defaultCents,
+              cell: (row: ExtraService) => formatEuros(row.defaultCents),
             },
             {
               key: 'tax',
-              header: 'IVA (pontos base)',
+              header: 'IVA',
               align: 'right',
               numeric: true,
-              cell: (row: ExtraService) => row.taxRateBps,
+              cell: (row: ExtraService) => formatPercent(row.taxRateBps),
             },
             { key: 'exemption', header: 'Isenção', cell: (row: ExtraService) => row.exemptionReason ?? '—' },
             { key: 'active', header: 'Estado', cell: (row: ExtraService) => <ActiveBadge active={row.active} /> },
@@ -294,8 +288,8 @@ export function PricingPanel() {
                       kind: 'extra',
                       id: row.id,
                       name: row.name,
-                      defaultCents: String(row.defaultCents),
-                      taxRateBps: String(row.taxRateBps),
+                      defaultEuros: formatEuros(row.defaultCents),
+                      taxPercent: formatPercent(row.taxRateBps),
                       exemptionReason: row.exemptionReason ?? '',
                       active: row.active ? 'sim' : 'nao',
                     })
@@ -357,8 +351,9 @@ export function PricingPanel() {
             onSubmit={(event) => {
               event.preventDefault()
               const current = editor
-              const monthlyCents = digits(current.monthlyCents, MAX_CENTS)
-              const taxRateBps = digits(current.taxRateBps, 10_000)
+              // ADR-0005: euros e percentagem viram inteiros exatos aqui, antes da Server Function.
+              const monthlyCents = eurosToCents(current.monthlyEuros)
+              const taxRateBps = percentToBps(current.taxPercent)
               if (monthlyCents === null || taxRateBps === null) {
                 setNotice({ tone: 'danger', text: 'dados inválidos' })
                 return
@@ -399,22 +394,26 @@ export function PricingPanel() {
               ))}
             </Choice>
             <Field
-              label="Mensalidade (cêntimos)"
-              name="monthlyCents"
-              inputMode="numeric"
+              label="Mensalidade"
+              name="monthlyEuros"
+              inputMode="decimal"
               className="tabular-nums text-right"
-              value={editor.monthlyCents}
-              hint={euroHint(editor.monthlyCents)}
-              onChange={(event) => open({ ...editor, monthlyCents: event.target.value })}
+              placeholder="1 850,00 €"
+              value={editor.monthlyEuros}
+              hint="Exemplo: 1 850,00 €."
+              onChange={(event) => open({ ...editor, monthlyEuros: event.target.value })}
+              onBlur={(event) => open({ ...editor, monthlyEuros: moneyOrKeep(event.currentTarget.value) })}
             />
             <Field
-              label="IVA (pontos base)"
-              name="taxRateBps"
-              inputMode="numeric"
+              label="IVA"
+              name="taxPercent"
+              inputMode="decimal"
               className="tabular-nums text-right"
-              value={editor.taxRateBps}
-              hint="2300 equivale a 23%. Zero admite isenção."
-              onChange={(event) => open({ ...editor, taxRateBps: event.target.value })}
+              placeholder="23%"
+              value={editor.taxPercent}
+              hint="Exemplo: 23%. Zero admite isenção."
+              onChange={(event) => open({ ...editor, taxPercent: event.target.value })}
+              onBlur={(event) => open({ ...editor, taxPercent: percentOrKeep(event.currentTarget.value) })}
             />
             <Field
               label="Motivo de isenção"
@@ -433,8 +432,9 @@ export function PricingPanel() {
             onSubmit={(event) => {
               event.preventDefault()
               const current = editor
-              const defaultCents = digits(current.defaultCents, MAX_CENTS)
-              const taxRateBps = digits(current.taxRateBps, 10_000)
+              // ADR-0005: euros e percentagem viram inteiros exatos aqui, antes da Server Function.
+              const defaultCents = eurosToCents(current.defaultEuros)
+              const taxRateBps = percentToBps(current.taxPercent)
               if (defaultCents === null || taxRateBps === null) {
                 setNotice({ tone: 'danger', text: 'dados inválidos' })
                 return
@@ -457,22 +457,26 @@ export function PricingPanel() {
           >
             <Field label="Nome" name="extraName" value={editor.name} onChange={(event) => open({ ...editor, name: event.target.value })} />
             <Field
-              label="Valor (cêntimos)"
-              name="defaultCents"
-              inputMode="numeric"
+              label="Valor"
+              name="defaultEuros"
+              inputMode="decimal"
               className="tabular-nums text-right"
-              value={editor.defaultCents}
-              hint={euroHint(editor.defaultCents)}
-              onChange={(event) => open({ ...editor, defaultCents: event.target.value })}
+              placeholder="1 850,00 €"
+              value={editor.defaultEuros}
+              hint="Exemplo: 1 850,00 €."
+              onChange={(event) => open({ ...editor, defaultEuros: event.target.value })}
+              onBlur={(event) => open({ ...editor, defaultEuros: moneyOrKeep(event.currentTarget.value) })}
             />
             <Field
-              label="IVA (pontos base)"
-              name="extraTaxRateBps"
-              inputMode="numeric"
+              label="IVA"
+              name="extraTaxPercent"
+              inputMode="decimal"
               className="tabular-nums text-right"
-              value={editor.taxRateBps}
-              hint="2300 equivale a 23%. Zero admite isenção."
-              onChange={(event) => open({ ...editor, taxRateBps: event.target.value })}
+              placeholder="23%"
+              value={editor.taxPercent}
+              hint="Exemplo: 23%. Zero admite isenção."
+              onChange={(event) => open({ ...editor, taxPercent: event.target.value })}
+              onBlur={(event) => open({ ...editor, taxPercent: percentOrKeep(event.currentTarget.value) })}
             />
             <Field
               label="Motivo de isenção"

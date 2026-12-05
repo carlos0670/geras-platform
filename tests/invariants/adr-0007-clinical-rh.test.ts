@@ -5,6 +5,7 @@ import { after, test } from 'node:test'
 import { HttpError } from '../../src/core/auth/http-error.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
+import { celsiusToTenths, formatCelsius } from '../../src/modules/gestao/routes/display-units.ts'
 import {
   assertApproverRoleIds,
   assertNightWindow,
@@ -111,8 +112,21 @@ test('ADR-0003: clínica e RH exigem a permissão certa antes da transação', (
   assert.match(panel, /Formal/)
   assert.match(panel, /Simplificado/)
   assert.match(panel, /Dia de corte da folha/)
-  assert.match(panel, /rh\.overtime\.approve/)
+  assert.match(panel, /Temperatura alta \(°C\)/)
+  assert.match(panel, /37,8/)
+  assert.match(panel, /celsiusToTenths/)
+  assert.match(panel, /Cada perfil marcado pode aprovar ou rejeitar horas extra pendentes/)
   assert.match(panel, /não aprova as próprias horas extra/)
+  assert.equal(panel.includes('décimos'), false)
+  assert.equal(panel.includes('rh.overtime.approve'), false)
+  assert.equal(panel.includes('parseFloat'), false)
+  assert.equal(celsiusToTenths('37,8'), 378)
+  assert.equal(celsiusToTenths('37,8 °C'), 378)
+  assert.equal(celsiusToTenths('37'), 370)
+  assert.equal(formatCelsius(378), '37,8')
+  assert.equal(celsiusToTenths('37.8'), null)
+  assert.equal(celsiusToTenths('37,85'), null)
+  assert.equal(source('src/modules/gestao/routes/clinical-rh-fns.ts').includes('celsiusToTenths'), false)
   assert.match(panel, /DataTable/)
   assert.match(panel, /StatusBadge/)
   assert.match(panel, /<Sheet/)

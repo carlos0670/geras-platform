@@ -8,11 +8,15 @@ import { hashToken } from '../../src/core/auth/token.ts'
 import { openSecret } from '../../src/core/crypto/secrets.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { loadEnv } from '../../src/config/env.ts'
+import { PERMISSIONS } from '../../src/core/rbac/permissions.ts'
+import { formatPtDateTime } from '../../src/modules/gestao/routes/display-units.ts'
+import { permissionLabel } from '../../src/modules/gestao/routes/permission-labels.ts'
 import {
   assertAdminProfileRemains,
   assertDeviceTransition,
   assertEditablePermissions,
   assertIntegrationSecret,
+  assertLastAdminKeepsRbac,
   assertPublicConfig,
 } from '../../src/modules/gestao/rules.ts'
 import {
@@ -70,6 +74,26 @@ test('ADR-0003: o último admin fica, e a chave pública não leva o segredo', (
     assertAdminProfileRemains({ roleCode: 'admin', adminRoleCount: 1, nextCode: 'admin', removing: false }),
   )
   assert.deepEqual(assertEditablePermissions(['dashboard.view', 'rh.overtime.approve']), ['dashboard.view'])
+  assert.throws(
+    () => assertLastAdminKeepsRbac({ roleCode: 'admin', nextCode: 'admin', adminRoleCount: 1, permissions: ['dashboard.view'] }),
+    rejected(400),
+  )
+  assert.doesNotThrow(() =>
+    assertLastAdminKeepsRbac({ roleCode: 'admin', nextCode: 'admin', adminRoleCount: 1, permissions: ['config.rbac.manage'] }),
+  )
+  assert.doesNotThrow(() =>
+    assertLastAdminKeepsRbac({ roleCode: 'admin', nextCode: 'admin', adminRoleCount: 2, permissions: ['dashboard.view'] }),
+  )
+  assert.doesNotThrow(() =>
+    assertLastAdminKeepsRbac({ roleCode: 'direcao', nextCode: 'direcao', adminRoleCount: 1, permissions: [] }),
+  )
+  for (const permission of PERMISSIONS) {
+    const label = permissionLabel(permission)
+    assert.equal(label.includes('.'), false, permission)
+    assert.notEqual(label, permission)
+  }
+  assert.equal(formatPtDateTime('2026-12-05T19:52:00Z'), '05/12/2026 19:52')
+  assert.equal(formatPtDateTime('2026-07-15T12:00:00Z'), '15/07/2026 13:00')
   assert.throws(() => assertEditablePermissions(['dashboard.view', 'dashboard.view']), rejected(400))
   assert.throws(() => assertEditablePermissions(['nao.existe']), rejected(400))
   assert.equal(assertDeviceTransition('pending', 'authorized'), 'authorized')
@@ -88,6 +112,8 @@ test('ADR-0003: acessos, aparelhos, integrações e auditoria exigem a permissã
     assert.ok(fn.indexOf('await authorizeRbac') < fn.indexOf('withTransaction'), name)
     assert.ok(fn.indexOf('withTransaction') < fn.indexOf('writeAudit'), name)
   }
+  const saveProfile = sliceFn(service, 'saveAccessProfile')
+  assert.ok(saveProfile.indexOf('assertLastAdminKeepsRbac') < saveProfile.indexOf('replaceRolePermissions'))
   for (const name of ['registerDevice', 'setDeviceStatus']) {
     const fn = sliceFn(service, name)
     assert.ok(fn.indexOf('await authorizeDevices') < fn.indexOf('withTransaction'), name)
@@ -130,7 +156,12 @@ test('ADR-0003: acessos, aparelhos, integrações e auditoria exigem a permissã
   assert.match(panel, /Integrações/)
   assert.match(panel, /Auditoria/)
   assert.match(panel, /Remover perfil/)
-  assert.match(panel, /rh\.overtime\.approve/)
+  assert.match(panel, /A aprovação de horas extra marca-se na aba Clínica e RH/)
+  assert.match(panel, /permissionLabel/)
+  assert.match(panel, /formatPtDateTime/)
+  assert.equal(panel.includes('rh.overtime.approve'), false)
+  assert.equal(panel.includes('>{permission}<'), false)
+  assert.match(panel, /\{permissionLabel\(permission\)\}/)
   assert.match(panel, /type="password"/)
   assert.match(panel, /••••/)
   assert.match(panel, /DataTable/)
@@ -276,6 +307,22 @@ test('ADR-0002: último admin, token de aparelho e chave cifrada ficam no lar da
         }),
       /último admin/,
     )
+    await assert.rejects(
+      () =>
+        saveAccessProfile(admin.token, {
+          id: ADMIN_ROLE,
+          code: 'admin',
+          name: adminRole.name,
+          permissions: adminRole.permissions.filter((permission) => permission !== 'config.rbac.manage'),
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 400 && /gestão de acessos/.test(error.message),
+    )
+    const rbacKept = await pool.query(
+      `SELECT permission FROM role_permissions
+       WHERE facility_id = $1 AND role_id = $2 AND permission = 'config.rbac.manage'`,
+      [FACILITY_ID, ADMIN_ROLE],
+    )
+    assert.equal(rbacKept.rows.length, 1)
     await assert.rejects(() => removeAccessProfile(admin.token, { roleId: ENFERMAGEM_ROLE }), /perfil de sistema/)
     const stillAdmin = await pool.query<{ code: string; n: string }>(
       `SELECT r.code, count(rp.permission)::text AS n

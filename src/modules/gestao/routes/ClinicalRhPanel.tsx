@@ -9,6 +9,7 @@ import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { payrollWindow } from '../cycle.ts'
 import type { ClinicalNoteMode, ClinicalSettings, OvertimeDestination, OvertimeRole, RhConfig } from '../schemas.ts'
+import { celsiusToTenths, formatCelsius } from './display-units.ts'
 import { loadClinicalSettingsFn, loadRhConfigFn, saveClinicalSettingsFn, saveRhConfigFn } from './clinical-rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success' | 'warn'; text: string }
@@ -20,7 +21,7 @@ type ClinicalDraft = {
   vitalDiaHigh: string
   vitalGlucoseHigh: string
   vitalGlucoseLow: string
-  vitalTempHighTenths: string
+  vitalTempHigh: string
 }
 
 type RhDraft = {
@@ -47,7 +48,7 @@ function clinicalDraft(settings: ClinicalSettings): ClinicalDraft {
     vitalDiaHigh: String(settings.vitalDiaHigh),
     vitalGlucoseHigh: String(settings.vitalGlucoseHigh),
     vitalGlucoseLow: String(settings.vitalGlucoseLow),
-    vitalTempHighTenths: String(settings.vitalTempHighTenths),
+    vitalTempHigh: formatCelsius(settings.vitalTempHighTenths),
   }
 }
 
@@ -152,7 +153,8 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
     const vitalDiaHigh = whole(clinical.vitalDiaHigh)
     const vitalGlucoseHigh = whole(clinical.vitalGlucoseHigh)
     const vitalGlucoseLow = whole(clinical.vitalGlucoseLow)
-    const vitalTempHighTenths = whole(clinical.vitalTempHighTenths)
+    // O valor em graus vira o inteiro gravado aqui, antes da Server Function.
+    const vitalTempHighTenths = celsiusToTenths(clinical.vitalTempHigh)
     if (
       vitalSysHigh === null ||
       vitalSysLow === null ||
@@ -343,13 +345,19 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
               onChange={(event) => setClinical({ ...clinical, vitalGlucoseLow: event.target.value })}
             />
             <Field
-              label="Temperatura alta (décimos de °C)"
-              name="vitalTempHighTenths"
-              inputMode="numeric"
-              className="tabular-nums"
-              hint="378 equivale a 37,8 °C."
-              value={clinical.vitalTempHighTenths}
-              onChange={(event) => setClinical({ ...clinical, vitalTempHighTenths: event.target.value })}
+              label="Temperatura alta (°C)"
+              name="vitalTempHigh"
+              inputMode="decimal"
+              className="tabular-nums text-right"
+              placeholder="37,8"
+              hint="Exemplo: 37,8."
+              value={clinical.vitalTempHigh}
+              onChange={(event) => setClinical({ ...clinical, vitalTempHigh: event.target.value })}
+              onBlur={(event) => {
+                const tenths = celsiusToTenths(event.currentTarget.value)
+                if (tenths === null) return
+                setClinical({ ...clinical, vitalTempHigh: formatCelsius(tenths) })
+              }}
             />
           </div>
           <div>
@@ -451,8 +459,8 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
           <div className="flex flex-col gap-3">
             <h3 className="text-lg">Aprovadores de horas extra</h3>
             <p className="text-sm text-mist">
-              Cada perfil marcado recebe a permissão rh.overtime.approve. Sem aprovador, as horas extra ficam pendentes e a
-              folha não fecha.
+              Cada perfil marcado pode aprovar ou rejeitar horas extra pendentes. Sem aprovador, as horas extra ficam pendentes
+              e a folha não fecha.
             </p>
             {selected.size === 0 ? (
               <Notice tone="warn">Sem perfil aprovador, as horas extra ficam pendentes e a folha não pode fechar.</Notice>
