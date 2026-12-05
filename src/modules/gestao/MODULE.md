@@ -11,6 +11,8 @@ A fatia M1.3 edita a aba Espaços & Alojamento: `floor_types`, `floors`, `room_t
 
 A fatia M1.4 edita a aba Tipos de Utente & Preçário: `resident_types`, `pricing_matrix` e `extra_service_catalog`. A permissão `config.pricing.manage` valida-se antes de qualquer leitura ou escrita. Mensalidades e extras gravam-se em cêntimos inteiros (`monthly_cents`, `default_cents`) e o IVA em pontos base (`tax_rate_bps`). A matriz cruza o tipo de quarto já existente com o tipo de utente do mesmo lar. Não há SQL para tabelas de outros módulos.
 
+A fatia M1.5 edita a aba Clínica & RH. O modo SOAP e os limiares vitais exigem `config.clinical_mode.manage` antes de ler ou gravar. O corte da folha, a tolerância, a janela noturna, o destino das horas extra e os perfis com `rh.overtime.approve` exigem `config.rbac.manage`. Estes campos já vivem em `facility_settings`; a fatia só os atualiza, no lar da sessão, e não cria a tabela. A sessão (`desktop_idle_minutes`, `pda_idle_minutes`) não entra nesta escrita. O ciclo de fecho segue `payroll_cutoff_day` (padrão 20, faixa 1..31). Os aprovadores são perfis do mesmo lar. Não há SQL para tabelas de outros módulos.
+
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001`
 - `ADR-0002`
@@ -50,6 +52,10 @@ A fatia M1.4 edita a aba Tipos de Utente & Preçário: `resident_types`, `pricin
 - `saveResidentType(token, input)` — cria ou atualiza um tipo de utente, com auditoria
 - `savePrice(token, input)` — cria ou atualiza uma célula da matriz em cêntimos, com auditoria
 - `saveExtra(token, input)` — cria ou atualiza um extra padrão em cêntimos, com auditoria
+- `readClinicalSettings(token)` — lê o modo SOAP e os limiares do lar da sessão
+- `saveClinicalSettings(token, input)` — grava o modo SOAP e os limiares, com auditoria
+- `readRhConfig(token)` — lê os campos de RH e os perfis aprovadores de horas extra
+- `saveRhConfig(token, input)` — grava os campos de RH e a permissão `rh.overtime.approve` dos perfis, com auditoria
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - Nenhuma.
@@ -75,4 +81,8 @@ A fatia M1.4 edita a aba Tipos de Utente & Preçário: `resident_types`, `pricin
 - Sem `config.pricing.manage`, o preçário não se lê nem se grava (401/403) e a base não muda.
 - Um valor monetário que não seja inteiro em cêntimos é recusado. `monthly_cents` e `default_cents` permanecem inteiros.
 - A célula da matriz só liga tipos de quarto e de utente do mesmo lar.
-- Prova: `tests/invariants/adr-0003-facility-identity.test.ts`, `tests/invariants/adr-0003-spaces.test.ts` e `tests/invariants/adr-0005-pricing.test.ts`.
+- Sem `config.clinical_mode.manage`, o modo SOAP e os limiares não se leem nem se gravam (401/403) e a base não muda.
+- Sem `config.rbac.manage`, os campos de RH e os aprovadores não se leem nem se gravam (401/403) e a base não muda.
+- `payroll_cutoff_day` fica entre 1 e 31. O ciclo de um mês fecha nesse dia e abre no dia seguinte ao corte do mês anterior. Com corte 20, dezembro vai de 21/11 a 20/12.
+- O destino das horas extra é `payment` ou `hour_bank`. A permissão gravada nos perfis é só `rh.overtime.approve`, e um perfil de outro lar é recusado na mesma transação.
+- Prova: `tests/invariants/adr-0003-facility-identity.test.ts`, `tests/invariants/adr-0003-spaces.test.ts`, `tests/invariants/adr-0005-pricing.test.ts` e `tests/invariants/adr-0007-clinical-rh.test.ts`.

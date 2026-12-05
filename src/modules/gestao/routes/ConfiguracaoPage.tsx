@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Settings } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
+import { ClinicalRhPanel } from './ClinicalRhPanel.tsx'
 import { FacilityIdentityPanel } from './FacilityIdentityPanel.tsx'
 import { PricingPanel } from './PricingPanel.tsx'
 import { SpacesPanel } from './SpacesPanel.tsx'
@@ -74,6 +75,7 @@ export function ConfiguracaoPage({ permissions }: { permissions: readonly Permis
         {currentTab.id === 'identidade' ? <FacilityIdentityPanel /> : null}
         {currentTab.id === 'espacos' ? <SpacesPanel /> : null}
         {currentTab.id === 'precario' ? <PricingPanel /> : null}
+        {currentTab.id === 'clinica-rh' ? <ClinicalRhPanel permissions={permissions} /> : null}
       </section>
     </div>
   )

@@ -38,10 +38,33 @@ test('ADR-0003: logótipo só com assinatura de imagem', () => {
   )
 })
 
+function sliceFn(text: string, name: string): string {
+  const start = text.indexOf(`export async function ${name}`)
+  assert.ok(start >= 0, name)
+  const next = text.indexOf('export async function', start + 10)
+  return text.slice(start, next === -1 ? undefined : next)
+}
+
 test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', () => {
+  // A ficha continua sem ler nem escrever facility_settings. A fatia M1.5 grava essa tabela nas funções de clínica e RH.
+  const service = source('src/modules/gestao/service.ts')
+  for (const name of ['readFacilityIdentity', 'saveFacilityIdentity', 'addFacilityHoliday', 'removeFacilityHoliday']) {
+    assert.equal(sliceFn(service, name).includes('facility_settings'), false, name)
+  }
+  const repo = source('src/modules/gestao/repo.ts')
+  for (const name of [
+    'readFacilityIdentityRow',
+    'lockFacilityIdentityRow',
+    'updateFacilityIdentity',
+    'insertLogoAttachment',
+    'listHolidayRows',
+    'listHolidayRowsInTransaction',
+    'insertHoliday',
+    'deleteHoliday',
+  ]) {
+    assert.equal(sliceFn(repo, name).includes('facility_settings'), false, name)
+  }
   const files = [
-    'src/modules/gestao/service.ts',
-    'src/modules/gestao/repo.ts',
     'src/modules/gestao/schemas.ts',
     'src/modules/gestao/rules.ts',
     'src/modules/gestao/routes/facility-fns.ts',
@@ -50,7 +73,6 @@ test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', ()
   for (const file of files) {
     assert.equal(source(file).includes('facility_settings'), false, file)
   }
-  const repo = source('src/modules/gestao/repo.ts')
   const updateStart = repo.indexOf('UPDATE facilities')
   const updateEnd = repo.indexOf('WHERE id = $1', updateStart)
   const updateSql = repo.slice(updateStart, updateEnd)
