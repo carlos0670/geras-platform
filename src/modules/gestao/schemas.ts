@@ -48,6 +48,7 @@ export const saveFacilityIdentitySchema = z.strictObject({
   municipality: textField(120),
   phone: textField(40),
   email: optionalEmail,
+  invoiceSeriesPrefix: z.string().trim().regex(/^[A-Za-z0-9]{1,10}$/),
   launchOn: optionalDate,
   visitHoursStart: timeField,
   visitHoursEnd: timeField,
@@ -293,6 +294,7 @@ export type FacilityIdentity = {
   municipality: string | null
   phone: string | null
   email: string | null
+  invoiceSeriesPrefix: string
   launchOn: string | null
   visitHoursStart: string
   visitHoursEnd: string

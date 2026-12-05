@@ -19,7 +19,7 @@
       "id": "mod_gestao",
       "nome": "Configuração do Lar & Núcleo",
       "rota": "/configuracao",
-      "implementacao": "M1.6: perfis, aparelhos PDA, integrações cifradas e auditoria",
+      "implementacao": "M1.6 com euros, IVA em percentagem, temperatura em °C, série de faturação e último admin com gestão de acessos",
       "tipo": "core",
       "adrs": [
         "ADR-0001",

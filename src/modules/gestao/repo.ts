@@ -13,6 +13,7 @@ export type FacilityIdentityRow = {
   municipality: string | null
   phone: string | null
   email: string | null
+  invoice_series_prefix: string
   launch_on: string | null
   visit_hours_start: string
   visit_hours_end: string
@@ -34,7 +35,7 @@ export type HolidayRow = {
 
 const identityColumns = `
   f.id, f.name, f.legal_name, f.tax_id, f.address, f.postal_code, f.city, f.municipality,
-  f.phone, f.email,
+  f.phone, f.email, f.invoice_series_prefix,
   to_char(f.launch_on, 'YYYY-MM-DD') AS launch_on,
   to_char(f.visit_hours_start, 'HH24:MI') AS visit_hours_start,
   to_char(f.visit_hours_end, 'HH24:MI') AS visit_hours_end,
@@ -78,6 +79,7 @@ export type FacilityIdentityUpdate = {
   municipality: string | null
   phone: string | null
   email: string | null
+  invoiceSeriesPrefix: string
   launchOn: string | null
   visitHoursStart: string
   visitHoursEnd: string
@@ -107,14 +109,15 @@ export async function updateFacilityIdentity(
          municipality = $8,
          phone = $9,
          email = $10,
-         launch_on = $11::date,
-         visit_hours_start = $12::time,
-         visit_hours_end = $13::time,
-         brand_primary_hex = $14,
-         brand_primary_deep_hex = $15,
-         brand_subtle_hex = $16,
-         brand_paper_hex = $17,
-         brand_logo_attachment_id = $18,
+         invoice_series_prefix = $11,
+         launch_on = $12::date,
+         visit_hours_start = $13::time,
+         visit_hours_end = $14::time,
+         brand_primary_hex = $15,
+         brand_primary_deep_hex = $16,
+         brand_subtle_hex = $17,
+         brand_paper_hex = $18,
+         brand_logo_attachment_id = $19,
          updated_at = now()
      WHERE id = $1`,
     [
@@ -127,6 +130,7 @@ export async function updateFacilityIdentity(
       input.municipality,
       input.phone,
       input.email,
+      input.invoiceSeriesPrefix,
       input.launchOn,
       input.visitHoursStart,
       input.visitHoursEnd,

@@ -6,7 +6,7 @@ import { HttpError } from '../../src/core/auth/http-error.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { createStorage } from '../../src/core/storage/index.ts'
-import { decodeLogo } from '../../src/modules/gestao/rules.ts'
+import { decodeLogo, normalizeInvoiceSeries } from '../../src/modules/gestao/rules.ts'
 import {
   addFacilityHoliday,
   readFacilityIdentity,
@@ -87,6 +87,12 @@ test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', ()
   assert.match(panel, /Fundo/)
   assert.match(panel, /Logótipo/)
   assert.match(panel, /Feriados/)
+  assert.match(panel, /Série de faturação/)
+  assert.equal(normalizeInvoiceSeries('ft'), 'FT')
+  assert.equal(normalizeInvoiceSeries('A1'), 'A1')
+  assert.throws(() => normalizeInvoiceSeries('FT-1'), (error: unknown) => error instanceof HttpError && error.status === 400)
+  assert.throws(() => normalizeInvoiceSeries(''), (error: unknown) => error instanceof HttpError && error.status === 400)
+  assert.throws(() => normalizeInvoiceSeries('ABCDEFGHIJK'), (error: unknown) => error instanceof HttpError && error.status === 400)
   assert.equal(panel.includes('type="checkbox"'), false)
   assert.equal(panel.includes('Ativo'), false)
   for (const name of ['saveFacilityIdentity', 'addFacilityHoliday', 'removeFacilityHoliday']) {
@@ -113,8 +119,9 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
     active: boolean
     brand_primary_hex: string
     brand_logo_attachment_id: string | null
+    invoice_series_prefix: string
   }>(
-    `SELECT name, active, brand_primary_hex, brand_logo_attachment_id
+    `SELECT name, active, brand_primary_hex, brand_logo_attachment_id, invoice_series_prefix
      FROM facilities WHERE id = $1`,
     [FACILITY_ID],
   )
@@ -160,6 +167,7 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
     phone: '',
     email: '',
     launchOn: '',
+    invoiceSeriesPrefix: 'ft',
     visitHoursStart: '09:00',
     visitHoursEnd: '19:00',
     colors: {
@@ -183,6 +191,10 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
       () => saveFacilityIdentity(allowed.token, { ...payload, active: true, colors: { ...payload.colors, primary: 'vermelho' } }),
       (error: unknown) => error instanceof HttpError && error.status === 400,
     )
+    await assert.rejects(
+      () => saveFacilityIdentity(allowed.token, { ...payload, invoiceSeriesPrefix: 'FT-1' }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    )
     const untouched = await pool.query<{ brand_primary_hex: string; active: boolean }>(
       `SELECT brand_primary_hex, active FROM facilities WHERE id = $1`,
       [FACILITY_ID],
@@ -196,6 +208,7 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
     assert.equal(saved.colors.subtle, '#ddeeff')
     assert.equal(saved.colors.paper, '#f7f7f2')
     assert.equal(saved.municipality, 'Prova')
+    assert.equal(saved.invoiceSeriesPrefix, 'FT')
     assert.ok(saved.logo)
     const row = await pool.query<{ active: boolean; brand_logo_attachment_id: string }>(
       `SELECT active, brand_logo_attachment_id FROM facilities WHERE id = $1`,
@@ -211,13 +224,19 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
     assert.equal(bytes.length, Buffer.from(PNG, 'base64').length)
     const other = await pool.query<{ brand_primary_hex: string }>(`SELECT brand_primary_hex FROM facilities WHERE id = $1`, [OTHER_ID])
     assert.equal(other.rows[0]!.brand_primary_hex, '#112233')
-    const audit = await pool.query<{ after_json: { colors: { primary: string } } }>(
+    const series = await pool.query<{ invoice_series_prefix: string }>(
+      `SELECT invoice_series_prefix FROM facilities WHERE id = $1`,
+      [FACILITY_ID],
+    )
+    assert.equal(series.rows[0]!.invoice_series_prefix, 'FT')
+    const audit = await pool.query<{ after_json: { colors: { primary: string }; invoiceSeriesPrefix: string } }>(
       `SELECT after_json FROM audit_log
        WHERE facility_id = $1 AND action = 'facility.identity.update' AND entity_id = $1
        ORDER BY created_at DESC`,
       [FACILITY_ID],
     )
     assert.equal(audit.rows[0]!.after_json.colors.primary, '#123456')
+    assert.equal(audit.rows[0]!.after_json.invoiceSeriesPrefix, 'FT')
 
     const holidays = await addFacilityHoliday(allowed.token, {
       holidayDate: '2030-06-10',
@@ -264,6 +283,7 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
     const reread = await readFacilityIdentity(allowed.token)
     assert.equal(reread.name, home.name)
     assert.equal(reread.colors.primary, '#123456')
+    assert.equal(reread.invoiceSeriesPrefix, 'FT')
   } finally {
     await pool.query(
       `DELETE FROM audit_log WHERE facility_id = $1 AND action LIKE 'facility.%' AND created_at >= $2`,
@@ -297,9 +317,10 @@ test('ADR-0003: ficha, feriados e auditoria ficam no lar da sessão', async () =
            brand_subtle_hex = '#e9f2ec',
            brand_paper_hex = '#f4f6f4',
            brand_logo_attachment_id = $3,
+           invoice_series_prefix = $4,
            updated_at = now()
        WHERE id = $1`,
-      [FACILITY_ID, home.name, home.brand_logo_attachment_id],
+      [FACILITY_ID, home.name, home.brand_logo_attachment_id, home.invoice_series_prefix],
     )
     await pool.query(`DELETE FROM staff_sessions WHERE id = $1 AND facility_id = $2`, [allowed.session.id, FACILITY_ID])
     await pool.query(`DELETE FROM staff WHERE id = $1 AND facility_id = $2`, [staffId, FACILITY_ID])

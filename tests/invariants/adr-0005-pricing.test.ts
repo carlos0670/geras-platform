@@ -5,6 +5,7 @@ import { after, test } from 'node:test'
 import { HttpError } from '../../src/core/auth/http-error.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
+import { eurosToCents, formatEuros, formatPercent, percentToBps } from '../../src/modules/gestao/routes/display-units.ts'
 import { assertCents, assertTaxRateBps, centsFromDb } from '../../src/modules/gestao/rules.ts'
 import { readPricing, saveExtra, savePrice, saveResidentType } from '../../src/modules/gestao/service.ts'
 
@@ -33,6 +34,21 @@ test('ADR-0005: cêntimos e pontos base recusam float', () => {
   assert.equal(centsFromDb('185000'), 185000)
   assert.throws(() => centsFromDb('1850.50'), rejected(400))
   assert.throws(() => centsFromDb('18,50'), rejected(400))
+  assert.equal(eurosToCents('1 850,00 €'), 185000)
+  assert.equal(eurosToCents('1.850,00'), 185000)
+  assert.equal(eurosToCents('0,29'), 29)
+  assert.equal(eurosToCents('1,15'), 115)
+  assert.equal(eurosToCents('0,1'), 10)
+  assert.equal(formatEuros(185000), '1 850,00 €')
+  assert.equal(formatEuros(4500), '45,00 €')
+  assert.equal(percentToBps('23%'), 2300)
+  assert.equal(percentToBps('23,5'), 2350)
+  assert.equal(percentToBps('6'), 600)
+  assert.equal(formatPercent(2300), '23%')
+  assert.equal(formatPercent(2350), '23,5%')
+  assert.equal(eurosToCents('1850.50'), null)
+  assert.equal(percentToBps('100,01'), null)
+  assert.equal(source('src/modules/gestao/routes/display-units.ts').includes('parseFloat'), false)
 })
 
 test('ADR-0003: preçário exige config.pricing.manage antes da transação', () => {
@@ -70,8 +86,17 @@ test('ADR-0003: preçário exige config.pricing.manage antes da transação', ()
   assert.match(panel, /Tipos de utente/)
   assert.match(panel, /Matriz de mensalidades/)
   assert.match(panel, /Catálogo de extras/)
-  assert.match(panel, /Mensalidade \(cêntimos\)/)
-  assert.match(panel, /Valor \(cêntimos\)/)
+  assert.match(panel, /label="Mensalidade"/)
+  assert.match(panel, /label="Valor"/)
+  assert.match(panel, /label="IVA"/)
+  assert.match(panel, /1 850,00 €/)
+  assert.match(panel, /23%/)
+  assert.match(panel, /eurosToCents/)
+  assert.match(panel, /tabular-nums/)
+  assert.match(panel, /text-right/)
+  assert.equal(panel.includes('cêntimos'), false)
+  assert.equal(panel.includes('pontos base'), false)
+  assert.equal(source('src/modules/gestao/routes/pricing-fns.ts').includes('eurosToCents'), false)
   assert.match(panel, /StatusBadge/)
   assert.match(panel, /DataTable/)
   assert.match(panel, /<Sheet/)

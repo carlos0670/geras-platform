@@ -32,6 +32,12 @@ export function normalizeHex(value: string): string {
   return value.toLowerCase()
 }
 
+export function normalizeInvoiceSeries(value: string): string {
+  const series = value.trim().toUpperCase()
+  if (!/^[A-Z0-9]{1,10}$/.test(series)) throw new HttpError(400, 'série de faturação inválida')
+  return series
+}
+
 export function assertIsoDate(value: string): void {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (!match) throw new HttpError(400, 'data inválida')
@@ -167,6 +173,21 @@ export function assertEditablePermissions(values: readonly string[]): Permission
     editable.push(value)
   }
   return editable
+}
+
+const RBAC_MANAGE = 'config.rbac.manage'
+
+export function assertLastAdminKeepsRbac(input: {
+  roleCode: string
+  nextCode: string
+  adminRoleCount: number
+  permissions: readonly string[]
+}): void {
+  const lastAdminStays = input.roleCode === 'admin' && input.nextCode === 'admin' && input.adminRoleCount <= 1
+  if (!lastAdminStays) return
+  if (input.permissions.includes(RBAC_MANAGE)) return
+  // ADR-0003: sem esta permissão ninguém volta a gerir os acessos do lar.
+  throw new HttpError(400, 'o último admin não pode perder a gestão de acessos')
 }
 
 export function assertAdminProfileRemains(input: {
