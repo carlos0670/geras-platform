@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Settings } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { FacilityIdentityPanel } from './FacilityIdentityPanel.tsx'
+import { SpacesPanel } from './SpacesPanel.tsx'
 
 const CONFIG_TABS = [
   {
@@ -70,6 +71,7 @@ export function ConfiguracaoPage({ permissions }: { permissions: readonly Permis
       >
         <h2 className="text-xl">{currentTab.title}</h2>
         {currentTab.id === 'identidade' ? <FacilityIdentityPanel /> : null}
+        {currentTab.id === 'espacos' ? <SpacesPanel /> : null}
       </section>
     </div>
   )

@@ -65,6 +65,90 @@ export const removeHolidaySchema = z.strictObject({
   holidayId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
 })
 
+const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+
+export const roomStatuses = ['disponivel', 'ocupado', 'em_manutencao', 'inativo'] as const
+
+export const roomStatusSchema = z.enum(roomStatuses)
+
+export type RoomStatus = z.infer<typeof roomStatusSchema>
+
+const catalogName = z.string().trim().min(1).max(80)
+const spaceCode = z.string().trim().min(1).max(16)
+
+export const saveFloorTypeSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  name: catalogName,
+  allowsResidents: z.boolean(),
+})
+
+export const saveFloorSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  floorTypeId: uuidSchema,
+  code: spaceCode,
+  name: catalogName,
+  sortOrder: z.number().int().min(0).max(9999),
+})
+
+export const saveRoomTypeSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  name: catalogName,
+  defaultCapacity: z.number().int().min(0).max(99),
+})
+
+export const saveRoomSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  floorId: uuidSchema,
+  roomTypeId: uuidSchema,
+  code: spaceCode,
+  capacity: z.number().int().min(0).max(99),
+  status: roomStatusSchema,
+  notes: z.string().trim().max(400),
+})
+
+export type FloorType = {
+  id: string
+  name: string
+  allowsResidents: boolean
+}
+
+export type Floor = {
+  id: string
+  floorTypeId: string
+  floorTypeName: string
+  allowsResidents: boolean
+  code: string
+  name: string
+  sortOrder: number
+}
+
+export type RoomType = {
+  id: string
+  name: string
+  defaultCapacity: number
+}
+
+export type Room = {
+  id: string
+  floorId: string
+  floorCode: string
+  floorName: string
+  allowsResidents: boolean
+  roomTypeId: string
+  roomTypeName: string
+  code: string
+  capacity: number
+  status: RoomStatus
+  notes: string | null
+}
+
+export type Spaces = {
+  floorTypes: FloorType[]
+  floors: Floor[]
+  roomTypes: RoomType[]
+  rooms: Room[]
+}
+
 export type FacilityColors = z.infer<typeof facilityColorsSchema>
 export type LogoUpload = z.infer<typeof logoUploadSchema>
 export type SaveFacilityIdentityInput = z.infer<typeof saveFacilityIdentitySchema>
