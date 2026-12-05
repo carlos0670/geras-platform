@@ -149,6 +149,69 @@ export type Spaces = {
   rooms: Room[]
 }
 
+const centsSchema = z.number().int().min(0).max(10_000_000_000)
+const taxRateBpsSchema = z.number().int().min(0).max(10_000)
+const optionalNote = z.string().trim().max(400)
+
+export const saveResidentTypeSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  name: catalogName,
+  description: optionalNote,
+  active: z.boolean(),
+})
+
+export const savePriceSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  roomTypeId: uuidSchema,
+  residentTypeId: uuidSchema,
+  monthlyCents: centsSchema,
+  taxRateBps: taxRateBpsSchema,
+  exemptionReason: optionalNote,
+})
+
+export const saveExtraSchema = z.strictObject({
+  id: uuidSchema.nullable(),
+  name: catalogName,
+  defaultCents: centsSchema,
+  taxRateBps: taxRateBpsSchema,
+  exemptionReason: optionalNote,
+  active: z.boolean(),
+})
+
+export type ResidentType = {
+  id: string
+  name: string
+  description: string | null
+  active: boolean
+}
+
+export type PriceCell = {
+  id: string
+  roomTypeId: string
+  roomTypeName: string
+  residentTypeId: string
+  residentTypeName: string
+  monthlyCents: number
+  taxRateBps: number
+  exemptionReason: string | null
+}
+
+export type ExtraService = {
+  id: string
+  name: string
+  defaultCents: number
+  taxRateBps: number
+  exemptionReason: string | null
+  active: boolean
+}
+
+export type Pricing = {
+  residentTypes: ResidentType[]
+  roomTypes: RoomType[]
+  prices: PriceCell[]
+  extras: ExtraService[]
+}
+
 export type FacilityColors = z.infer<typeof facilityColorsSchema>
 export type LogoUpload = z.infer<typeof logoUploadSchema>
 export type SaveFacilityIdentityInput = z.infer<typeof saveFacilityIdentitySchema>

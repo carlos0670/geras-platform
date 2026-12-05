@@ -58,6 +58,23 @@ export function asRoomStatus(value: string): RoomStatus {
   throw new HttpError(400, 'dados inválidos')
 }
 
+// ADR-0005: dinheiro é um inteiro em cêntimos. Recusa float, negativo e valores fora de inteiro seguro.
+export function assertCents(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, 'valor inválido')
+  return value
+}
+
+export function assertTaxRateBps(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 10000) throw new HttpError(400, 'taxa inválida')
+  return value
+}
+
+export function centsFromDb(value: string | number): number {
+  if (typeof value === 'number') return assertCents(value)
+  if (/^\d+$/.test(value)) return assertCents(Number(value))
+  throw new HttpError(400, 'valor inválido')
+}
+
 // Piso cujo tipo tem allows_residents = false nunca admite alojamento de utentes.
 export function assertResidentLodging(allowsResidents: boolean, capacity: number, status: string): void {
   asRoomStatus(status)
