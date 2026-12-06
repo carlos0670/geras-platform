@@ -54,6 +54,11 @@ export const PERMISSIONS = [
   'config.devices.manage',
   'config.integrations.manage',
   'config.audit.view',
+  'tickets.create',
+  'tickets.own_sector.view',
+  'tickets.own_sector.manage',
+  'tickets.all.view',
+  'tickets.admin',
 ] as const
 
 export const ROLE_CODES = [
@@ -64,6 +69,7 @@ export const ROLE_CODES = [
   'rececao',
   'financeiro',
   'manutencao',
+  'chefia_cuidados',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]

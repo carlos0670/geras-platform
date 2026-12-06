@@ -60,6 +60,7 @@ const GROUPS: { title: string; match: (permission: string) => boolean }[] = [
   { title: 'Instalações', match: (permission) => permission.startsWith('estrutura.') || permission.startsWith('maintenance.') },
   { title: 'Equipa e RH', match: (permission) => permission.startsWith('rh.') },
   { title: 'Financeiro', match: (permission) => permission.startsWith('financeiro.') },
+  { title: 'Tickets e coordenação', match: (permission) => permission.startsWith('tickets.') },
   { title: 'Configuração', match: (permission) => permission.startsWith('config.') },
 ]
 

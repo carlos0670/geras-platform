@@ -57,6 +57,11 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'config.devices.manage': 'Autorizar ou recusar aparelhos de campo e de ponto',
   'config.integrations.manage': 'Configurar pagamentos, faturação fiscal e mensagens',
   'config.audit.view': 'Consultar a trilha de auditoria',
+  'tickets.create': 'Abrir novos tickets internos e de coordenação',
+  'tickets.own_sector.view': 'Ver a fila de tickets e sub-tarefas do próprio setor',
+  'tickets.own_sector.manage': 'Assumir, comentar e concluir sub-tarefas do próprio setor',
+  'tickets.all.view': 'Ver todos os tickets, setores e indicações do lar',
+  'tickets.admin': 'Gerir templates, cancelar ou confirmar fecho em substituição',
 }
 
 export function permissionLabel(permission: string): string {

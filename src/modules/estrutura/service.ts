@@ -7,6 +7,7 @@ import type { Permission } from '../../core/rbac/permissions.ts'
 import { countActiveResidentsByRoom } from '../clinica/service.ts'
 import { openPayableForTenant, readMaintenanceCatalog, recordStockIssueForTenant } from '../financeiro/service.ts'
 import { readStructureReference, type StructureReference } from '../gestao/service.ts'
+import { createCoordinationTicketForTenant } from '../tickets/service.ts'
 import {
   findEquipment,
   findOrder,
@@ -660,4 +661,49 @@ export async function completeOrder(token: string | null, input: unknown): Promi
     rethrow(error)
   }
   return loadOrders(principal.facilityId, true)
+}
+
+// ADR-0009: permite à Manutenção escalar uma ordem de avaria para Ticket coordenado multi-setor sem duplicar dados.
+export async function escalateOrderToTicket(
+  token: string | null,
+  input: unknown,
+): Promise<{ orderId: string; ticketCode: string }> {
+  const principal = await authorize(token, MANAGE_PERMISSION)
+  const data = parseInput(orderIdSchema, input)
+  const reference = await readStructureReference({ facilityId: principal.facilityId })
+  let ticketCode = ''
+  try {
+    await withTransaction(async (tx) => {
+      const locked = await lockOrder(tx, principal.facilityId, data.orderId)
+      if (!locked) throw new HttpError(400, 'ordem não encontrada')
+      if (locked.status === 'concluida' || locked.status === 'cancelada') {
+        throw new HttpError(400, 'apenas ordens abertas ou em curso podem ser escaladas')
+      }
+      const room = locked.room_id ? reference.rooms.find((item) => item.id === locked.room_id) : null
+      const created = await createCoordinationTicketForTenant(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        actorSector: 'manutencao',
+        source: 'panel',
+        templateCode: 'avaria',
+        title: `Avaria coordenada · ${locked.title}`,
+        description: locked.description ?? `Ordem de manutenção escalada para coordenação entre setores.`,
+        sectors: ['manutencao', 'direcao', 'cuidados'],
+        roomCode: room?.code ?? null,
+        maintenanceOrderId: locked.id,
+      })
+      ticketCode = created.code
+      await writeAudit(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        action: 'maintenance.escalate_ticket',
+        entityType: 'maintenance_order',
+        entityId: locked.id,
+        after: { ticketId: created.id, ticketCode: created.code },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return { orderId: data.orderId, ticketCode }
 }

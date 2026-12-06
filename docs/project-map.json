@@ -300,6 +300,27 @@
           "acao": "disparo manual de aviso de fatura/atraso no WhatsApp"
         }
       ]
+    },
+    {
+      "id": "mod_tickets",
+      "nome": "Tickets Internos & Coordenação",
+      "rota": "/tickets",
+      "implementacao": "Coordenação multi-setor com fecho duplo (internal vs. requester_confirmation), isolamento de indicações privadas por setor, snapshot seguro do utente (Pronome + Último Nome) e templates ordenados por uso nos últimos 90 dias.",
+      "tipo": "modulo",
+      "adrs": [
+        "ADR-0001",
+        "ADR-0002",
+        "ADR-0003",
+        "ADR-0004",
+        "ADR-0009"
+      ],
+      "tabelas": [
+        "ticket_templates",
+        "tickets",
+        "ticket_subtasks",
+        "ticket_comments"
+      ],
+      "conecta_com": []
     }
   ]
 }

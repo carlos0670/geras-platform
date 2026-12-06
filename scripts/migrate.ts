@@ -39,6 +39,7 @@ const client = await pool.connect()
 try {
   await applyStep(client, 'migração 0001', 'db/migrations/0001_initial.sql', 'public.facilities')
   await applyStep(client, 'migração 0002', 'db/migrations/0002_stock_utentes_baixas.sql', 'public.resident_inventory')
+  await applyStep(client, 'migração 0003', 'db/migrations/0003_tickets.sql', 'public.tickets')
 } finally {
   client.release()
   await pool.end()

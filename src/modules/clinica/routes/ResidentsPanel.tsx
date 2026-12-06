@@ -118,6 +118,15 @@ export function ResidentsPanel({
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
   const [familySeq, setFamilySeq] = useState(1)
+  const [generateTicket, setGenerateTicket] = useState(true)
+  const [showSectorNotes, setShowSectorNotes] = useState(false)
+  const [sectorNotes, setSectorNotes] = useState<{
+    rececao: string
+    financeiro: string
+    manutencao: string
+    enfermagem: string
+    cuidados: string
+  }>({ rececao: '', financeiro: '', manutencao: '', enfermagem: '', cuidados: '' })
 
   useEffect(() => {
     const residentId = editor?.id
@@ -279,6 +288,8 @@ export function ResidentsPanel({
                     billingAddress: family.billingAddress,
                     financialResponsible: family.financial,
                   })),
+                  generateTicket,
+                  sectorInstructions: generateTicket ? sectorNotes : undefined,
                 },
               })
                 .then((result) => {
@@ -288,6 +299,8 @@ export function ResidentsPanel({
                   }
                   setBoard(result.board)
                   setEditor(null)
+                  setSectorNotes({ rececao: '', financeiro: '', manutencao: '', enfermagem: '', cuidados: '' })
+                  setShowSectorNotes(false)
                   writeDraft(staffId, DRAFT_SLOT, '')
                   setNotice({ tone: 'success', text: 'Ficha guardada.' })
                 })
@@ -298,7 +311,7 @@ export function ResidentsPanel({
             <FormStack>
               {pharmacy.length > 0 ? <p className="text-sm text-mist">Farmácia: {pharmacy.join(', ')}</p> : null}
               <Field label="Nome" name="fullName" value={editor.fullName} disabled={!writeResident} onChange={(event) => update({ ...editor, fullName: event.target.value })} />
-              <Field label="Tratamento" name="title" value={editor.title} disabled={!writeResident} onChange={(event) => update({ ...editor, title: event.target.value })} />
+              <Field label="Tratamento (Sr. / Sra. / D.ª)" name="title" value={editor.title} disabled={!writeResident} onChange={(event) => update({ ...editor, title: event.target.value })} />
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Nascimento" name="birthDate" type="date" value={editor.birthDate} disabled={!writeResident} onChange={(event) => update({ ...editor, birthDate: event.target.value })} />
                 <Field label="Admissão" name="admittedOn" type="date" value={editor.admittedOn} disabled={!writeResident} onChange={(event) => update({ ...editor, admittedOn: event.target.value })} />
@@ -334,6 +347,64 @@ export function ResidentsPanel({
                 ))}
               </SelectField>
               <Field label="Notas" name="notes" value={editor.notes} disabled={!writeResident} onChange={(event) => update({ ...editor, notes: event.target.value })} />
+              {writeResident ? (
+                <div className="flex flex-col gap-3 rounded-xl border border-line bg-paper p-3">
+                  <label className="flex items-center gap-2 text-sm font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      checked={generateTicket}
+                      onChange={(event) => setGenerateTicket(event.target.checked)}
+                      className="size-4 rounded border-line"
+                    />
+                    Gerar ticket automático de coordenação para os setores
+                  </label>
+                  {generateTicket ? (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSectorNotes((prev) => !prev)}
+                        className="text-xs font-medium text-pine hover:underline"
+                      >
+                        {showSectorNotes ? 'Ocultar indicações iniciais por setor' : 'Adicionar indicações iniciais por setor (privadas)'}
+                      </button>
+                      {showSectorNotes ? (
+                        <div className="mt-3 flex flex-col gap-2">
+                          <Field
+                            label="Receção (visitas / documentos)"
+                            name="note-rececao"
+                            value={sectorNotes.rececao}
+                            onChange={(event) => setSectorNotes((prev) => ({ ...prev, rececao: event.target.value }))}
+                          />
+                          <Field
+                            label="Financeiro (contrato / mensalidade)"
+                            name="note-financeiro"
+                            value={sectorNotes.financeiro}
+                            onChange={(event) => setSectorNotes((prev) => ({ ...prev, financeiro: event.target.value }))}
+                          />
+                          <Field
+                            label="Manutenção (grades, colchão, quarto)"
+                            name="note-manutencao"
+                            value={sectorNotes.manutencao}
+                            onChange={(event) => setSectorNotes((prev) => ({ ...prev, manutencao: event.target.value }))}
+                          />
+                          <Field
+                            label="Enfermagem (alergias, medicação, clínica)"
+                            name="note-enfermagem"
+                            value={sectorNotes.enfermagem}
+                            onChange={(event) => setSectorNotes((prev) => ({ ...prev, enfermagem: event.target.value }))}
+                          />
+                          <Field
+                            label="Cuidadora Chefe (acolhimento, dependência, rotina)"
+                            name="note-cuidados"
+                            value={sectorNotes.cuidados}
+                            onChange={(event) => setSectorNotes((prev) => ({ ...prev, cuidados: event.target.value }))}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="flex items-center justify-between">
                 <h3 className="text-base">Familiares</h3>
                 {writeResident ? (

@@ -52,4 +52,15 @@ test('ADR-0002: facility_id no schema e no helper', () => {
     const body = match[2] ?? ''
     assert.match(body, /facility_id\s+UUID NOT NULL/, `${match[1]} sem facility_id obrigatório`)
   }
+
+  const ticketsMigration = readFileSync(resolve('db/migrations/0003_tickets.sql'), 'utf8')
+  const ticketTables = [...ticketsMigration.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)]
+  assert.deepEqual(
+    ticketTables.map((match) => match[1]),
+    ['ticket_templates', 'tickets', 'ticket_subtasks', 'ticket_comments'],
+  )
+  for (const match of ticketTables) {
+    const body = match[2] ?? ''
+    assert.match(body, /facility_id\s+UUID NOT NULL/, `${match[1]} sem facility_id obrigatório`)
+  }
 })

@@ -24,7 +24,7 @@ function grantsFromMarkdown(markdown: string): Map<string, Set<string>> {
     if (!line.startsWith('| `')) continue
     const cells = line.split('|').slice(1).map((cell) => cell.trim())
     const permission = cells[0]?.replaceAll('`', '') ?? ''
-    const marks = cells.slice(2, 9)
+    const marks = cells.slice(2, 10)
     marks.forEach((mark, index) => {
       const role = roles[index]
       if (mark === '✓' && role) grants.get(role)?.add(permission)
@@ -60,10 +60,19 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
   const fromSeed = [...seed.matchAll(/'([a-z0-9_.]+)'\)(?:,|;)/g)]
     .map((match) => match[1] ?? '')
     .filter((value) => value.includes('.'))
-  assert.equal(fromCode.length, 54)
+  assert.equal(fromCode.length, 59)
   assert.deepEqual(fromCode, fromMarkdown)
   assert.deepEqual(new Set(fromSeed), new Set(fromCode))
-  assert.deepEqual([...ROLE_CODES], ['admin', 'direcao', 'enfermagem', 'aad', 'rececao', 'financeiro', 'manutencao'])
+  assert.deepEqual([...ROLE_CODES], [
+    'admin',
+    'direcao',
+    'enfermagem',
+    'aad',
+    'rececao',
+    'financeiro',
+    'manutencao',
+    'chefia_cuidados',
+  ])
   for (const code of ROLE_CODES) assert.match(seed, new RegExp(`'${code}'`))
 
   const markdownGrants = grantsFromMarkdown(markdown)
@@ -74,7 +83,7 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
     const code = match[2] ?? ''
     if ((ROLE_CODES as readonly string[]).includes(code)) roleById.set(id, code)
   }
-  assert.equal(seedGrants.length, 159)
+  assert.equal(seedGrants.length, 187)
   for (const match of seedGrants) {
     const role = roleById.get(match[1] ?? '')
     const permission = match[2] ?? ''
