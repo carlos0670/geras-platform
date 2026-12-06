@@ -29,6 +29,7 @@ type StaffDraft = {
   taxId: string
   socialSecurityId: string
   defaultShift: ShiftCode | ''
+  dailyShiftMinutes: number
   vacationLeft: string
   vacationPrevious: string
   salary: string
@@ -41,6 +42,13 @@ type StaffDraft = {
 
 const DRAFT_SLOT = 'staff-new'
 const SHIFTS: ShiftCode[] = ['M', 'T', 'N', 'D', 'G']
+const SHIFT_HOURS = [
+  { minutes: 240, label: '4 h' },
+  { minutes: 360, label: '6 h' },
+  { minutes: 480, label: '8 h' },
+  { minutes: 600, label: '10 h' },
+  { minutes: 720, label: '12 h' },
+] as const
 
 function emptyDraft(): StaffDraft {
   return {
@@ -56,6 +64,7 @@ function emptyDraft(): StaffDraft {
     taxId: '',
     socialSecurityId: '',
     defaultShift: '',
+    dailyShiftMinutes: 480,
     vacationLeft: '22',
     vacationPrevious: '0',
     salary: '',
@@ -81,6 +90,7 @@ function draftFrom(member: StaffMember): StaffDraft {
     taxId: member.taxId ?? '',
     socialSecurityId: member.socialSecurityId ?? '',
     defaultShift: member.defaultShift ?? '',
+    dailyShiftMinutes: member.dailyShiftMinutes,
     vacationLeft: String(member.vacationLeft),
     vacationPrevious: String(member.vacationPrevious),
     salary: member.baseSalaryCents === null ? '' : formatEuros(member.baseSalaryCents).replace(' €', ''),
@@ -120,7 +130,9 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
     const saved = readDraft(staffId, DRAFT_SLOT)
     if (saved) {
       try {
-        setEditor(JSON.parse(saved) as StaffDraft)
+        const parsed = JSON.parse(saved) as StaffDraft
+        if (!SHIFT_HOURS.some((item) => item.minutes === parsed.dailyShiftMinutes)) parsed.dailyShiftMinutes = 480
+        setEditor(parsed)
         return
       } catch {
         writeDraft(staffId, DRAFT_SLOT, '')
@@ -219,6 +231,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                     contractType: editor.contractType || null,
                     hiredOn: editor.hiredOn,
                     defaultShift: editor.defaultShift || null,
+                    dailyShiftMinutes: editor.dailyShiftMinutes,
                     vacationLeft,
                     vacationPrevious,
                     baseSalaryCents: salary ? salaryCents : null,
@@ -268,18 +281,32 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                 <Field label="Email" value={editor.email} onChange={(event) => update({ ...editor, email: event.target.value })} />
                 <Field label="NIF" value={editor.taxId} onChange={(event) => update({ ...editor, taxId: event.target.value })} />
                 <Field label="NISS" value={editor.socialSecurityId} onChange={(event) => update({ ...editor, socialSecurityId: event.target.value })} />
-                <SelectField
-                  label="Turno habitual"
-                  value={editor.defaultShift}
-                  onChange={(event) => update({ ...editor, defaultShift: event.target.value as ShiftCode | '' })}
-                >
-                  <option value="">Sem turno habitual</option>
-                  {SHIFTS.map((shift) => (
-                    <option key={shift} value={shift}>
-                      {CELL_LABEL[shift]}
-                    </option>
-                  ))}
-                </SelectField>
+                <div className="grid grid-cols-2 gap-4">
+                  <SelectField
+                    label="Turno padrão"
+                    value={editor.defaultShift}
+                    onChange={(event) => update({ ...editor, defaultShift: event.target.value as ShiftCode | '' })}
+                  >
+                    <option value="">Sem turno padrão</option>
+                    {SHIFTS.map((shift) => (
+                      <option key={shift} value={shift}>
+                        {CELL_LABEL[shift]}
+                      </option>
+                    ))}
+                  </SelectField>
+                  <SelectField
+                    label="Duração do turno"
+                    className="tabular-nums"
+                    value={String(editor.dailyShiftMinutes)}
+                    onChange={(event) => update({ ...editor, dailyShiftMinutes: Number(event.target.value) })}
+                  >
+                    {SHIFT_HOURS.map((item) => (
+                      <option key={item.minutes} value={item.minutes}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
                 <Field label="Férias deste ano" inputMode="numeric" value={editor.vacationLeft} onChange={(event) => update({ ...editor, vacationLeft: event.target.value })} />
                 <Field label="Férias anteriores" inputMode="numeric" value={editor.vacationPrevious} onChange={(event) => update({ ...editor, vacationPrevious: event.target.value })} />
                 {salary ? (

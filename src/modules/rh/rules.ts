@@ -233,8 +233,12 @@ export function dayAttendanceState(input: {
   return 'Sem registo'
 }
 
-export function plannedMinutes(cellCode: string | null): number {
-  if (cellCode && WORK_SHIFTS.has(cellCode)) return 8 * 60
+export function plannedMinutes(cellCode: string | null, dailyShiftMinutes = 480): number {
+  // ADR-0007: a duração da ficha substitui o turno fixo de 8 horas.
+  if (!Number.isInteger(dailyShiftMinutes) || dailyShiftMinutes < 60 || dailyShiftMinutes > 1440) {
+    throw new HttpError(400, 'duração do turno inválida')
+  }
+  if (cellCode && WORK_SHIFTS.has(cellCode)) return dailyShiftMinutes
   return 0
 }
 
