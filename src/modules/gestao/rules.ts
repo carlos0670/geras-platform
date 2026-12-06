@@ -163,7 +163,7 @@ export function assertRoleCode(code: string): string {
 
 // A permissão rh.overtime.approve fica na aba Clínica & RH. Aqui não se concede nem se retira.
 export function assertEditablePermissions(values: readonly string[]): Permission[] {
-  if (values.length > 60) throw new HttpError(400, 'permissão inválida')
+  if (values.length > 80) throw new HttpError(400, 'permissão inválida')
   const normalized = values.map((value) => value.trim())
   if (new Set(normalized).size !== normalized.length) throw new HttpError(400, 'permissão repetida')
   const editable: Permission[] = []
