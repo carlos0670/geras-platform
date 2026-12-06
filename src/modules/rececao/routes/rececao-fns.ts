@@ -20,6 +20,7 @@ import {
 } from '../service.ts'
 import {
   closeGateSchema,
+  gateLookupSchema,
   openResidentGateSchema,
   openStaffGateSchema,
   openVisitGateSchema,
@@ -62,7 +63,9 @@ export const loadRececaoRouteFn = createServerFn({ method: 'GET' }).handler(asyn
   return { access: 'allowed' as const, context }
 })
 
-export const loadGateFn = createServerFn({ method: 'GET' }).handler(async () => run(() => readGate(token())))
+export const loadGateFn = createServerFn({ method: 'GET' })
+  .validator(gateLookupSchema)
+  .handler(async ({ data }) => run(() => readGate(token(), data.day)))
 
 export const openStaffGateFn = createServerFn({ method: 'POST' })
   .validator(openStaffGateSchema)

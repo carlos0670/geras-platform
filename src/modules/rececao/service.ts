@@ -28,6 +28,7 @@ import {
   type VisitRow,
 } from './repo.ts'
 import {
+  assertIsoDate,
   assertVisitTransition,
   blankToNull,
   parseLisbonLocal,
@@ -144,7 +145,9 @@ function toGateLine(row: GateRow): GateLine {
   return {
     id: row.id,
     personKind: asPersonKind(row.person_kind),
+    personId: row.person_id,
     personName: row.person_name,
+    passDay: row.pass_day.slice(0, 10),
     openedAt: iso(row.opened_at),
     closedAt: row.closed_at ? iso(row.closed_at) : null,
     note: row.note,
@@ -164,9 +167,8 @@ function toVisitLine(row: VisitRow, residentName: string, familyName: string | n
   }
 }
 
-async function loadGate(facilityId: string): Promise<GateBoard> {
+async function loadGate(facilityId: string, day = todayLisbon()): Promise<GateBoard> {
   // ADR-0002: a folha usa o lar do contexto e nomes vindos dos serviços públicos.
-  const day = todayLisbon()
   const [passes, visits, staffBoard, residentBoard] = await Promise.all([
     listGateRows(facilityId, day),
     listVisitRows(facilityId),
@@ -260,9 +262,10 @@ async function punch(
   })
 }
 
-export async function readGate(token: string | null): Promise<GateBoard> {
+export async function readGate(token: string | null, day?: string): Promise<GateBoard> {
   const principal = await authorize(token, 'rececao.portaria.manage')
-  return loadGate(principal.facilityId)
+  const passDay = day === undefined ? todayLisbon() : assertIsoDate(day)
+  return loadGate(principal.facilityId, passDay)
 }
 
 export async function openStaffGate(token: string | null, input: unknown): Promise<GateBoard> {
