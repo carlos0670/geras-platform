@@ -6,12 +6,12 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { ResidentBoard, ResidentFile, ResidentStatus } from '../schemas.ts'
+import { stayRegimes, type ResidentBoard, type ResidentFile, type ResidentStatus, type StayRegime } from '../schemas.ts'
 import { todayLisbon } from '../rules.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { formatIsoDate } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
-import { residentLabel, residentTone } from './labels.ts'
+import { regimeLabel, regimeTone, residentLabel, residentTone } from './labels.ts'
 import { loadResidentPharmacyFn, loadResidentsFn, saveResidentFn, setWatchFn } from './clinica-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
@@ -39,6 +39,7 @@ type ResidentDraft = {
   admittedOn: string
   status: ResidentStatus
   dischargedOn: string
+  stayRegime: StayRegime
   roomId: string
   residentTypeId: string
   notes: string
@@ -63,6 +64,7 @@ function emptyDraft(): ResidentDraft {
     admittedOn: todayLisbon(),
     status: 'ativo',
     dischargedOn: '',
+    stayRegime: 'permanente',
     roomId: '',
     residentTypeId: '',
     notes: '',
@@ -82,6 +84,7 @@ function draftFrom(file: ResidentFile): ResidentDraft {
     admittedOn: file.admittedOn,
     status: file.status,
     dischargedOn: file.dischargedOn ?? '',
+    stayRegime: file.stayRegime,
     roomId: file.roomId ?? '',
     residentTypeId: file.residentTypeId ?? '',
     notes: file.notes ?? '',
@@ -163,7 +166,9 @@ export function ResidentsPanel({
     const saved = readDraft(staffId, DRAFT_SLOT)
     if (saved) {
       try {
-        setEditor(JSON.parse(saved) as ResidentDraft)
+        const parsed = JSON.parse(saved) as ResidentDraft
+        if (!stayRegimes.includes(parsed.stayRegime)) parsed.stayRegime = 'permanente'
+        setEditor(parsed)
         return
       } catch {
         writeDraft(staffId, DRAFT_SLOT, '')
@@ -189,6 +194,11 @@ export function ResidentsPanel({
       ),
     },
     { key: 'quarto', header: 'Quarto', cell: (row) => row.roomLabel },
+    {
+      key: 'regime',
+      header: 'Regime',
+      cell: (row) => <StatusBadge tone={regimeTone(row.stayRegime)}>{regimeLabel(row.stayRegime)}</StatusBadge>,
+    },
     { key: 'tipo', header: 'Tipo', cell: (row) => row.typeName },
     { key: 'admissao', header: 'Admissão', numeric: true, cell: (row) => formatIsoDate(row.admittedOn) },
     {
@@ -252,8 +262,12 @@ export function ResidentsPanel({
             onSubmit={(event) => {
               event.preventDefault()
               if (!writeResident) return
-              if (!editor.roomId || !editor.residentTypeId) {
+              if (editor.stayRegime === 'permanente' && !editor.roomId) {
                 setNotice({ tone: 'danger', text: 'escolha o quarto e o tipo' })
+                return
+              }
+              if (!editor.residentTypeId) {
+                setNotice({ tone: 'danger', text: 'escolha o tipo' })
                 return
               }
               const marked = editor.families.filter((family) => family.financial).length
@@ -275,7 +289,8 @@ export function ResidentsPanel({
                   admittedOn: editor.admittedOn,
                   status: editor.status,
                   dischargedOn: editor.dischargedOn,
-                  roomId: editor.roomId,
+                  stayRegime: editor.stayRegime,
+                  roomId: editor.roomId || null,
                   residentTypeId: editor.residentTypeId,
                   notes: editor.notes,
                   families: editor.families.map((family) => ({
@@ -330,8 +345,19 @@ export function ResidentsPanel({
               {leaving ? (
                 <Field label="Data de saída" name="dischargedOn" type="date" value={editor.dischargedOn} disabled={!writeResident} onChange={(event) => update({ ...editor, dischargedOn: event.target.value })} />
               ) : null}
+              <SelectField
+                label="Regime"
+                name="stayRegime"
+                value={editor.stayRegime}
+                disabled={!writeResident}
+                onChange={(event) => update({ ...editor, stayRegime: event.target.value as StayRegime })}
+              >
+                <option value="permanente">Permanente</option>
+                <option value="centro_dia">Centro de Dia</option>
+                <option value="fim_de_semana">Fim de semana</option>
+              </SelectField>
               <SelectField label="Quarto" name="roomId" value={editor.roomId} disabled={!writeResident} onChange={(event) => update({ ...editor, roomId: event.target.value })}>
-                <option value="">Escolher</option>
+                <option value="">{editor.stayRegime === 'permanente' ? 'Escolher' : 'Sem quarto'}</option>
                 {board.rooms.map((room) => (
                   <option key={room.label} value={room.id}>
                     {room.label}

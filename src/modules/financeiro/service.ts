@@ -378,6 +378,7 @@ async function loadContracts(facilityId: string): Promise<ContractBoard> {
       return {
         id: resident.id,
         name: resident.fullName,
+        stayRegime: resident.stayRegime,
         roomLabel: resident.roomLabel,
         typeName: resident.typeName,
         familyName: family?.fullName ?? null,
@@ -853,9 +854,10 @@ export async function saveContract(token: string | null, input: unknown): Promis
   let monthlyCents = data.monthlyCents
   let taxRateBps = data.taxRateBps
   let exemption = blankToNull(data.exemptionReason)
+  const directStay = resident.stayRegime === 'centro_dia' || resident.stayRegime === 'fim_de_semana'
   if (data.manualOverride) {
     if (!blankToNull(data.overrideReason)) throw new HttpError(400, 'indique o motivo do valor manual')
-  } else {
+  } else if (!directStay) {
     const price = suggestion(resident, reference)
     if (!price) throw new HttpError(400, 'não há preço na matriz para este quarto e tipo')
     monthlyCents = price.cents

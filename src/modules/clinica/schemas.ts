@@ -2,6 +2,10 @@ import { z } from 'zod'
 
 const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
 
+export const stayRegimes = ['permanente', 'centro_dia', 'fim_de_semana'] as const
+export const stayRegimeSchema = z.enum(stayRegimes)
+export type StayRegime = z.infer<typeof stayRegimeSchema>
+
 export const residentStatuses = ['ativo', 'internado', 'alta', 'obito'] as const
 export const residentStatusSchema = z.enum(residentStatuses)
 export type ResidentStatus = z.infer<typeof residentStatusSchema>
@@ -70,7 +74,8 @@ export const saveResidentSchema = z.strictObject({
   admittedOn: isoDate,
   status: residentStatusSchema,
   dischargedOn: optionalDate,
-  roomId: uuidSchema,
+  stayRegime: stayRegimeSchema.default('permanente'),
+  roomId: uuidSchema.nullable(),
   residentTypeId: uuidSchema,
   notes: optionalText(2000),
   families: z.array(familyInputSchema).max(12),
@@ -167,6 +172,7 @@ export type ResidentFile = {
   title: string | null
   status: ResidentStatus
   watch: boolean
+  stayRegime: StayRegime
   roomId: string | null
   roomLabel: string
   residentTypeId: string | null
