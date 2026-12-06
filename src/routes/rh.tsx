@@ -17,7 +17,7 @@ export const Route = createFileRoute('/rh')({
 function RhRoute() {
   const gate = Route.useLoaderData()
   return (
-    <AppShell facility={gate.context.facility} staff={gate.context.staff} permissions={gate.context.permissions}>
+    <AppShell wide facility={gate.context.facility} staff={gate.context.staff} permissions={gate.context.permissions}>
       {gate.access === 'forbidden' ? <Notice>Acesso recusado.</Notice> : <RhPage permissions={gate.context.permissions} staffId={gate.context.staff.id} />}
     </AppShell>
   )

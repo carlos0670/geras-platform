@@ -11,9 +11,11 @@ const HIDE = `
 export function ScalePrintStyle() {
   return (
     <style>{`@media print { @page { size: A4 landscape; margin: 8mm; } ${HIDE}
-      table { width: 100% !important; font-size: 8px !important; }
+      table { width: 100% !important; min-width: 0 !important; font-size: 8px !important; }
       th, td { min-width: 0 !important; width: auto !important; }
       .sticky { position: static !important; }
+      .scale-print-block { break-inside: avoid; page-break-inside: avoid; }
+      .scale-print-signatures { break-inside: avoid; page-break-inside: avoid; }
     }`}</style>
   )
 }
@@ -44,7 +46,7 @@ const SIGNATURES = ['Coordenação', 'Direção técnica', 'Conferido']
 
 export function PrintSignatures() {
   return (
-    <div className="mt-10 hidden grid-cols-3 gap-8 print:grid">
+    <div className="scale-print-signatures mt-10 hidden grid-cols-3 gap-8 print:grid">
       {SIGNATURES.map((role) => (
         <div key={role} className="border-t border-ink pt-2 text-sm text-ink">
           {role}
