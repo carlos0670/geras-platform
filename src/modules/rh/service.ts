@@ -6,7 +6,7 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
-import { readFacilityIdentity, readRhReference, readStaffDocumentUrl, storeStaffDocument, type RhReference } from '../gestao/service.ts'
+import { readFacilityIdentity, readOwnedDocumentUrl, readRhReference, storeOwnedDocument, type RhReference } from '../gestao/service.ts'
 import { hashPdaPin, verifyPdaPinSecret } from './pin.ts'
 import {
   countActiveWithRoles,
@@ -1206,7 +1206,7 @@ async function loadAttendance(
     overtime: overtime.map(toOvertime),
     absences: await Promise.all(absences.map(async (row) => toAbsence(
       row,
-      row.attachment_id ? await readStaffDocumentUrl({ facilityId }, row.attachment_id) : null,
+      row.attachment_id ? await readOwnedDocumentUrl({ facilityId }, row.attachment_id) : null,
     ))),
     closing: closing ? toClosing(closing, lines, salaryVisible) : null,
     divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences),
@@ -1857,13 +1857,14 @@ export async function submitOwnAbsence(ctx: TenantContext & { staffId: string },
   if (days.length < 1 || days.length > 366) throw new HttpError(400, 'datas inválidas')
   let attachmentId: string | null = null
   if (data.attachmentBase64 && data.attachmentMime && data.attachmentName) {
-    const stored = await storeStaffDocument(
+    const stored = await storeOwnedDocument(
       { facilityId, actorStaffId: ctx.staffId },
       {
         originalName: data.attachmentName,
         mimeType: data.attachmentMime,
         contentBase64: data.attachmentBase64,
-        ownerStaffId: ctx.staffId,
+        ownerId: ctx.staffId,
+        entityType: 'staff',
       },
     )
     attachmentId = stored.attachmentId

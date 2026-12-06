@@ -43,8 +43,10 @@ test('ADR-0008: saída, família, farmácia do utente e farmácia do lar', async
   const probe = randomBytes(3).toString('hex')
   const session = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
   const resident = await pool.query<{ id: string }>(
-    `SELECT id FROM residents WHERE facility_id = $1 AND status = 'ativo' LIMIT 1`,
-    [FACILITY_ID],
+    `INSERT INTO residents (facility_id, full_name, status)
+     VALUES ($1, $2, 'ativo')
+     RETURNING id`,
+    [FACILITY_ID, `Utente ${probe}`],
   )
   const residentId = resident.rows[0]?.id
   assert.ok(residentId)
@@ -168,6 +170,7 @@ test('ADR-0008: saída, família, farmácia do utente e farmácia do lar', async
   await pool.query(`DELETE FROM supplier_bills WHERE facility_id = $1 AND invoice_number = $2`, [FACILITY_ID, `SIM-${probe}`])
   await pool.query(`DELETE FROM supply_items WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, supply.id])
   await pool.query(`DELETE FROM suppliers WHERE facility_id = $1 AND name = $2`, [FACILITY_ID, `Farmácia ${probe}`])
+  await pool.query(`DELETE FROM residents WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, residentId])
 })
 
 after(async () => {

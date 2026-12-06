@@ -1718,9 +1718,9 @@ const DOCUMENT_MIME = {
   'application/pdf': 'pdf',
 } as const
 
-export async function storeStaffDocument(
+export async function storeOwnedDocument(
   ctx: TenantContext & { actorStaffId: string },
-  input: { originalName: string; mimeType: string; contentBase64: string; ownerStaffId: string },
+  input: { originalName: string; mimeType: string; contentBase64: string; ownerId: string; entityType: string },
 ): Promise<{ attachmentId: string; url: string }> {
   const facilityId = requireFacilityId(ctx)
   const extension = DOCUMENT_MIME[input.mimeType as keyof typeof DOCUMENT_MIME]
@@ -1728,7 +1728,7 @@ export async function storeStaffDocument(
   const bytes = Buffer.from(input.contentBase64, 'base64')
   if (bytes.length < 1 || bytes.length > 1_500_000) throw new HttpError(400, 'ficheiro não aceite')
   const attachmentId = randomUUID()
-  const storageKey = `${facilityId}/staff-documents/${attachmentId}.${extension}`
+  const storageKey = `${facilityId}/documents/${attachmentId}.${extension}`
   await createStorage().put(storageKey, bytes)
   await withTransaction(async (tx) => {
     await insertOwnedAttachment(tx, {
@@ -1740,14 +1740,14 @@ export async function storeStaffDocument(
       mimeType: input.mimeType,
       sizeBytes: bytes.length,
       staffId: ctx.actorStaffId,
-      entityType: 'staff',
-      entityId: input.ownerStaffId,
+      entityType: input.entityType,
+      entityId: input.ownerId,
     })
   })
   return { attachmentId, url: await createStorage().getSignedUrl(storageKey, 20 * 60) }
 }
 
-export async function readStaffDocumentUrl(ctx: TenantContext, attachmentId: string): Promise<string | null> {
+export async function readOwnedDocumentUrl(ctx: TenantContext, attachmentId: string): Promise<string | null> {
   const facilityId = requireFacilityId(ctx)
   const row = await readAttachmentKey(facilityId, attachmentId)
   if (!row) return null
