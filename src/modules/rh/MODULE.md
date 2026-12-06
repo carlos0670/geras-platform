@@ -22,12 +22,12 @@ A ficha guarda identificação, contrato, saldo de férias e vencimento em cênt
 - `listStaffForTenant` — colaboradores do lar, sem vencimento; o chamador valida `rh.*`
 - `recordAttendanceForTenant` — ponto de portaria ou quiosque; o chamador valida a permissão
 - `listPdaCaregivers` / `checkPdaPin` — lista e PIN do quiosque, bloqueio no colaborador; o chamador já autenticou o aparelho
-- `readOwnDesk` / `setOwnPdaPin` / `requestOwnVacation` — página pessoal do próprio colaborador
+- `readOwnDesk` / `setOwnPdaPin` / `requestOwnVacation` / `submitOwnAbsence` — página pessoal do próprio colaborador
 - `listStaff` / `saveStaff` / `deactivateStaff` — fichas da sessão
 - `readScale` / `editScaleCell` / `publishScale` — escala
 - `proposeShiftSwap` / `acceptShiftSwap` / `refuseShiftSwap` / `confirmShiftSwap` — trocas
 - `readVacations` / `requestVacation` / `approveVacation` / `refuseVacation` / `cancelVacation` / `rescheduleVacation` — férias
-- `readAttendance` / `recordManualAttendance` / `rectifyAttendance` / `recordAbsence` — ponto
+- `readAttendance` / `recordManualAttendance` / `rectifyAttendance` / `recordAbsence` / `reviewAbsence` / `confirmMissedShift` — ponto, origem enfermaria e baixas
 - `decideOvertime` / `closeTimesheet` / `addTimesheetAdjustment` — hora extra, fecho e acerto
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
@@ -50,5 +50,5 @@ A ficha guarda identificação, contrato, saldo de férias e vencimento em cênt
 - Hora extra acima da tolerância bloqueia o fecho. Dia de folha fechada não se edita na escala; o acerto vai para a folha seguinte.
 - A grelha do mês fixa a coluna do colaborador e mostra os dias com o dia da semana e o total de cada turno. A edição manual segue o horário da ficha: manhã, tarde, noite ou dia só aceitam esse turno e os descansos; horário geral ou rotativo aceita todos os turnos de trabalho e os descansos. Férias e ausências não se alteram na grelha. Um dia passado pede motivo.
 - A impressão em A4 esconde a navegação e os botões, leva o cabeçalho do lar e um bloco de assinaturas. A folha fechada imprime-se à parte.
-- O ponto de portaria fica no lar do contexto. Vencimento e custo ficam em cêntimos; a UI converte euros sem float.
+- O ponto de portaria, de enfermaria ou manual fica no lar do contexto. Turno sem picagem é «Sem pica (divergência)». Ausência aprovada passa a falta confirmada, baixa ou falta justificada e marca `AUS`. O fecho recusa baixa pendente. Vencimento e custo ficam em cêntimos; a UI converte euros sem float.
 - Prova: `tests/invariants/adr-0003-rh.test.ts`.

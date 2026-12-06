@@ -6,12 +6,13 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
-import { readFacilityIdentity, readRhReference, type RhReference } from '../gestao/service.ts'
+import { readFacilityIdentity, readOwnedDocumentUrl, readRhReference, storeOwnedDocument, type RhReference } from '../gestao/service.ts'
 import { hashPdaPin, verifyPdaPinSecret } from './pin.ts'
 import {
   countActiveWithRoles,
   countOpenAttendance,
   countPendingOvertime,
+  countPendingAbsences,
   countWorkWithoutAttendance,
   dateIsClosed,
   deactivateStaffRow,
@@ -43,6 +44,7 @@ import {
   listSwapsBetween,
   listVacationRows,
   lockPin,
+  lockAbsence,
   lockAttendance,
   lockCell,
   lockClosedCovering,
@@ -61,6 +63,7 @@ import {
   replaceClosingLines,
   readPinDefined,
   revokeActiveSessions,
+  updateAbsence,
   updateAttendanceClocks,
   updateLoginUsername,
   updateOvertimeDetected,
@@ -125,7 +128,10 @@ import {
   overtimeStatusSchema,
   proposeSwapSchema,
   publishScaleSchema,
+  confirmMissedSchema,
   recordAbsenceSchema,
+  reviewAbsenceSchema,
+  submitOwnAbsenceSchema,
   rectifyAttendanceSchema,
   requestVacationSchema,
   rescheduleVacationSchema,
@@ -1080,8 +1086,9 @@ function toOvertime(row: OvertimeRow): OvertimeView {
   }
 }
 
-function toAbsence(row: AbsenceRow): AbsenceView {
+function toAbsence(row: AbsenceRow, attachmentUrl: string | null = null): AbsenceView {
   const kind = enumValue(absenceKindSchema, row.kind)
+  const status = row.status === 'pendente' || row.status === 'aprovada' || row.status === 'recusada' ? row.status : 'aprovada'
   if (!kind) throw new HttpError(400, 'dados inválidos')
   return {
     id: row.id,
@@ -1090,8 +1097,23 @@ function toAbsence(row: AbsenceRow): AbsenceView {
     startsOn: row.starts_on,
     endsOn: row.ends_on,
     kind,
+    status,
     notes: row.notes,
+    attachmentUrl,
   }
+}
+
+function absenceCovers(absences: AbsenceRow[], staffId: string, workDate: string): AbsenceRow | undefined {
+  return absences.find(
+    (row) => row.status === 'aprovada' && row.staff_id === staffId && row.starts_on <= workDate && row.ends_on >= workDate,
+  )
+}
+
+function confirmedLabel(kind: string): string {
+  if (kind === 'baixa_medica') return 'Baixa médica'
+  if (kind === 'falta_justificada') return 'Falta justificada'
+  if (kind === 'licenca') return 'Licença'
+  return 'Falta confirmada'
 }
 
 function businessInPeriod(start: string, end: string, periodStart: string, periodEnd: string, holidays: readonly string[]): string[] {
@@ -1105,20 +1127,28 @@ function divergencesOf(
   attendance: AttendanceRow[],
   overtime: OvertimeRow[],
   cells: CellRow[],
+  absences: AbsenceRow[],
 ): DivergenceView[] {
   const found: DivergenceView[] = []
   for (const row of attendance) {
-    if (!row.clock_out) found.push({ staffName: row.staff_name, workDate: row.work_date, detail: 'Ponto em aberto' })
+    if (!row.clock_out) found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Ponto em aberto' })
   }
   for (const row of overtime) {
     if (row.status === 'pendente_aprovacao') {
-      found.push({ staffName: row.staff_name, workDate: row.work_date, detail: 'Hora extra por aprovar' })
+      found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Hora extra por aprovar' })
     }
   }
   for (const cell of cells) {
     if (!WORK_CODES.has(cell.cell_code)) continue
     const covered = attendance.some((row) => row.staff_id === cell.staff_id && row.work_date === cell.work_date && row.clock_out)
-    if (!covered) found.push({ staffName: cell.staff_name, workDate: cell.work_date, detail: 'Turno sem ponto' })
+    if (covered) continue
+    const approved = absenceCovers(absences, cell.staff_id, cell.work_date)
+    found.push({
+      staffId: cell.staff_id,
+      staffName: cell.staff_name,
+      workDate: cell.work_date,
+      detail: approved ? confirmedLabel(approved.kind) : 'Sem pica (divergência)',
+    })
   }
   return found
 }
@@ -1174,9 +1204,12 @@ async function loadAttendance(
     toleranceMin: reference.attendanceToleranceMin,
     records: records.map(toAttendance),
     overtime: overtime.map(toOvertime),
-    absences: absences.map(toAbsence),
+    absences: await Promise.all(absences.map(async (row) => toAbsence(
+      row,
+      row.attachment_id ? await readOwnedDocumentUrl({ facilityId }, row.attachment_id) : null,
+    ))),
     closing: closing ? toClosing(closing, lines, salaryVisible) : null,
-    divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells),
+    divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences),
     staff: staff.filter((row) => row.active === true).map((row) => ({ id: row.id, fullName: row.full_name, active: true })),
     salaryVisible,
     home,
@@ -1268,7 +1301,7 @@ export async function recordManualAttendance(token: string | null, input: unknow
         clockIn: clocks.clockIn,
         clockOut: clocks.clockOut,
         breakMinutes: data.breakMinutes,
-        source: 'manual',
+        source: data.source ?? 'manual',
         editReason: data.reason.trim(),
         editedBy: principal.staffId,
       })
@@ -1288,7 +1321,7 @@ export async function recordManualAttendance(token: string | null, input: unknow
         entityType: 'attendance_record',
         entityId: id,
         reason: data.reason.trim(),
-        after: { staffId: data.staffId, workDate: data.workDate, source: 'manual' },
+        after: { staffId: data.staffId, workDate: data.workDate, source: data.source ?? 'manual' },
       })
     })
   } catch (error) {
@@ -1369,6 +1402,8 @@ export async function recordAbsence(token: string | null, input: unknown): Promi
         kind: data.kind,
         notes: blankToNull(data.notes),
         recordedBy: principal.staffId,
+        status: 'aprovada',
+        attachmentId: null,
       })
       await writeAudit(tx, {
         facilityId: principal.facilityId,
@@ -1487,6 +1522,8 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
       const missing = await countWorkWithoutAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
       if (pending > 0) throw new HttpError(400, 'existem horas extra por aprovar')
       if (open > 0) throw new HttpError(400, 'existe ponto em aberto')
+      const pendingAbsences = await countPendingAbsences(tx, principal.facilityId, window.periodStart, window.periodEnd)
+      if (pendingAbsences > 0) throw new HttpError(400, 'existem baixas por aprovar')
       if (missing > 0) throw new HttpError(400, 'existe turno sem ponto')
       let closing = await lockClosing(tx, principal.facilityId, data.refYear, data.refMonth)
       if (closing?.status === 'fechado') throw new HttpError(400, 'a folha já está fechada')
@@ -1745,12 +1782,14 @@ function clockIso(value: Date | string | null): string | null {
 
 async function ownDesk(facilityId: string, staffId: string, year: number, month: number): Promise<OwnDesk> {
   const bounds = monthBounds(year, month)
-  const [staffRows, cells, vacations, attendance, pinDefined] = await Promise.all([
+  const [staffRows, cells, vacations, attendance, pinDefined, absences, overtime] = await Promise.all([
     listStaffRows(facilityId),
     listCellsBetween(facilityId, bounds.start, bounds.end),
     listVacationRows(facilityId),
     listAttendanceBetween(facilityId, bounds.start, bounds.end),
     readPinDefined(facilityId, staffId),
+    listAbsencesBetween(facilityId, bounds.start, bounds.end),
+    listOvertimeBetween(facilityId, bounds.start, bounds.end),
   ])
   const staff = staffRows.find((row) => row.id === staffId)
   if (!staff || staff.active !== true) throw new HttpError(403, 'permissão recusada')
@@ -1785,8 +1824,156 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
         workDate: row.work_date,
         clockIn: clockIso(row.clock_in) ?? '',
         clockOut: clockIso(row.clock_out),
+        source: row.source,
       })),
+    absences: absences
+      .filter((row) => row.staff_id === staffId)
+      .map((row) => ({
+        startsOn: row.starts_on,
+        endsOn: row.ends_on,
+        kind: (row.kind === 'baixa_medica' || row.kind === 'falta_justificada' || row.kind === 'falta_injustificada' || row.kind === 'licenca') ? row.kind : 'licenca',
+        status: row.status === 'pendente' || row.status === 'aprovada' || row.status === 'recusada' ? row.status : 'aprovada',
+      })),
+    extraDates: overtime
+      .filter((row) => row.staff_id === staffId && row.status === 'pendente_aprovacao')
+      .map((row) => row.work_date),
   }
+}
+
+async function markOpenAbsence(tx: Transaction, facilityId: string, staffId: string, actorId: string, days: string[]): Promise<void> {
+  for (const day of days) {
+    if (await dateIsClosed(tx, facilityId, day)) continue
+    const current = await lockCell(tx, facilityId, staffId, day)
+    if (current?.cell_code === 'FER') continue
+    await upsertCell(tx, facilityId, { staffId, workDate: day, cellCode: 'AUS', rectified: false, updatedBy: actorId })
+  }
+}
+
+export async function submitOwnAbsence(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(submitOwnAbsenceSchema, input)
+  const days = eachDate(data.startsOn, data.endsOn)
+  if (days.length < 1 || days.length > 366) throw new HttpError(400, 'datas inválidas')
+  let attachmentId: string | null = null
+  if (data.attachmentBase64 && data.attachmentMime && data.attachmentName) {
+    const stored = await storeOwnedDocument(
+      { facilityId, actorStaffId: ctx.staffId },
+      {
+        originalName: data.attachmentName,
+        mimeType: data.attachmentMime,
+        contentBase64: data.attachmentBase64,
+        ownerId: ctx.staffId,
+        entityType: 'staff',
+      },
+    )
+    attachmentId = stored.attachmentId
+  }
+  const today = todayLisbon()
+  try {
+    await withTransaction(async (tx) => {
+      const staff = await lockStaff(tx, facilityId, ctx.staffId)
+      if (!staff?.active) throw new HttpError(403, 'permissão recusada')
+      const id = await insertAbsence(tx, facilityId, {
+        staffId: ctx.staffId,
+        startsOn: data.startsOn,
+        endsOn: data.endsOn,
+        kind: data.kind,
+        notes: blankToNull(data.notes),
+        recordedBy: ctx.staffId,
+        status: 'pendente',
+        attachmentId,
+      })
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action: 'absence.submit',
+        entityType: 'staff_absence',
+        entityId: id,
+        after: { startsOn: data.startsOn, endsOn: data.endsOn, kind: data.kind, status: 'pendente' },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return ownDesk(facilityId, ctx.staffId, Number(today.slice(0, 4)), Number(today.slice(5, 7)))
+}
+
+export async function reviewAbsence(token: string | null, input: unknown): Promise<AttendanceBoard> {
+  const principal = await authorize(token, 'rh.attendance.manage')
+  const data = parseInput(reviewAbsenceSchema, input)
+  if (data.decision === 'recusada' && !data.decisionNote.trim()) throw new HttpError(400, 'indique o motivo')
+  const reference = await readRhReference({ facilityId: principal.facilityId })
+  try {
+    await withTransaction(async (tx) => {
+      const current = await lockAbsence(tx, principal.facilityId, data.absenceId)
+      if (!current || current.status !== 'pendente') throw new HttpError(400, 'baixa não encontrada')
+      const saved = await updateAbsence(tx, principal.facilityId, current.id, {
+        startsOn: data.startsOn,
+        endsOn: data.endsOn,
+        kind: data.kind,
+        notes: blankToNull(data.notes),
+        status: data.decision,
+        decidedBy: principal.staffId,
+        decisionNote: blankToNull(data.decisionNote),
+      })
+      if (!saved) throw new HttpError(400, 'baixa não encontrada')
+      if (data.decision === 'aprovada') {
+        await markOpenAbsence(tx, principal.facilityId, current.staff_id, principal.staffId, eachDate(data.startsOn, data.endsOn))
+      }
+      // ADR-0008: a decisão, a correção e a escala gravam-se juntas.
+      await writeAudit(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        action: 'absence.review',
+        entityType: 'staff_absence',
+        entityId: current.id,
+        reason: blankToNull(data.decisionNote),
+        before: { startsOn: current.starts_on, endsOn: current.ends_on, kind: current.kind, status: current.status },
+        after: { startsOn: data.startsOn, endsOn: data.endsOn, kind: data.kind, status: data.decision },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  const ref = payrollRefForDate(data.startsOn, reference.payrollCutoffDay)
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+}
+
+export async function confirmMissedShift(token: string | null, input: unknown): Promise<AttendanceBoard> {
+  const principal = await authorize(token, 'rh.attendance.manage')
+  const data = parseInput(confirmMissedSchema, input)
+  const reference = await readRhReference({ facilityId: principal.facilityId })
+  try {
+    await withTransaction(async (tx) => {
+      const staff = await lockStaff(tx, principal.facilityId, data.staffId)
+      if (!staff?.active) throw new HttpError(400, 'colaborador não encontrado')
+      if (await dateIsClosed(tx, principal.facilityId, data.workDate)) throw new HttpError(400, 'a folha deste dia já está fechada')
+      const id = await insertAbsence(tx, principal.facilityId, {
+        staffId: data.staffId,
+        startsOn: data.workDate,
+        endsOn: data.workDate,
+        kind: 'falta_injustificada',
+        notes: 'Falta confirmada no ponto',
+        recordedBy: principal.staffId,
+        status: 'aprovada',
+        attachmentId: null,
+      })
+      await markOpenAbsence(tx, principal.facilityId, data.staffId, principal.staffId, [data.workDate])
+      await writeAudit(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        action: 'absence.confirm',
+        entityType: 'staff_absence',
+        entityId: id,
+        after: { staffId: data.staffId, workDate: data.workDate, status: 'aprovada' },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  const ref = payrollRefForDate(data.workDate, reference.payrollCutoffDay)
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function listPdaCaregivers(ctx: TenantContext): Promise<PdaCaregiver[]> {

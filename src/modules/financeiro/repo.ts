@@ -86,6 +86,8 @@ export type ItemRow = {
   current_qty: string
   min_qty: string
   avg_unit_cost_cents: string
+  usage_scope: string
+  default_charge_cents: string | null
   active: boolean
 }
 
@@ -734,7 +736,8 @@ export async function listItemRows(facilityId: string): Promise<ItemRow[]> {
   return query<ItemRow>(
     { facilityId },
     `SELECT id, sku, name, category, unit, current_qty::text AS current_qty, min_qty::text AS min_qty,
-            avg_unit_cost_cents::text AS avg_unit_cost_cents, active
+            avg_unit_cost_cents::text AS avg_unit_cost_cents, usage_scope,
+            default_charge_cents::text AS default_charge_cents, active
      FROM supply_items
      WHERE facility_id = $1
      ORDER BY name`,
@@ -746,7 +749,8 @@ export async function lockItem(tx: Transaction, facilityId: string, itemId: stri
     tx,
     { facilityId },
     `SELECT id, sku, name, category, unit, current_qty::text AS current_qty, min_qty::text AS min_qty,
-            avg_unit_cost_cents::text AS avg_unit_cost_cents, active
+            avg_unit_cost_cents::text AS avg_unit_cost_cents, usage_scope,
+            default_charge_cents::text AS default_charge_cents, active
      FROM supply_items
      WHERE facility_id = $1 AND id = $2::uuid
      FOR UPDATE`,
@@ -758,15 +762,26 @@ export async function lockItem(tx: Transaction, facilityId: string, itemId: stri
 export async function insertItem(
   tx: Transaction,
   facilityId: string,
-  input: { sku: string | null; name: string; category: string; unit: string; minQty: string; active: boolean },
+  input: {
+    sku: string | null
+    name: string
+    category: string
+    unit: string
+    minQty: string
+    active: boolean
+    usageScope: string
+    defaultChargeCents: number | null
+  },
 ): Promise<string> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
-    `INSERT INTO supply_items (facility_id, sku, name, category, unit, current_qty, min_qty, avg_unit_cost_cents, active)
-     VALUES ($1, $2, $3, $4, $5, 0, $6::numeric, 0, $7)
+    `INSERT INTO supply_items (
+       facility_id, sku, name, category, unit, current_qty, min_qty, avg_unit_cost_cents, active,
+       usage_scope, default_charge_cents
+     ) VALUES ($1, $2, $3, $4, $5, 0, $6::numeric, 0, $7, $8, $9)
      RETURNING id`,
-    [input.sku, input.name, input.category, input.unit, input.minQty, input.active],
+    [input.sku, input.name, input.category, input.unit, input.minQty, input.active, input.usageScope, input.defaultChargeCents],
   )
   const id = rows[0]?.id
   if (!id) throw new Error('artigo não gravado')
@@ -777,16 +792,26 @@ export async function updateItem(
   tx: Transaction,
   facilityId: string,
   itemId: string,
-  input: { sku: string | null; name: string; category: string; unit: string; minQty: string; active: boolean },
+  input: {
+    sku: string | null
+    name: string
+    category: string
+    unit: string
+    minQty: string
+    active: boolean
+    usageScope: string
+    defaultChargeCents: number | null
+  },
 ): Promise<boolean> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
     `UPDATE supply_items
-     SET sku = $3, name = $4, category = $5, unit = $6, min_qty = $7::numeric, active = $8
+     SET sku = $3, name = $4, category = $5, unit = $6, min_qty = $7::numeric, active = $8,
+         usage_scope = $9, default_charge_cents = $10
      WHERE facility_id = $1 AND id = $2::uuid
      RETURNING id`,
-    [itemId, input.sku, input.name, input.category, input.unit, input.minQty, input.active],
+    [itemId, input.sku, input.name, input.category, input.unit, input.minQty, input.active, input.usageScope, input.defaultChargeCents],
   )
   return rows.length === 1
 }
@@ -820,6 +845,7 @@ export async function insertMovement(
     supplierBillId: string | null
     maintenanceOrderId: string | null
     floorId: string | null
+    residentId: string | null
     reason: string | null
     recordedBy: string
   },
@@ -829,8 +855,8 @@ export async function insertMovement(
     { facilityId },
     `INSERT INTO stock_movements (
        facility_id, supply_item_id, movement_type, quantity_delta, unit_cost_cents,
-       supplier_bill_id, maintenance_order_id, floor_id, reason, recorded_by
-     ) VALUES ($1, $2::uuid, $3, $4::numeric, $5, $6::uuid, $7::uuid, $8::uuid, $9, $10::uuid)
+       supplier_bill_id, maintenance_order_id, floor_id, resident_id, reason, recorded_by
+     ) VALUES ($1, $2::uuid, $3, $4::numeric, $5, $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10, $11::uuid)
      RETURNING id`,
     [
       input.supplyItemId,
@@ -840,6 +866,7 @@ export async function insertMovement(
       input.supplierBillId,
       input.maintenanceOrderId,
       input.floorId,
+      input.residentId,
       input.reason,
       input.recordedBy,
     ],
@@ -1060,4 +1087,144 @@ export async function setBillSettlement(
     [billId, input.paidCents, input.status],
   )
   return rows.length === 1
+}
+
+export type PharmacyRow = {
+  id: string
+  resident_id: string
+  item_name: string
+  item_kind: string
+  ownership: string
+  unit: string
+  current_qty: string
+  min_qty: string
+  expiry_date: string | null
+  active: boolean
+}
+
+export async function listPharmacyRows(facilityId: string): Promise<PharmacyRow[]> {
+  return query<PharmacyRow>(
+    { facilityId },
+    `SELECT id, resident_id, item_name, item_kind, ownership, unit,
+            current_qty::text AS current_qty, min_qty::text AS min_qty,
+            to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, active
+     FROM resident_inventory
+     WHERE facility_id = $1
+     ORDER BY item_name`,
+  )
+}
+
+export async function lockPharmacy(tx: Transaction, facilityId: string, inventoryId: string): Promise<PharmacyRow | null> {
+  const rows = await queryInTransaction<PharmacyRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, item_name, item_kind, ownership, unit,
+            current_qty::text AS current_qty, min_qty::text AS min_qty,
+            to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, active
+     FROM resident_inventory
+     WHERE facility_id = $1 AND id = $2::uuid
+     FOR UPDATE`,
+    [inventoryId],
+  )
+  return rows[0] ?? null
+}
+
+export async function findPharmacy(
+  tx: Transaction,
+  facilityId: string,
+  input: { residentId: string; itemName: string; ownership: string },
+): Promise<PharmacyRow | null> {
+  const rows = await queryInTransaction<PharmacyRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, item_name, item_kind, ownership, unit,
+            current_qty::text AS current_qty, min_qty::text AS min_qty,
+            to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date, active
+     FROM resident_inventory
+     WHERE facility_id = $1 AND resident_id = $2::uuid AND item_name = $3 AND ownership = $4 AND active
+     FOR UPDATE`,
+    [input.residentId, input.itemName, input.ownership],
+  )
+  return rows[0] ?? null
+}
+
+export async function insertPharmacy(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    residentId: string
+    itemName: string
+    itemKind: string
+    ownership: string
+    unit: string
+    minQty: string
+    expiryDate: string | null
+    notes: string | null
+  },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO resident_inventory (
+       facility_id, resident_id, item_name, item_kind, ownership, unit, min_qty, expiry_date, notes
+     ) VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::numeric, $8::date, $9)
+     RETURNING id`,
+    [input.residentId, input.itemName, input.itemKind, input.ownership, input.unit, input.minQty, input.expiryDate, input.notes],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('stock do utente não gravado')
+  return id
+}
+
+export async function applyPharmacyQty(tx: Transaction, facilityId: string, inventoryId: string, quantity: string): Promise<void> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE resident_inventory
+     SET current_qty = $3::numeric, updated_at = now()
+     WHERE facility_id = $1 AND id = $2::uuid
+     RETURNING id`,
+    [inventoryId, quantity],
+  )
+  if (rows.length !== 1) throw new Error('saldo do utente não gravado')
+}
+
+export async function insertPharmacyMovement(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    inventoryId: string
+    movementType: string
+    quantityDelta: string
+    billingMode: string
+    unitCostCents: number
+    supplierBillId: string | null
+    residentChargeId: string | null
+    reason: string | null
+    recordedBy: string
+  },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO resident_inventory_movements (
+       facility_id, resident_inventory_id, movement_type, quantity_delta, billing_mode,
+       unit_cost_cents, supplier_bill_id, resident_charge_id, reason, recorded_by
+     ) VALUES ($1, $2::uuid, $3, $4::numeric, $5, $6, $7::uuid, $8::uuid, $9, $10::uuid)
+     RETURNING id`,
+    [
+      input.inventoryId,
+      input.movementType,
+      input.quantityDelta,
+      input.billingMode,
+      input.unitCostCents,
+      input.supplierBillId,
+      input.residentChargeId,
+      input.reason,
+      input.recordedBy,
+    ],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('movimento do utente não gravado')
+  return id
 }

@@ -11,6 +11,11 @@ import { internalFiscalAdapter } from './adapters/fiscal.ts'
 import { manualPaymentAdapter } from './adapters/payment-gateway.ts'
 import {
   applyItemBalance,
+  applyPharmacyQty,
+  findPharmacy,
+  insertPharmacy,
+  insertPharmacyMovement,
+  listPharmacyRows,
   cancelCharge,
   findActiveContract,
   insertBill,
@@ -40,6 +45,7 @@ import {
   lockContract,
   lockInvoice,
   lockItem,
+  lockPharmacy,
   lockPendingCharges,
   lockRequest,
   markChargeInvoiced,
@@ -90,6 +96,9 @@ import {
   creditNoteSchema,
   extrasModeSchema,
   invoiceIdSchema,
+  issueResidentStockSchema,
+  receiveResidentGoodsSchema,
+  residentStockChangeSchema,
   invoiceStatusSchema,
   midMonthRuleSchema,
   payBillSchema,
@@ -236,9 +245,20 @@ function asBillStatus(value: string): BillStatus {
 }
 
 function asMovement(value: string): StockMovement {
-  if (value === 'entrada_compra' || value === 'saida_operacao' || value === 'saida_manutencao' || value === 'ajuste_inventario') {
+  if (
+    value === 'entrada_compra' ||
+    value === 'saida_operacao' ||
+    value === 'saida_manutencao' ||
+    value === 'saida_utente' ||
+    value === 'ajuste_inventario'
+  ) {
     return value
   }
+  throw new HttpError(400, 'dados inválidos')
+}
+
+function asUsage(value: string): 'interno' | 'utente' | 'misto' {
+  if (value === 'interno' || value === 'utente' || value === 'misto') return value
   throw new HttpError(400, 'dados inválidos')
 }
 
@@ -435,12 +455,16 @@ function toInvoice(row: InvoiceRow, resident: ResidentFile | undefined): Invoice
 }
 
 async function loadStock(facilityId: string): Promise<StockBoard> {
-  const [items, movements, reference] = await Promise.all([
+  const [items, movements, reference, pharmacy, people, suppliers] = await Promise.all([
     listItemRows(facilityId),
     listMovementRows(facilityId),
     readFinanceReference({ facilityId }),
+    listPharmacyRows(facilityId),
+    listResidentsForTenant({ facilityId }),
+    listSupplierRows(facilityId),
   ])
   const names = new Map(items.map((item) => [item.id, item.name]))
+  const residentName = new Map(people.residents.map((resident) => [resident.id, resident.fullName]))
   return {
     items: items.map((item) => {
       const quantityMilli = qtyFromDb(item.current_qty)
@@ -453,11 +477,35 @@ async function loadStock(facilityId: string): Promise<StockBoard> {
         quantityMilli,
         minMilli,
         avgUnitCents: centsFromDb(item.avg_unit_cost_cents),
+        usageScope: asUsage(item.usage_scope),
+        defaultChargeCents: item.default_charge_cents === null ? null : centsFromDb(item.default_charge_cents),
         low: item.active === true && quantityMilli <= minMilli,
         active: item.active === true,
       }
     }),
     floors: reference.floors.map((floor) => ({ id: floor.id, name: `${floor.code} · ${floor.name}` })),
+    residents: people.residents.map((resident) => ({ id: resident.id, name: resident.fullName })),
+    suppliers: suppliers.filter((supplier) => supplier.active).map((supplier) => ({ id: supplier.id, name: supplier.name })),
+    pharmacy: pharmacy.map((row) => {
+      const quantityMilli = qtyFromDb(row.current_qty)
+      const minMilli = qtyFromDb(row.min_qty)
+      const kind = row.item_kind === 'medicacao' || row.item_kind === 'higiene' || row.item_kind === 'outros' ? row.item_kind : 'outros'
+      const ownership = row.ownership === 'familia' || row.ownership === 'farmacia_utente' || row.ownership === 'farmacia_lar' ? row.ownership : 'familia'
+      return {
+        id: row.id,
+        residentId: row.resident_id,
+        residentName: residentName.get(row.resident_id) ?? 'Utente',
+        itemName: row.item_name,
+        itemKind: kind,
+        ownership,
+        unit: row.unit,
+        quantityMilli,
+        minMilli,
+        expiryDate: row.expiry_date,
+        low: row.active === true && quantityMilli <= minMilli,
+        active: row.active === true,
+      }
+    }),
     movements: movements.map((row): MovementLine => ({
       id: row.id,
       itemName: names.get(row.supply_item_id) ?? 'Artigo',
@@ -712,6 +760,7 @@ async function moveStock(
     supplierBillId: string | null
     maintenanceOrderId: string | null
     floorId: string | null
+    residentId?: string | null
     reason: string | null
     reaverage: boolean
   },
@@ -730,6 +779,7 @@ async function moveStock(
     supplierBillId: input.supplierBillId,
     maintenanceOrderId: input.maintenanceOrderId,
     floorId: input.floorId,
+    residentId: input.residentId ?? null,
     reason: input.reason,
     recordedBy: actorId,
   })
@@ -1173,6 +1223,8 @@ export async function saveItem(token: string | null, input: unknown): Promise<St
     unit: data.unit,
     minQty: milliToQty(assertMilli(data.minMilli, true)),
     active: data.active,
+    usageScope: data.usageScope ?? 'interno',
+    defaultChargeCents: data.defaultChargeCents ?? null,
   }
   try {
     await withTransaction(async (tx) => {
@@ -1281,6 +1333,7 @@ export async function adjustStock(token: string | null, input: unknown): Promise
         supplierBillId: null,
         maintenanceOrderId: null,
         floorId: null,
+        residentId: null,
         reason: data.reason,
         reaverage: false,
       })
@@ -1298,6 +1351,199 @@ export async function adjustStock(token: string | null, input: unknown): Promise
     rethrow(error)
   }
   return loadStock(facilityId)
+}
+
+async function requireResident(facilityId: string, residentId: string): Promise<void> {
+  const file = await readResidentFileForTenant({ facilityId }, residentId)
+  if (!file) throw new HttpError(400, 'utente não encontrado')
+}
+
+export async function issueResidentStock(token: string | null, input: unknown): Promise<StockBoard> {
+  const principal = await authorize(token, 'financeiro.stock.consume')
+  const data = parseInput(issueResidentStockSchema, input)
+  const facilityId = principal.facilityId
+  await requireResident(facilityId, data.residentId)
+  try {
+    await withTransaction(async (tx) => {
+      const item = await lockItem(tx, facilityId, data.supplyItemId)
+      if (!item || item.active !== true) throw new HttpError(400, 'artigo não encontrado')
+      const scope = asUsage(item.usage_scope)
+      if (scope === 'interno') throw new HttpError(400, 'este artigo não sai para utentes')
+      const movementId = await moveStock(tx, facilityId, principal.staffId, item, {
+        deltaMilli: -data.quantityMilli,
+        movementType: 'saida_utente',
+        unitCostCents: centsFromDb(item.avg_unit_cost_cents),
+        supplierBillId: null,
+        maintenanceOrderId: null,
+        floorId: null,
+        residentId: data.residentId,
+        reason: data.reason,
+        reaverage: false,
+      })
+      let chargeId: string | null = null
+      if (data.chargeAccount) {
+        const unit = item.default_charge_cents === null ? centsFromDb(item.avg_unit_cost_cents) : centsFromDb(item.default_charge_cents)
+        chargeId = await insertCharge(tx, facilityId, {
+          residentId: data.residentId,
+          catalogItemId: null,
+          chargeDate: todayLisbon(),
+          description: item.name,
+          quantity: milliToQty(data.quantityMilli),
+          unitCents: unit,
+          taxRateBps: 0,
+          exemptionReason: 'Apoio social',
+          totalCents: lineNetCents(data.quantityMilli, unit),
+          createdBy: principal.staffId,
+        })
+      }
+      // ADR-0008: a saída para o utente e o lançamento na conta gravam-se juntos.
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: 'stock.resident',
+        entityType: 'stock_movement',
+        entityId: movementId,
+        reason: data.reason,
+        after: { residentId: data.residentId, quantityMilli: data.quantityMilli, chargeId },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadStock(facilityId)
+}
+
+export async function receiveResidentGoods(token: string | null, input: unknown): Promise<StockBoard> {
+  const principal = await authorize(token, 'financeiro.stock.manage')
+  const data = parseInput(receiveResidentGoodsSchema, input)
+  const facilityId = principal.facilityId
+  await requireResident(facilityId, data.residentId)
+  if (data.ownership === 'farmacia_lar' && !data.supplierId) throw new HttpError(400, 'indique o fornecedor')
+  if (data.ownership === 'farmacia_lar' && !data.invoiceNumber.trim()) throw new HttpError(400, 'indique a fatura')
+  const billing = data.ownership === 'familia' ? 'sem_cobranca' : data.chargeAccount ? (data.ownership === 'farmacia_utente' ? 'reembolso_utente' : 'fatura_lar') : 'sem_cobranca'
+  try {
+    await withTransaction(async (tx) => {
+      const current = await findPharmacy(tx, facilityId, {
+        residentId: data.residentId,
+        itemName: data.itemName,
+        ownership: data.ownership,
+      })
+      const inventoryId = current
+        ? current.id
+        : await insertPharmacy(tx, facilityId, {
+            residentId: data.residentId,
+            itemName: data.itemName,
+            itemKind: data.itemKind,
+            ownership: data.ownership,
+            unit: data.unit,
+            minQty: milliToQty(data.minMilli),
+            expiryDate: data.expiryDate || null,
+            notes: blankToNull(data.notes),
+          })
+      const held = current ? qtyFromDb(current.current_qty) : 0
+      const next = held + data.quantityMilli
+      if (!Number.isSafeInteger(next) || next < 0) throw new HttpError(400, 'quantidade inválida')
+      let supplierBillId: string | null = null
+      if (data.ownership === 'farmacia_lar' && data.supplierId) {
+        supplierBillId = await insertBill(tx, facilityId, {
+          supplierId: data.supplierId,
+          purchaseRequestId: null,
+          maintenanceOrderId: null,
+          category: 'insumos',
+          invoiceNumber: data.invoiceNumber.trim(),
+          issuedOn: todayLisbon(),
+          dueOn: todayLisbon(),
+          totalCents: lineNetCents(data.quantityMilli, data.unitCostCents),
+          recordedBy: principal.staffId,
+        })
+      }
+      let chargeId: string | null = null
+      if (billing !== 'sem_cobranca') {
+        chargeId = await insertCharge(tx, facilityId, {
+          residentId: data.residentId,
+          catalogItemId: null,
+          chargeDate: todayLisbon(),
+          description: data.itemName,
+          quantity: milliToQty(data.quantityMilli),
+          unitCents: data.unitCostCents,
+          taxRateBps: 0,
+          exemptionReason: 'Apoio social',
+          totalCents: lineNetCents(data.quantityMilli, data.unitCostCents),
+          createdBy: principal.staffId,
+        })
+      }
+      const movementId = await insertPharmacyMovement(tx, facilityId, {
+        inventoryId,
+        movementType: data.ownership === 'familia' ? 'entrada_familia' : 'entrada_farmacia',
+        quantityDelta: milliToQty(data.quantityMilli),
+        billingMode: billing,
+        unitCostCents: data.unitCostCents,
+        supplierBillId,
+        residentChargeId: chargeId,
+        reason: blankToNull(data.notes),
+        recordedBy: principal.staffId,
+      })
+      await applyPharmacyQty(tx, facilityId, inventoryId, milliToQty(next))
+      // ADR-0008: entrada, conta a pagar e conta do utente gravam-se juntas.
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: 'pharmacy.receive',
+        entityType: 'resident_inventory_movement',
+        entityId: movementId,
+        after: { ownership: data.ownership, billing, supplierBillId, chargeId },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadStock(facilityId)
+}
+
+export async function changeResidentStock(token: string | null, input: unknown): Promise<StockBoard> {
+  const principal = await authorize(token, 'financeiro.stock.manage')
+  const data = parseInput(residentStockChangeSchema, input)
+  const facilityId = principal.facilityId
+  const delta = data.kind === 'consumo_utente' ? -Math.abs(data.quantityMilli) : data.quantityMilli
+  try {
+    await withTransaction(async (tx) => {
+      const row = await lockPharmacy(tx, facilityId, data.inventoryId)
+      if (!row || row.active !== true) throw new HttpError(400, 'artigo do utente não encontrado')
+      const next = qtyFromDb(row.current_qty) + delta
+      if (!Number.isSafeInteger(next) || next < 0) throw new HttpError(400, 'stock insuficiente')
+      const movementId = await insertPharmacyMovement(tx, facilityId, {
+        inventoryId: row.id,
+        movementType: data.kind,
+        quantityDelta: milliToQty(delta),
+        billingMode: 'sem_cobranca',
+        unitCostCents: 0,
+        supplierBillId: null,
+        residentChargeId: null,
+        reason: data.reason,
+        recordedBy: principal.staffId,
+      })
+      await applyPharmacyQty(tx, facilityId, row.id, milliToQty(next))
+      // ADR-0008: consumo e acerto do utente não apagam movimentos.
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: data.kind === 'consumo_utente' ? 'pharmacy.consume' : 'pharmacy.adjust',
+        entityType: 'resident_inventory_movement',
+        entityId: movementId,
+        reason: data.reason,
+        after: { quantityDeltaMilli: delta },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadStock(facilityId)
+}
+
+export async function readResidentPharmacyForTenant(ctx: TenantContext, residentId: string): Promise<StockBoard['pharmacy']> {
+  const facilityId = requireFacilityId(ctx)
+  const board = await loadStock(facilityId)
+  return board.pharmacy.filter((line) => line.residentId === residentId)
 }
 
 export async function recordStockIssueForTenant(

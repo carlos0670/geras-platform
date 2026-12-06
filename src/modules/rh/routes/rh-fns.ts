@@ -9,6 +9,7 @@ import {
   approveVacation,
   cancelVacation,
   closeTimesheet,
+  confirmMissedShift,
   confirmShiftSwap,
   deactivateStaff,
   decideOvertime,
@@ -21,6 +22,7 @@ import {
   readVacations,
   recordAbsence,
   recordManualAttendance,
+  reviewAbsence,
   rectifyAttendance,
   refuseShiftSwap,
   refuseVacation,
@@ -38,7 +40,9 @@ import {
   manualAttendanceSchema,
   proposeSwapSchema,
   publishScaleSchema,
+  confirmMissedSchema,
   recordAbsenceSchema,
+  reviewAbsenceSchema,
   rectifyAttendanceSchema,
   requestVacationSchema,
   rescheduleVacationSchema,
@@ -264,6 +268,26 @@ export const recordAbsenceFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     try {
       return { ok: true as const, board: await recordAbsence(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const reviewAbsenceFn = createServerFn({ method: 'POST' })
+  .validator(reviewAbsenceSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await reviewAbsence(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const confirmMissedFn = createServerFn({ method: 'POST' })
+  .validator(confirmMissedSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await confirmMissedShift(token(), data) }
     } catch (error) {
       return failure(error)
     }

@@ -19,6 +19,8 @@ import {
   saveClinicalSettings,
   saveRhConfig,
 } from '../../src/modules/gestao/service.ts'
+import { dayAttendanceState } from '../../src/modules/rh/rules.ts'
+import { closeTimesheet, confirmMissedShift, editScaleCell, readAttendance, reviewAbsence, saveStaff, submitOwnAbsence } from '../../src/modules/rh/service.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
 const ADMIN_ID = '00000000-0000-4000-8000-000000000020'
@@ -435,4 +437,71 @@ test('ADR-0002: SOAP, limiares, corte e aprovadores ficam no lar da sessão', as
     }
     await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
   }
+})
+
+test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', async () => {
+  const pool = getPool()
+  const probe = randomBytes(3).toString('hex')
+  const admin = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+  const hired = await saveStaff(admin.token, {
+    id: null,
+    roleId: '00000000-0000-4000-8000-000000000013',
+    badgeCode: `BX-${probe}`,
+    fullName: `Baixa ${probe}`,
+    taxId: '',
+    socialSecurityId: '',
+    phone: '',
+    email: '',
+    jobTitle: 'Cuidadora',
+    contractType: 'sem_termo',
+    hiredOn: '2026-01-02',
+    defaultShift: 'M',
+    vacationLeft: 22,
+    vacationPrevious: 0,
+    baseSalaryCents: null,
+    username: '',
+  })
+  const person = hired.staff.find((row) => row.badgeCode === `BX-${probe}`)
+  assert.ok(person)
+  await editScaleCell(admin.token, { year: 2026, month: 12, staffId: person.id, workDate: '2026-12-18', cellCode: 'M', reason: '' })
+  await editScaleCell(admin.token, { year: 2026, month: 12, staffId: person.id, workDate: '2026-12-19', cellCode: 'M', reason: '' })
+  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false }), 'Sem pica (divergência)')
+  assert.equal(dayAttendanceState({ cellCode: 'AUS', hasClosedPunch: false, absence: { status: 'aprovada', kind: 'falta_injustificada' }, extraPending: false }), 'Falta confirmada')
+  const before = await readAttendance(admin.token, { refYear: 2026, refMonth: 12 })
+  assert.ok(before.divergences.some((row) => row.staffId === person.id && row.workDate === '2026-12-18' && row.detail === 'Sem pica (divergência)'))
+  await submitOwnAbsence(
+    { facilityId: FACILITY_ID, staffId: person.id },
+    { startsOn: '2026-12-19', endsOn: '2026-12-19', kind: 'baixa_medica', notes: 'gripe' },
+  )
+  await assert.rejects(() => closeTimesheet(admin.token, { refYear: 2026, refMonth: 12 }), (error: unknown) => error instanceof HttpError && error.message === 'existem baixas por aprovar')
+  const pending = await pool.query<{ id: string }>(
+    `SELECT id FROM staff_absences WHERE facility_id = $1 AND staff_id = $2 AND status = 'pendente'`,
+    [FACILITY_ID, person.id],
+  )
+  const absenceId = pending.rows[0]?.id
+  assert.ok(absenceId)
+  await reviewAbsence(admin.token, {
+    absenceId,
+    decision: 'aprovada',
+    startsOn: '2026-12-19',
+    endsOn: '2026-12-20',
+    kind: 'baixa_medica',
+    notes: 'gripe corrigida',
+    decisionNote: 'comprovativo visto',
+  })
+  const cell = await pool.query<{ cell_code: string }>(
+    `SELECT cell_code FROM scale_cells WHERE facility_id = $1 AND staff_id = $2 AND work_date = '2026-12-19'`,
+    [FACILITY_ID, person.id],
+  )
+  assert.equal(cell.rows[0]?.cell_code, 'AUS')
+  await confirmMissedShift(admin.token, { staffId: person.id, workDate: '2026-12-18' })
+  const after = await readAttendance(admin.token, { refYear: 2026, refMonth: 12 })
+  assert.equal(after.divergences.some((row) => row.staffId === person.id && row.workDate === '2026-12-18' && row.detail === 'Sem pica (divergência)'), false)
+  assert.equal(after.absences.find((row) => row.staffId === person.id && row.startsOn === '2026-12-18')?.kind, 'falta_injustificada')
+  await pool.query(`DELETE FROM staff_absences WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
+  await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
+  await pool.query(`DELETE FROM overtime_requests WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
+  await pool.query(`DELETE FROM attendance_records WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
+  await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = $2`, [FACILITY_ID, person.id])
+  await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, person.id])
 })

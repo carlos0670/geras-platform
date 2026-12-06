@@ -6,6 +6,9 @@ import { loadWorkContext } from '../../../core/auth/work-context.ts'
 import {
   adjustStockSchema,
   consumeStockSchema,
+  issueResidentStockSchema,
+  receiveResidentGoodsSchema,
+  residentStockChangeSchema,
   createPurchaseSchema,
   creditNoteSchema,
   invoiceIdSchema,
@@ -24,6 +27,9 @@ import {
 import {
   adjustStock,
   approvePurchase,
+  changeResidentStock,
+  issueResidentStock,
+  receiveResidentGoods,
   cancelOpenCharge,
   cancelPurchase,
   consumeStock,
@@ -132,6 +138,15 @@ export const consumeStockFn = createServerFn({ method: 'POST' })
 export const adjustStockFn = createServerFn({ method: 'POST' })
   .validator(adjustStockSchema)
   .handler(async ({ data }) => run(() => adjustStock(token(), data)))
+export const issueResidentStockFn = createServerFn({ method: 'POST' })
+  .validator(issueResidentStockSchema)
+  .handler(async ({ data }) => run(() => issueResidentStock(token(), data)))
+export const receiveResidentGoodsFn = createServerFn({ method: 'POST' })
+  .validator(receiveResidentGoodsSchema)
+  .handler(async ({ data }) => run(() => receiveResidentGoods(token(), data)))
+export const changeResidentStockFn = createServerFn({ method: 'POST' })
+  .validator(residentStockChangeSchema)
+  .handler(async ({ data }) => run(() => changeResidentStock(token(), data)))
 
 export const loadPurchasesFn = createServerFn({ method: 'GET' }).handler(async () => run(() => readPurchases(token())))
 export const saveSupplierFn = createServerFn({ method: 'POST' })

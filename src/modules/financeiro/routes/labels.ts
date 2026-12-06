@@ -67,7 +67,20 @@ export function movementLabel(movement: StockMovement): string {
   if (movement === 'entrada_compra') return 'Entrada'
   if (movement === 'saida_operacao') return 'Saída'
   if (movement === 'saida_manutencao') return 'Manutenção'
+  if (movement === 'saida_utente') return 'Utente'
   return 'Acerto'
+}
+
+export function scopeLabel(scope: 'interno' | 'utente' | 'misto'): string {
+  if (scope === 'utente') return 'Consumível de utentes'
+  if (scope === 'misto') return 'Misto'
+  return 'Material interno'
+}
+
+export function ownershipLabel(ownership: 'familia' | 'farmacia_utente' | 'farmacia_lar'): string {
+  if (ownership === 'farmacia_utente') return 'Farmácia do utente'
+  if (ownership === 'farmacia_lar') return 'Farmácia do lar'
+  return 'Família'
 }
 
 export function timingLabel(timing: 'antecipada' | 'vencida'): string {

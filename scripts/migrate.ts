@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Pool } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 
 const databaseUrl = process.env.DATABASE_URL
 if (!databaseUrl) {
@@ -10,26 +10,35 @@ if (!databaseUrl) {
 }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const sql = readFileSync(resolve(root, 'db/migrations/0001_initial.sql'), 'utf8')
+
+async function applyStep(client: PoolClient, label: string, file: string, marker: string): Promise<void> {
+  const sql = readFileSync(resolve(root, file), 'utf8')
+  await client.query('BEGIN')
+  try {
+    const existing = await client.query<{ reg: string | null }>(
+      'SELECT to_regclass($1) AS reg',
+      [marker],
+    )
+    if (existing.rows[0]?.reg) {
+      await client.query('COMMIT')
+      console.log(`${label} já existe; migração ignorada`)
+      return
+    }
+    await client.query(sql)
+    await client.query('COMMIT')
+    console.log(`${label} aplicada`)
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  }
+}
+
 const pool = new Pool({ connectionString: databaseUrl })
 const client = await pool.connect()
 
 try {
-  await client.query('BEGIN')
-  const existing = await client.query<{ reg: string | null }>(
-    "SELECT to_regclass('public.facilities') AS reg",
-  )
-  if (existing.rows[0]?.reg) {
-    await client.query('COMMIT')
-    console.log('facilities já existe; migração 0001 ignorada')
-  } else {
-    await client.query(sql)
-    await client.query('COMMIT')
-    console.log('migração 0001 aplicada')
-  }
-} catch (error) {
-  await client.query('ROLLBACK')
-  throw error
+  await applyStep(client, 'migração 0001', 'db/migrations/0001_initial.sql', 'public.facilities')
+  await applyStep(client, 'migração 0002', 'db/migrations/0002_stock_utentes_baixas.sql', 'public.resident_inventory')
 } finally {
   client.release()
   await pool.end()

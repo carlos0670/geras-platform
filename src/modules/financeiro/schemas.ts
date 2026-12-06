@@ -22,7 +22,12 @@ export const supplyCategories = ['clinico', 'higiene', 'limpeza', 'alimentacao',
 export const purchaseStatuses = ['rascunho', 'pendente_aprovacao', 'aprovado', 'rejeitado', 'faturado', 'cancelado'] as const
 export const billCategories = ['insumos', 'manutencao', 'energia', 'agua', 'servicos', 'outros'] as const
 export const billStatuses = ['aberta', 'paga_parcial', 'paga', 'atrasada', 'anulada'] as const
-export const stockMovements = ['entrada_compra', 'saida_operacao', 'saida_manutencao', 'ajuste_inventario'] as const
+export const stockMovements = ['entrada_compra', 'saida_operacao', 'saida_manutencao', 'saida_utente', 'ajuste_inventario'] as const
+export const usageScopes = ['interno', 'utente', 'misto'] as const
+export const residentItemKinds = ['medicacao', 'higiene', 'outros'] as const
+export const residentOwnerships = ['familia', 'farmacia_utente', 'farmacia_lar'] as const
+export const residentBillingModes = ['sem_cobranca', 'reembolso_utente', 'fatura_lar'] as const
+export const residentStockMovements = ['entrada_familia', 'entrada_farmacia', 'consumo_utente', 'ajuste'] as const
 export const issueKinds = ['mensalidade', 'extras'] as const
 
 export const billingTimingSchema = z.enum(billingTimings)
@@ -123,6 +128,39 @@ export const saveItemSchema = z.strictObject({
   unit: z.string().trim().min(1).max(12),
   minMilli: z.number().int().min(0).max(1_000_000_000_000),
   active: z.boolean(),
+  usageScope: z.enum(usageScopes).optional(),
+  defaultChargeCents: z.number().int().min(0).max(10_000_000_000).nullable().optional(),
+})
+
+export const issueResidentStockSchema = z.strictObject({
+  supplyItemId: uuidSchema,
+  residentId: uuidSchema,
+  quantityMilli: milliSchema,
+  reason: z.string().trim().min(1).max(300),
+  chargeAccount: z.boolean(),
+})
+
+export const receiveResidentGoodsSchema = z.strictObject({
+  residentId: uuidSchema,
+  itemName: nameSchema,
+  itemKind: z.enum(residentItemKinds),
+  ownership: z.enum(residentOwnerships),
+  unit: z.string().trim().min(1).max(12),
+  quantityMilli: milliSchema,
+  minMilli: z.number().int().min(0).max(1_000_000_000_000),
+  expiryDate: z.string().trim().refine((value) => value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value)),
+  notes: noteSchema,
+  unitCostCents: z.number().int().min(0).max(10_000_000_000),
+  chargeAccount: z.boolean(),
+  supplierId: uuidSchema.nullable(),
+  invoiceNumber: z.string().trim().max(40),
+})
+
+export const residentStockChangeSchema = z.strictObject({
+  inventoryId: uuidSchema,
+  quantityMilli: z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000).refine((value) => value !== 0),
+  reason: z.string().trim().min(1).max(300),
+  kind: z.enum(['consumo_utente', 'ajuste']),
 })
 
 export const consumeStockSchema = z.strictObject({
@@ -294,6 +332,10 @@ export type BillingBoard = {
   residents: Array<{ id: string; name: string }>
 }
 
+export type UsageScope = (typeof usageScopes)[number]
+export type ResidentOwnership = (typeof residentOwnerships)[number]
+export type ResidentItemKind = (typeof residentItemKinds)[number]
+
 export type StockItemLine = {
   id: string
   name: string
@@ -302,6 +344,23 @@ export type StockItemLine = {
   quantityMilli: number
   minMilli: number
   avgUnitCents: number
+  usageScope: UsageScope
+  defaultChargeCents: number | null
+  low: boolean
+  active: boolean
+}
+
+export type ResidentStockLine = {
+  id: string
+  residentId: string
+  residentName: string
+  itemName: string
+  itemKind: ResidentItemKind
+  ownership: ResidentOwnership
+  unit: string
+  quantityMilli: number
+  minMilli: number
+  expiryDate: string | null
   low: boolean
   active: boolean
 }
@@ -319,6 +378,9 @@ export type MovementLine = {
 export type StockBoard = {
   items: StockItemLine[]
   floors: Array<{ id: string; name: string }>
+  residents: Array<{ id: string; name: string }>
+  suppliers: Array<{ id: string; name: string }>
+  pharmacy: ResidentStockLine[]
   movements: MovementLine[]
 }
 

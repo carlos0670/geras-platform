@@ -13,7 +13,9 @@ import {
   recordFieldEvent,
   reportFieldFault,
   savePersonalPin,
+  submitPersonalAbsence,
 } from '../service.ts'
+import { ownDeskSchema, submitOwnAbsenceSchema } from '../../rh/schemas.ts'
 import {
   enterKioskSchema,
   pairKioskSchema,
@@ -159,14 +161,27 @@ export const loadPersonalRouteFn = createServerFn({ method: 'GET' }).handler(asy
   return { access: 'allowed' as const, context, area }
 })
 
-export const loadPersonalFn = createServerFn({ method: 'GET' }).handler(async () => {
-  try {
-    const desk = await readPersonalDesk(sessionToken())
-    return { ok: true as const, desk }
-  } catch (error) {
-    return failure(error)
-  }
-})
+export const loadPersonalFn = createServerFn({ method: 'POST' })
+  .validator(ownDeskSchema)
+  .handler(async ({ data }) => {
+    try {
+      const desk = await readPersonalDesk(sessionToken(), data)
+      return { ok: true as const, desk }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const submitPersonalAbsenceFn = createServerFn({ method: 'POST' })
+  .validator(submitOwnAbsenceSchema)
+  .handler(async ({ data }) => {
+    try {
+      const desk = await submitPersonalAbsence(sessionToken(), data)
+      return { ok: true as const, desk }
+    } catch (error) {
+      return failure(error)
+    }
+  })
 
 export const savePersonalPinFn = createServerFn({ method: 'POST' })
   .validator(personalPinSchema)

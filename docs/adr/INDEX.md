@@ -11,3 +11,4 @@
 | [ADR-0005](./0005-financeiro-centimos-e-adapters.md) | Rigor financeiro em cêntimos, imutabilidade, modelos de contrato e adapters | Aceite | 2026-12-05 | financeiro, gestao, estrutura |
 | [ADR-0006](./0006-pda-offline-e-webhooks-queue-first.md) | Quiosque PDA sem colisão de PIN, fila offline e webhooks *queue-first* | Aceite | 2026-12-05 | pda, rececao, financeiro |
 | [ADR-0007](./0007-rh-corte-dia-20-e-aprovacao-extras.md) | Fecho de ponto configurável (corte dia 20) e aprovação explícita de horas extras | Aceite | 2026-12-05 | rh, financeiro, gestao |
+| [ADR-0008](./0008-stock-utentes-farmacia-e-baixas.md) | Stock de utentes, farmácia e baixas com comprovativo | Aceite | 2026-12-06 | financeiro, rh, pda, gestao |

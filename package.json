@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
     "seed": "node --experimental-strip-types scripts/seed.ts",
+    "seed:demo": "node --experimental-strip-types scripts/seed-demo.ts",
     "check:env": "node --experimental-strip-types scripts/check-env.ts",
     "check:rollback": "node --experimental-strip-types scripts/check-rollback.ts",
     "check:mechanisms": "node --experimental-strip-types scripts/check-mechanisms.ts",

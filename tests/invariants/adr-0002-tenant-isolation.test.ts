@@ -44,4 +44,12 @@ test('ADR-0002: facility_id no schema e no helper', () => {
     const text = readFileSync(file, 'utf8')
     assert.equal(/facilities[\s\S]{0,160}LIMIT\s+1|LIMIT\s+1[\s\S]{0,160}facilities/i.test(text), false, file)
   }
+
+  const additive = readFileSync(resolve('db/migrations/0002_stock_utentes_baixas.sql'), 'utf8')
+  const added = [...additive.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)]
+  assert.deepEqual(added.map((match) => match[1]), ['resident_inventory', 'resident_inventory_movements'])
+  for (const match of added) {
+    const body = match[2] ?? ''
+    assert.match(body, /facility_id\s+UUID NOT NULL/, `${match[1]} sem facility_id obrigatório`)
+  }
 })
