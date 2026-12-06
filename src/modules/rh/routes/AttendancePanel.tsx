@@ -6,7 +6,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { AbsenceKind, AdjustmentKind, AttendanceBoard, AttendanceView, ClosingLineView, OvertimeView } from '../schemas.ts'
+import type { AbsenceKind, AbsenceView, AdjustmentKind, AttendanceBoard, AttendanceView, ClosingLineView, OvertimeView } from '../schemas.ts'
 import { formatEuros, formatIsoDate, formatMinutes, formatPtDateTime, parseWhole } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { ABSENCE_LABEL, closingLabel, closingTone, monthLabel, overtimeLabel, overtimeTone } from './labels.ts'
@@ -16,13 +16,15 @@ import {
   closeTimesheetFn,
   decideOvertimeFn,
   loadAttendanceFn,
+  confirmMissedFn,
   recordAbsenceFn,
   recordAttendanceFn,
+  reviewAbsenceFn,
 } from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 
-const SOURCE_LABEL = { manual: 'Manual', portaria: 'Portaria', ponto_kiosk: 'Quiosque' } as const
+const SOURCE_LABEL = { manual: 'Manual', portaria: 'Portaria', ponto_kiosk: 'Quiosque', enfermaria: 'Enfermaria' } as const
 
 export function AttendancePanel({
   manage,
@@ -40,6 +42,7 @@ export function AttendancePanel({
   const decide = useServerFn(decideOvertimeFn)
   const close = useServerFn(closeTimesheetFn)
   const absent = useServerFn(recordAbsenceFn)
+  const confirmMissed = useServerFn(confirmMissedFn)
   const adjust = useServerFn(adjustTimesheetFn)
   const [board, setBoard] = useState<AttendanceBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
@@ -230,12 +233,28 @@ export function AttendancePanel({
       ) : (
         <p className="text-mist">A carregar o ponto.</p>
       )}
+      {manage && board && board.absences.some((row) => row.status === 'pendente') ? (
+        <div className="flex flex-col gap-3" data-print-hide>
+          <h3 className="text-lg">Baixas e justificações pendentes</h3>
+          {board.absences.filter((row) => row.status === 'pendente').map((row) => (
+            <AbsenceReview key={row.id} row={row} pending={pending} onDone={(result, text) => apply(result, text)} onPending={setPending} />
+          ))}
+        </div>
+      ) : null}
       {board && board.divergences.length > 0 ? (
         <div data-print-hide>
         <Notice tone="warn">
           {board.divergences.slice(0, 6).map((item) => (
             <span key={`${item.workDate}-${item.staffName}-${item.detail}`} className="mr-3">
               {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
+              {manage && item.detail === 'Sem pica (divergência)' ? (
+                <Btn size="sm" tone="neutral" disabled={pending} onClick={() => {
+                  setPending(true)
+                  void confirmMissed({ data: { staffId: item.staffId, workDate: item.workDate } })
+                    .then((result) => apply(result, 'Falta confirmada.'))
+                    .finally(() => setPending(false))
+                }}>Confirmar falta</Btn>
+              ) : null}
             </span>
           ))}
         </Notice>
@@ -439,6 +458,51 @@ export function AttendancePanel({
           </form>
         ) : null}
       </Sheet>
+    </div>
+  )
+}
+
+function AbsenceReview({
+  row,
+  pending,
+  onDone,
+  onPending,
+}: {
+  row: AbsenceView
+  pending: boolean
+  onDone: (result: { ok: true; board: AttendanceBoard } | { ok: false; message: string }, text: string) => void
+  onPending: (value: boolean) => void
+}) {
+  const review = useServerFn(reviewAbsenceFn)
+  const [startsOn, setStartsOn] = useState(row.startsOn)
+  const [endsOn, setEndsOn] = useState(row.endsOn)
+  const [kind, setKind] = useState<AbsenceKind>(row.kind)
+  const [notes, setNotes] = useState(row.notes ?? '')
+  const [decisionNote, setDecisionNote] = useState('')
+  function send(decision: 'aprovada' | 'recusada') {
+    onPending(true)
+    void review({ data: { absenceId: row.id, decision, startsOn, endsOn, kind, notes, decisionNote } })
+      .then((result) => onDone(result, decision === 'aprovada' ? 'Baixa aprovada.' : 'Baixa recusada.'))
+      .finally(() => onPending(false))
+  }
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line p-3">
+      <p className="text-sm">{row.staffName}</p>
+      {row.attachmentUrl ? <a className="text-sm font-medium text-pine" href={row.attachmentUrl}>Ver comprovativo</a> : null}
+      <Field label="Início" type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
+      <Field label="Fim" type="date" value={endsOn} onChange={(event) => setEndsOn(event.target.value)} />
+      <SelectField label="Tipo" value={kind} onChange={(event) => setKind(event.target.value as AbsenceKind)}>
+        <option value="baixa_medica">Baixa médica</option>
+        <option value="falta_justificada">Falta justificada</option>
+        <option value="falta_injustificada">Falta</option>
+        <option value="licenca">Licença</option>
+      </SelectField>
+      <Field label="Notas" value={notes} onChange={(event) => setNotes(event.target.value)} />
+      <Field label="Motivo da decisão" value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} />
+      <div className="flex gap-2">
+        <Btn disabled={pending} onClick={() => send('aprovada')}>Aprovar</Btn>
+        <Btn tone="danger" disabled={pending} onClick={() => send('recusada')}>Recusar</Btn>
+      </div>
     </div>
   )
 }

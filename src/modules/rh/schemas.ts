@@ -10,7 +10,8 @@ export const contractTypes = ['sem_termo', 'termo_certo', 'prestacao'] as const
 export const vacationStatuses = ['pedido', 'aprovado', 'recusado', 'cancelado'] as const
 export const swapStatuses = ['proposta', 'aceite', 'recusada', 'confirmada'] as const
 export const absenceKinds = ['baixa_medica', 'falta_justificada', 'falta_injustificada', 'licenca'] as const
-export const attendanceSources = ['ponto_kiosk', 'portaria', 'manual'] as const
+export const attendanceSources = ['ponto_kiosk', 'portaria', 'enfermaria', 'manual'] as const
+export const absenceStatuses = ['pendente', 'aprovada', 'recusada'] as const
 export const overtimeStatuses = ['pendente_aprovacao', 'aprovada', 'aprovada_parcial', 'rejeitada'] as const
 export const overtimeDecisions = ['aprovada', 'aprovada_parcial', 'rejeitada'] as const
 export const closingStatuses = ['aberto', 'em_revisao', 'fechado'] as const
@@ -119,6 +120,32 @@ export const manualAttendanceSchema = z.strictObject({
   endsNextDay: z.boolean(),
   breakMinutes: z.number().int().min(0).max(600),
   reason: z.string().trim().min(1).max(300),
+  source: z.enum(['manual', 'enfermaria', 'portaria']).optional(),
+})
+
+export const submitOwnAbsenceSchema = z.strictObject({
+  startsOn: isoDate,
+  endsOn: isoDate,
+  kind: z.enum(['baixa_medica', 'falta_justificada', 'licenca']),
+  notes: z.string().trim().max(300),
+  attachmentName: z.string().trim().max(180).optional(),
+  attachmentMime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']).optional(),
+  attachmentBase64: z.string().max(2_100_000).optional(),
+})
+
+export const reviewAbsenceSchema = z.strictObject({
+  absenceId: uuidSchema,
+  decision: z.enum(['aprovada', 'recusada']),
+  startsOn: isoDate,
+  endsOn: isoDate,
+  kind: absenceKindSchema,
+  notes: z.string().trim().max(300),
+  decisionNote: z.string().trim().max(300),
+})
+
+export const confirmMissedSchema = z.strictObject({
+  staffId: uuidSchema,
+  workDate: isoDate,
 })
 
 export const rectifyAttendanceSchema = z.strictObject({
@@ -251,6 +278,8 @@ export type VacationBoard = {
   staff: { id: string; fullName: string; vacationLeft: number; vacationPrevious: number; active: boolean }[]
 }
 
+export type AbsenceStatus = (typeof absenceStatuses)[number]
+
 export type AbsenceView = {
   id: string
   staffId: string
@@ -258,7 +287,9 @@ export type AbsenceView = {
   startsOn: string
   endsOn: string
   kind: AbsenceKind
+  status: AbsenceStatus
   notes: string | null
+  attachmentUrl: string | null
 }
 
 export type AttendanceView = {
@@ -308,6 +339,7 @@ export type ClosingView = {
 }
 
 export type DivergenceView = {
+  staffId: string
   staffName: string
   workDate: string
   detail: string
@@ -383,6 +415,14 @@ export type OwnAttendance = {
   workDate: string
   clockIn: string
   clockOut: string | null
+  source: string
+}
+
+export type OwnAbsence = {
+  startsOn: string
+  endsOn: string
+  kind: AbsenceKind
+  status: AbsenceStatus
 }
 
 export type OwnDesk = {
@@ -394,4 +434,6 @@ export type OwnDesk = {
   shifts: OwnShift[]
   vacations: OwnVacation[]
   attendance: OwnAttendance[]
+  absences: OwnAbsence[]
+  extraDates: string[]
 }

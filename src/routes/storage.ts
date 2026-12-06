@@ -7,6 +7,7 @@ function mimeForKey(key: string): string {
   if (extension === 'png') return 'image/png'
   if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg'
   if (extension === 'webp') return 'image/webp'
+  if (extension === 'pdf') return 'application/pdf'
   return 'application/octet-stream'
 }
 

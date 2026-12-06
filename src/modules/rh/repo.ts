@@ -684,7 +684,9 @@ export type AbsenceRow = {
   starts_on: string
   ends_on: string
   kind: string
+  status: string
   notes: string | null
+  attachment_id: string | null
 }
 
 export async function listAbsencesBetween(facilityId: string, start: string, end: string): Promise<AbsenceRow[]> {
@@ -693,7 +695,7 @@ export async function listAbsencesBetween(facilityId: string, start: string, end
     `SELECT a.id, a.staff_id, s.full_name AS staff_name,
             to_char(a.starts_on, 'YYYY-MM-DD') AS starts_on,
             to_char(a.ends_on, 'YYYY-MM-DD') AS ends_on,
-            a.kind, a.notes
+            a.kind, a.status, a.notes, a.attachment_id
      FROM staff_absences a
      JOIN staff s ON s.id = a.staff_id AND s.facility_id = a.facility_id
      WHERE a.facility_id = $1 AND a.starts_on <= $3::date AND a.ends_on >= $2::date
@@ -705,17 +707,83 @@ export async function listAbsencesBetween(facilityId: string, start: string, end
 export async function insertAbsence(
   tx: Transaction,
   facilityId: string,
-  input: { staffId: string; startsOn: string; endsOn: string; kind: string; notes: string | null; recordedBy: string },
+  input: {
+    staffId: string
+    startsOn: string
+    endsOn: string
+    kind: string
+    notes: string | null
+    recordedBy: string
+    status: string
+    attachmentId: string | null
+  },
 ): Promise<string> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
-    `INSERT INTO staff_absences (facility_id, staff_id, starts_on, ends_on, kind, notes, recorded_by)
-     VALUES ($1, $2, $3::date, $4::date, $5, $6, $7)
+    `INSERT INTO staff_absences (
+       facility_id, staff_id, starts_on, ends_on, kind, notes, recorded_by, status, attachment_id
+     ) VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8, $9::uuid)
      RETURNING id`,
-    [input.staffId, input.startsOn, input.endsOn, input.kind, input.notes, input.recordedBy],
+    [input.staffId, input.startsOn, input.endsOn, input.kind, input.notes, input.recordedBy, input.status, input.attachmentId],
   )
   return rows[0]!.id
+}
+
+export async function lockAbsence(tx: Transaction, facilityId: string, absenceId: string): Promise<AbsenceRow | null> {
+  const rows = await queryInTransaction<AbsenceRow>(
+    tx,
+    { facilityId },
+    `SELECT a.id, a.staff_id, s.full_name AS staff_name,
+            to_char(a.starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(a.ends_on, 'YYYY-MM-DD') AS ends_on,
+            a.kind, a.status, a.notes, a.attachment_id
+     FROM staff_absences a
+     JOIN staff s ON s.id = a.staff_id AND s.facility_id = a.facility_id
+     WHERE a.facility_id = $1 AND a.id = $2::uuid
+     FOR UPDATE OF a`,
+    [absenceId],
+  )
+  return rows[0] ?? null
+}
+
+export async function updateAbsence(
+  tx: Transaction,
+  facilityId: string,
+  absenceId: string,
+  input: {
+    startsOn: string
+    endsOn: string
+    kind: string
+    notes: string | null
+    status: string
+    decidedBy: string
+    decisionNote: string | null
+  },
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE staff_absences
+     SET starts_on = $3::date, ends_on = $4::date, kind = $5, notes = $6, status = $7,
+         decided_by = $8::uuid, decided_at = now(), decision_note = $9
+     WHERE facility_id = $1 AND id = $2::uuid
+     RETURNING id`,
+    [absenceId, input.startsOn, input.endsOn, input.kind, input.notes, input.status, input.decidedBy, input.decisionNote],
+  )
+  return rows.length === 1
+}
+
+export async function countPendingAbsences(tx: Transaction, facilityId: string, start: string, end: string): Promise<number> {
+  const rows = await queryInTransaction<{ n: number }>(
+    tx,
+    { facilityId },
+    `SELECT count(*)::int AS n
+     FROM staff_absences
+     WHERE facility_id = $1 AND status = 'pendente' AND starts_on <= $3::date AND ends_on >= $2::date`,
+    [start, end],
+  )
+  return rows[0]?.n ?? 0
 }
 
 export type AttendanceRow = {
@@ -1013,6 +1081,14 @@ export async function countWorkWithoutAttendance(
            AND a.staff_id = c.staff_id
            AND a.work_date = c.work_date
            AND a.clock_out IS NOT NULL
+       )
+       AND NOT EXISTS (
+         SELECT 1
+         FROM staff_absences ab
+         WHERE ab.facility_id = c.facility_id
+           AND ab.staff_id = c.staff_id
+           AND ab.status = 'aprovada'
+           AND c.work_date BETWEEN ab.starts_on AND ab.ends_on
        )`,
     [start, end],
   )

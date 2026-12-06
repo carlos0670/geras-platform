@@ -144,6 +144,51 @@ export async function updateFacilityIdentity(
   )
 }
 
+export async function insertOwnedAttachment(
+  tx: Transaction,
+  input: {
+    facilityId: string
+    attachmentId: string
+    storageDriver: string
+    storageKey: string
+    originalName: string
+    mimeType: string
+    sizeBytes: number
+    staffId: string
+    entityType: string
+    entityId: string
+  },
+): Promise<void> {
+  await queryInTransaction(
+    tx,
+    { facilityId: input.facilityId },
+    `INSERT INTO attachments (
+       id, facility_id, storage_driver, storage_key, original_name, mime_type, size_bytes,
+       entity_type, entity_id, uploaded_by
+     ) VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9::uuid, $10::uuid)`,
+    [
+      input.attachmentId,
+      input.storageDriver,
+      input.storageKey,
+      input.originalName,
+      input.mimeType,
+      input.sizeBytes,
+      input.entityType,
+      input.entityId,
+      input.staffId,
+    ],
+  )
+}
+
+export async function readAttachmentKey(facilityId: string, attachmentId: string): Promise<{ storage_key: string } | null> {
+  const rows = await query<{ storage_key: string }>(
+    { facilityId },
+    `SELECT storage_key FROM attachments WHERE facility_id = $1 AND id = $2::uuid`,
+    [attachmentId],
+  )
+  return rows[0] ?? null
+}
+
 export async function insertLogoAttachment(
   tx: Transaction,
   input: {

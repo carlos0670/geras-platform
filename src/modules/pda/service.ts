@@ -12,10 +12,12 @@ import {
   readOwnDesk,
   requestOwnVacation,
   setOwnPdaPin,
+  submitOwnAbsence,
   type OwnDesk,
   type PinCheck,
 } from '../rh/service.ts'
 import { assertCaregiverSelected } from './rules.ts'
+import { ownDeskSchema, submitOwnAbsenceSchema } from '../rh/schemas.ts'
 import {
   enterKioskSchema,
   recordCareSchema,
@@ -159,9 +161,15 @@ export async function reportFieldFault(token: string | null, input: unknown): Pr
   return { opened: true }
 }
 
-export async function readPersonalDesk(token: string | null): Promise<OwnDesk> {
+export async function readPersonalDesk(token: string | null, input?: unknown): Promise<OwnDesk> {
   const own = await authorizeOwn(token)
-  return readOwnDesk({ facilityId: own.facilityId, staffId: own.staffId }, currentMonth())
+  const month = input === undefined ? currentMonth() : parseInput(ownDeskSchema, input)
+  return readOwnDesk({ facilityId: own.facilityId, staffId: own.staffId }, month)
+}
+
+export async function submitPersonalAbsence(token: string | null, input: unknown): Promise<OwnDesk> {
+  const own = await authorizeOwn(token)
+  return submitOwnAbsence({ facilityId: own.facilityId, staffId: own.staffId }, input)
 }
 
 export async function savePersonalPin(token: string | null, input: unknown): Promise<OwnDesk> {

@@ -211,6 +211,28 @@ export function assertManualCell(defaultShift: string | null, nextCode: string, 
   }
 }
 
+export function dayAttendanceState(input: {
+  cellCode: string | null
+  hasClosedPunch: boolean
+  absence: { status: string; kind: string } | null
+  extraPending: boolean
+}): string {
+  if (input.absence?.status === 'pendente') return 'Baixa pendente'
+  if (input.absence?.status === 'aprovada') {
+    if (input.absence.kind === 'baixa_medica') return 'Baixa médica'
+    if (input.absence.kind === 'falta_justificada') return 'Falta justificada'
+    if (input.absence.kind === 'licenca') return 'Licença'
+    return 'Falta confirmada'
+  }
+  if (input.extraPending) return 'Extra pendente'
+  const working = input.cellCode === 'M' || input.cellCode === 'T' || input.cellCode === 'N' || input.cellCode === 'D' || input.cellCode === 'G'
+  if (working && !input.hasClosedPunch) return 'Sem pica (divergência)'
+  if (input.hasClosedPunch) return 'Validado'
+  if (input.cellCode === 'FER') return 'Férias'
+  if (input.cellCode === 'DSR' || input.cellCode === 'DSC') return 'Folga'
+  return 'Sem registo'
+}
+
 export function plannedMinutes(cellCode: string | null): number {
   if (cellCode && WORK_SHIFTS.has(cellCode)) return 8 * 60
   return 0
