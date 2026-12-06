@@ -14,6 +14,7 @@ export type ResidentRow = {
   admitted_on: string
   discharged_on: string | null
   status: string
+  stay_regime: string
   watch_flag: boolean
   notes: string | null
 }
@@ -97,11 +98,12 @@ const residentColumns = `
   id, room_id, resident_type_id, title, full_name,
   birth_date::text AS birth_date, tax_id, health_number, id_document,
   admitted_on::text AS admitted_on, discharged_on::text AS discharged_on,
-  status, watch_flag, notes
+  status, stay_regime, watch_flag, notes
 `
 
 export type ResidentWrite = {
-  roomId: string
+  roomId: string | null
+  stayRegime: string
   residentTypeId: string
   title: string | null
   fullName: string
@@ -171,14 +173,15 @@ export async function insertResident(tx: Transaction, facilityId: string, input:
     tx,
     { facilityId },
     `INSERT INTO residents (
-       facility_id, room_id, resident_type_id, title, full_name, birth_date, tax_id,
+       facility_id, room_id, stay_regime, resident_type_id, title, full_name, birth_date, tax_id,
        health_number, id_document, admitted_on, discharged_on, status, notes
      ) VALUES (
-       $1, $2::uuid, $3::uuid, $4, $5, $6::date, $7, $8, $9, $10::date, $11::date, $12, $13
+       $1, $2::uuid, $3, $4::uuid, $5, $6, $7::date, $8, $9, $10, $11::date, $12::date, $13, $14
      )
      RETURNING ${residentColumns}`,
     [
       input.roomId,
+      input.stayRegime,
       input.residentTypeId,
       input.title,
       input.fullName,
@@ -207,15 +210,16 @@ export async function updateResident(
     tx,
     { facilityId },
     `UPDATE residents
-     SET room_id = $3::uuid, resident_type_id = $4::uuid, title = $5, full_name = $6,
-         birth_date = $7::date, tax_id = $8, health_number = $9, id_document = $10,
-         admitted_on = $11::date, discharged_on = $12::date, status = $13, notes = $14,
+     SET room_id = $3::uuid, stay_regime = $4, resident_type_id = $5::uuid, title = $6, full_name = $7,
+         birth_date = $8::date, tax_id = $9, health_number = $10, id_document = $11,
+         admitted_on = $12::date, discharged_on = $13::date, status = $14, notes = $15,
          updated_at = now()
      WHERE facility_id = $1 AND id = $2::uuid
      RETURNING ${residentColumns}`,
     [
       residentId,
       input.roomId,
+      input.stayRegime,
       input.residentTypeId,
       input.title,
       input.fullName,

@@ -126,12 +126,13 @@
       "id": "mod_clinica",
       "nome": "Utentes & Clínica",
       "rota": "/clinica",
-      "implementacao": "Utentes, enfermaria, alertas e passagem de turno. Lê modo SOAP, limiares, quartos e tipos por readClinicalReference.",
+      "implementacao": "Utentes, enfermaria, alertas e passagem de turno. Lê modo SOAP, limiares, quartos e tipos por readClinicalReference. O regime permanente ocupa quarto; centro de dia e fim de semana podem ficar sem quarto.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0001",
         "ADR-0002",
-        "ADR-0003"
+        "ADR-0003",
+        "ADR-0010"
       ],
       "tabelas": [
         "residents",
@@ -261,14 +262,15 @@
       "id": "mod_financeiro",
       "nome": "Financeiro & Insumos",
       "rota": "/financeiro",
-      "implementacao": "Contratos, faturação, stock, farmácia do utente, compras e caixa. O lançamento na conta e a fatura da farmácia do lar pedem a permissão própria antes da transação. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Expõe baixa de stock e conta a pagar.",
+      "implementacao": "Contratos, faturação, stock, farmácia do utente, compras e caixa. O lançamento na conta e a fatura da farmácia do lar pedem a permissão própria antes da transação. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Centro de dia e fim de semana contratam a mensalidade indicada e lançam extras sem quarto. Expõe baixa de stock e conta a pagar.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0002",
         "ADR-0003",
         "ADR-0005",
         "ADR-0006",
-        "ADR-0008"
+        "ADR-0008",
+        "ADR-0010"
       ],
       "tabelas": [
         "contract_templates",

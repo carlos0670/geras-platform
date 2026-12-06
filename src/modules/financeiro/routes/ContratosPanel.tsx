@@ -265,9 +265,13 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
           </SelectField>
           {resident ? (
             <p className="text-sm text-mist">
-              {resident.roomLabel || 'Sem quarto'} · {resident.typeName || 'Sem tipo'}
-              {resident.suggestedCents !== null ? ` · ${formatEuros(resident.suggestedCents)}` : ' · sem preço na matriz'}
-              {resident.suggestedBps !== null ? ` · IVA ${formatPercent(resident.suggestedBps)}` : ''}
+              {resident.roomLabel} · {resident.typeName}
+              {resident.stayRegime === 'centro_dia' || resident.stayRegime === 'fim_de_semana'
+                ? ' · mensalidade indicada no contrato'
+                : resident.suggestedCents !== null
+                  ? ` · ${formatEuros(resident.suggestedCents)}`
+                  : ' · sem preço na matriz'}
+              {resident.suggestedBps !== null && resident.stayRegime === 'permanente' ? ` · IVA ${formatPercent(resident.suggestedBps)}` : ''}
             </p>
           ) : null}
           <SelectField
@@ -298,7 +302,19 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
             <input type="checkbox" checked={contractState.manual} onChange={(event) => applyResident(contractState.residentId, event.target.checked)} />
             Valor manual
           </label>
-          <Field label="Mensalidade" className="text-right tabular-nums" value={contractState.monthlyEuros} placeholder="1 850,00 €" onChange={(event) => setContractState({ ...contractState, monthlyEuros: event.target.value, manual: true })} />
+          <Field
+            label="Mensalidade"
+            className="text-right tabular-nums"
+            value={contractState.monthlyEuros}
+            placeholder="1 850,00 €"
+            onChange={(event) =>
+              setContractState({
+                ...contractState,
+                monthlyEuros: event.target.value,
+                manual: resident?.stayRegime === 'centro_dia' || resident?.stayRegime === 'fim_de_semana' ? contractState.manual : true,
+              })
+            }
+          />
           <Field label="Motivo do valor manual" value={contractState.reason} onChange={(event) => setContractState({ ...contractState, reason: event.target.value })} />
           <Field label="IVA" className="text-right tabular-nums" value={contractState.taxPercent} placeholder="23%" onChange={(event) => setContractState({ ...contractState, taxPercent: event.target.value })} />
           <Field label="Dia de vencimento" inputMode="numeric" value={contractState.dueDay} onChange={(event) => setContractState({ ...contractState, dueDay: event.target.value })} />

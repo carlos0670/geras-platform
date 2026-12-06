@@ -1,11 +1,23 @@
 import type { StatusTone } from '../../../ui/StatusBadge.tsx'
-import type { AlertLevel, AlertStatus, HandoverStatus, MedStatus, NoteStatus, ResidentStatus } from '../schemas.ts'
+import type { AlertLevel, AlertStatus, HandoverStatus, MedStatus, NoteStatus, ResidentStatus, StayRegime } from '../schemas.ts'
 
 export function residentTone(status: ResidentStatus): StatusTone {
   if (status === 'ativo') return 'success'
   if (status === 'internado') return 'brand'
   if (status === 'obito') return 'danger'
   return 'neutral'
+}
+
+export function regimeTone(regime: StayRegime): StatusTone {
+  if (regime === 'centro_dia') return 'brand'
+  if (regime === 'fim_de_semana') return 'neutral'
+  return 'success'
+}
+
+export function regimeLabel(regime: StayRegime): string {
+  if (regime === 'centro_dia') return 'Centro de Dia'
+  if (regime === 'fim_de_semana') return 'Fim de semana'
+  return 'Permanente'
 }
 
 export function residentLabel(status: ResidentStatus): string {

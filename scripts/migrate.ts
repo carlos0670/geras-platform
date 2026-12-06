@@ -73,6 +73,7 @@ try {
   await applyStep(client, 'migração 0002', 'db/migrations/0002_stock_utentes_baixas.sql', 'public.resident_inventory')
   await applyStep(client, 'migração 0003', 'db/migrations/0003_tickets.sql', 'public.tickets')
   await applyColumnStep(client, 'migração 0004', 'db/migrations/0004_staff_shift_duration.sql', 'staff', 'daily_shift_minutes')
+  await applyColumnStep(client, 'migração 0005', 'db/migrations/0005_stay_regime.sql', 'residents', 'stay_regime')
 } finally {
   client.release()
   await pool.end()

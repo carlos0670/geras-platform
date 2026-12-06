@@ -265,6 +265,7 @@ export type ContractLine = {
 export type ContractResident = {
   id: string
   name: string
+  stayRegime: 'permanente' | 'centro_dia' | 'fim_de_semana'
   roomLabel: string
   typeName: string
   familyName: string | null

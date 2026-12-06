@@ -13,3 +13,4 @@
 | [ADR-0007](./0007-rh-corte-dia-20-e-aprovacao-extras.md) | Fecho de ponto configurável (corte dia 20) e aprovação explícita de horas extras | Aceite | 2026-12-05 | rh, financeiro, gestao |
 | [ADR-0008](./0008-stock-utentes-farmacia-e-baixas.md) | Stock de utentes, farmácia e baixas com comprovativo | Aceite | 2026-12-06 | financeiro, rh, pda, gestao |
 | [ADR-0009](./0009-tickets-internos-e-coordenacao.md) | Tickets internos, coordenação multi-setor e privacidade por setor | Aceite | 2026-12-06 | tickets, clinica, estrutura, pda, gestao, core |
+| [ADR-0010](./0010-centro-de-dia-e-regime-estadia.md) | Centro de dia, fim de semana e regime de estadia | Aceite | 2026-12-06 | clinica, financeiro, gestao |

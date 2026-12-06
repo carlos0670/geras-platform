@@ -26,6 +26,7 @@ import {
   saveNoteSchema,
   saveResidentSchema,
   setWatchSchema,
+  stayRegimeSchema,
   type AlertBoard,
   type AlertLine,
   type FamilyMember,
@@ -39,6 +40,7 @@ import {
   type ResidentBoard,
   type ResidentFile,
   type ResidentStatus,
+  type StayRegime,
   type TypeOption,
   type VitalLine,
 } from './schemas.ts'
@@ -136,6 +138,12 @@ function rethrow(error: unknown): never {
   throw error
 }
 
+function asStay(value: string): StayRegime {
+  const parsed = stayRegimeSchema.safeParse(value)
+  if (!parsed.success) throw new HttpError(400, 'dados inválidos')
+  return parsed.data
+}
+
 function asResidentStatus(value: string): ResidentStatus {
   const parsed = residentStatusSchema.safeParse(value)
   if (!parsed.success) throw new HttpError(400, 'dados inválidos')
@@ -209,6 +217,7 @@ function toFile(row: ResidentRow, families: FamilyMember[], reference: ClinicalR
     title: row.title,
     status: asResidentStatus(row.status),
     watch: row.watch_flag === true,
+    stayRegime: asStay(row.stay_regime),
     roomId: row.room_id,
     roomLabel: roomLabel(reference, row.room_id),
     residentTypeId: row.resident_type_id,
@@ -307,7 +316,8 @@ export async function listResidents(token: string | null): Promise<ResidentBoard
 }
 
 function residentWrite(input: {
-  roomId: string
+  roomId: string | null
+  stayRegime: StayRegime
   residentTypeId: string
   title: string
   fullName: string
@@ -323,6 +333,7 @@ function residentWrite(input: {
   const birthDate = blankToNull(input.birthDate)
   return {
     roomId: input.roomId,
+    stayRegime: input.stayRegime,
     residentTypeId: input.residentTypeId,
     title: blankToNull(input.title),
     fullName: input.fullName,
@@ -391,8 +402,10 @@ export async function saveResident(token: string | null, input: unknown): Promis
   assertSingleFinancialResponsible(data.families.map((family) => family.financialResponsible))
   const dischargedOn = assertDischarge(data.status, data.dischargedOn)
   const reference = await readClinicalReference({ facilityId: principal.facilityId })
-  const room = reference.rooms.find((item) => item.id === data.roomId)
-  assertAssignableRoom(room)
+  // ADR-0010: permanente exige quarto. Centro de dia e fim de semana podem ficar sem quarto.
+  if (data.stayRegime === 'permanente' && !data.roomId) throw new HttpError(400, 'o regime permanente exige quarto')
+  const room = data.roomId ? reference.rooms.find((item) => item.id === data.roomId) : undefined
+  if (data.roomId) assertAssignableRoom(room)
   const type = reference.residentTypes.find((item) => item.id === data.residentTypeId)
   if (!type) throw new HttpError(400, 'tipo de utente inválido')
   const occupies = data.status === 'ativo' || data.status === 'internado'
@@ -403,8 +416,8 @@ export async function saveResident(token: string | null, input: unknown): Promis
       const current = data.id ? await lockResident(tx, principal.facilityId, data.id) : null
       if (data.id && !current) throw new HttpError(400, 'utente não encontrado')
       if (!type.active && current?.resident_type_id !== type.id) throw new HttpError(400, 'tipo de utente inválido')
-      if (occupies) {
-        const occupants = await lockOccupantIds(tx, principal.facilityId, data.roomId)
+      if (occupies && room) {
+        const occupants = await lockOccupantIds(tx, principal.facilityId, room.id)
         const others = occupants.filter((id) => id !== data.id).length
         assertVacancy(room.capacity, others)
       }
@@ -427,6 +440,7 @@ export async function saveResident(token: string | null, input: unknown): Promis
       // ADR-0009: geração automática de ticket multi-setor na admissão, mudança de quarto ou alta/saída.
       if (data.generateTicket) {
         const safeLabel = formatResidentSafeLabel(saved.title, saved.full_name)
+        const place = room?.code ?? 'sem quarto'
         const isAdmission = !current
         const isRoomChange = Boolean(current && current.room_id !== saved.room_id)
         const isDischarge = Boolean(
@@ -440,13 +454,13 @@ export async function saveResident(token: string | null, input: unknown): Promis
             actorSector: 'direcao',
             source: 'system',
             templateCode: 'admissao',
-            title: `Admissão · ${safeLabel} · ${room.code}`,
-            description: `Admissão agendada para ${saved.admitted_on} no Quarto ${room.code} — ${safeLabel}.`,
+            title: `Admissão · ${safeLabel} · ${place}`,
+            description: `Admissão agendada para ${saved.admitted_on} no Quarto ${place} — ${safeLabel}.`,
             sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
             sectorInstructions: data.sectorInstructions,
             residentId: saved.id,
             residentSafeLabel: safeLabel,
-            roomCode: room.code,
+            roomCode: place,
           })
         } else if (isDischarge) {
           await createCoordinationTicketForTenant(tx, {
@@ -455,13 +469,13 @@ export async function saveResident(token: string | null, input: unknown): Promis
             actorSector: 'direcao',
             source: 'system',
             templateCode: 'alta',
-            title: `Alta / Saída · ${safeLabel} · ${room.code}`,
-            description: `Encerramento de estadia (${saved.discharged_on ?? saved.admitted_on}) no Quarto ${room.code} — ${safeLabel}.`,
+            title: `Alta / Saída · ${safeLabel} · ${place}`,
+            description: `Encerramento de estadia (${saved.discharged_on ?? saved.admitted_on}) no Quarto ${place} — ${safeLabel}.`,
             sectors: ['direcao', 'enfermagem', 'cuidados', 'financeiro', 'rececao', 'manutencao'],
             sectorInstructions: data.sectorInstructions,
             residentId: saved.id,
             residentSafeLabel: safeLabel,
-            roomCode: room.code,
+            roomCode: place,
           })
         } else if (isRoomChange) {
           await createCoordinationTicketForTenant(tx, {
@@ -470,13 +484,13 @@ export async function saveResident(token: string | null, input: unknown): Promis
             actorSector: 'direcao',
             source: 'system',
             templateCode: 'mudanca_quarto',
-            title: `Mudança de Quarto · ${safeLabel} · ${room.code}`,
-            description: `Transferência para o Quarto ${room.code} — ${safeLabel}.`,
+            title: `Mudança de Quarto · ${safeLabel} · ${place}`,
+            description: `Transferência para o Quarto ${place} — ${safeLabel}.`,
             sectors: ['direcao', 'enfermagem', 'cuidados', 'manutencao', 'rececao', 'financeiro'],
             sectorInstructions: data.sectorInstructions,
             residentId: saved.id,
             residentSafeLabel: safeLabel,
-            roomCode: room.code,
+            roomCode: place,
           })
         }
       }
