@@ -487,12 +487,18 @@ async function loadScale(token: string | null, facilityId: string, year: number,
     home,
     staff: rows
       .filter((row) => row.active === true || involved.has(row.id))
-      .map((row) => ({
-        id: row.id,
-        fullName: row.full_name,
-        active: row.active === true,
-        defaultShift: enumValue(shiftCodeSchema, row.default_shift),
-      })),
+      .map((row) => {
+        const role = reference.roles.find((item) => item.id === row.role_id)
+        return {
+          id: row.id,
+          fullName: row.full_name,
+          active: row.active === true,
+          defaultShift: enumValue(shiftCodeSchema, row.default_shift),
+          jobTitle: row.job_title,
+          roleName: role?.name ?? '',
+          isCaregiver: role?.caregiver === true,
+        }
+      }),
     cells: cells.map(toCell),
     swaps: swaps.map(toSwap),
   }

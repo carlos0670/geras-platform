@@ -19,7 +19,39 @@ type Draft = { staffId: string; workDate: string; cellCode: CellCode }
 
 const WEEK = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const FOOT = ['M', 'T', 'N', 'D', 'G'] as const satisfies readonly CellCode[]
-const SHIFT_ORDER = ['M', 'T', 'N', 'D', 'G']
+const CAREGIVER_SHIFTS = [
+  { id: 'care:M', shift: 'M', label: 'Cuidadores manhã' },
+  { id: 'care:T', shift: 'T', label: 'Cuidadores tarde' },
+  { id: 'care:N', shift: 'N', label: 'Cuidadores noite' },
+] as const
+
+type ScalePerson = ScaleBoard['staff'][number]
+type ScaleTab = { id: string; label: string; people: ScalePerson[] }
+
+function scaleTabs(staff: readonly ScalePerson[]): ScaleTab[] {
+  const caregivers = staff.filter((person) => person.isCaregiver)
+  const tabs: ScaleTab[] = CAREGIVER_SHIFTS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    people: caregivers.filter((person) => person.defaultShift === item.shift),
+  }))
+  const rotating = caregivers.filter(
+    (person) => person.defaultShift !== 'M' && person.defaultShift !== 'T' && person.defaultShift !== 'N',
+  )
+  if (rotating.length > 0) tabs.push({ id: 'care:rot', label: 'Cuidadores rotativos', people: rotating })
+
+  const groups = new Map<string, ScaleTab>()
+  for (const person of staff) {
+    if (person.isCaregiver) continue
+    const label = person.jobTitle?.trim() || person.roleName || 'Outros'
+    const key = label.toLocaleLowerCase('pt')
+    const current = groups.get(key)
+    if (current) current.people.push(person)
+    else groups.set(key, { id: `fn:${key}`, label, people: [person] })
+  }
+  const functions = [...groups.values()].sort((left, right) => left.label.localeCompare(right.label, 'pt'))
+  return [...tabs, ...functions]
+}
 
 const CELL_TONE: Record<CellCode, string> = {
   M: 'bg-pine-subtle text-pine',
@@ -62,6 +94,7 @@ export function ScalePanel({
   const [pending, setPending] = useState(false)
   const [reason, setReason] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [tabId, setTabId] = useState('care:M')
   const [swapOpen, setSwapOpen] = useState(false)
   const [staffId, setStaffId] = useState('')
   const [colleagueId, setColleagueId] = useState('')
@@ -156,12 +189,9 @@ export function ScalePanel({
   const days = board ? eachDate(monthBounds(year, month).start, monthBounds(year, month).end) : []
   const closed = new Set(board?.closedDates ?? [])
   const cells = new Map((board?.cells ?? []).map((cell) => [`${cell.staffId}|${cell.workDate}`, cell]))
-  const people = [...(board?.staff ?? [])].sort((left, right) => {
-    const leftOrder = left.defaultShift ? SHIFT_ORDER.indexOf(left.defaultShift) : SHIFT_ORDER.length
-    const rightOrder = right.defaultShift ? SHIFT_ORDER.indexOf(right.defaultShift) : SHIFT_ORDER.length
-    if (leftOrder !== rightOrder) return leftOrder - rightOrder
-    return left.fullName.localeCompare(right.fullName, 'pt')
-  })
+  const tabs = board ? scaleTabs(board.staff) : []
+  const activeTab = tabs.find((tab) => tab.id === tabId) ?? tabs[0] ?? null
+  const people = [...(activeTab?.people ?? [])].sort((left, right) => left.fullName.localeCompare(right.fullName, 'pt'))
 
   function layerOf(workDate: string): ScaleLayer {
     return scaleEditLayer({
@@ -188,7 +218,9 @@ export function ScalePanel({
     <div className="mt-6 flex max-w-full flex-col gap-4">
       <ScalePrintStyle />
       <PrintMasthead home={board?.home ?? null} />
-      <p className="hidden text-base font-semibold text-pine capitalize print:block">{monthLabel(year, month)}</p>
+      <p className="hidden text-base font-semibold text-pine capitalize print:block">
+        {activeTab ? `${monthLabel(year, month)} — ${activeTab.label}` : monthLabel(year, month)}
+      </p>
       {notice ? (
         <div data-print-hide>
           <Notice tone={notice.tone}>{notice.text}</Notice>
@@ -257,7 +289,26 @@ export function ScalePanel({
         </div>
       ) : null}
       {board ? (
-        <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0">
+        <>
+          <div className="flex flex-wrap gap-2" data-print-hide>
+            {tabs.map((tab) => {
+              const selected = tab.id === activeTab?.id
+              const tone = selected
+                ? 'border-pine bg-pine-subtle text-pine font-medium'
+                : 'border-line bg-sand text-ink hover:bg-sand-muted'
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`rounded-lg border px-3 py-1.5 text-sm tabular-nums ${tone}`}
+                  onClick={() => setTabId(tab.id)}
+                >
+                  {tab.label} ({tab.people.length})
+                </button>
+              )
+            })}
+          </div>
+          <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0">
           <table className="w-max min-w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-line text-mist">
@@ -336,7 +387,8 @@ export function ScalePanel({
               ))}
             </tfoot>
           </table>
-        </div>
+          </div>
+        </>
       ) : null}
       <PrintSignatures />
       {board && board.swaps.length > 0 ? (
