@@ -246,6 +246,7 @@ function toMember(row: StaffRow, reference: RhReference, salaryVisible: boolean)
     terminationReason: row.termination_reason,
     active: row.active === true,
     defaultShift: enumValue(shiftCodeSchema, row.default_shift),
+    dailyShiftMinutes: Number(row.daily_shift_minutes),
     vacationLeft: Number(row.vacation_left),
     vacationPrevious: Number(row.vacation_previous),
     baseSalaryCents: salaryVisible ? centsFromDb(row.base_salary_cents) : null,
@@ -265,6 +266,7 @@ function staffAudit(row: StaffRow) {
     vacationLeft: Number(row.vacation_left),
     vacationPrevious: Number(row.vacation_previous),
     baseSalaryCents: centsFromDb(row.base_salary_cents),
+    dailyShiftMinutes: Number(row.daily_shift_minutes),
   }
 }
 
@@ -299,6 +301,7 @@ function writeFrom(input: {
   contractType: ContractType | null
   hiredOn: string
   defaultShift: ShiftCode | null
+  dailyShiftMinutes: number
   vacationLeft: number
   vacationPrevious: number
   baseSalaryCents: number | null
@@ -315,6 +318,7 @@ function writeFrom(input: {
     contractType: input.contractType,
     hiredOn: assertIsoDate(input.hiredOn),
     defaultShift: input.defaultShift,
+    dailyShiftMinutes: input.dailyShiftMinutes,
     vacationLeft: input.vacationLeft,
     vacationPrevious: input.vacationPrevious,
     baseSalaryCents: input.baseSalaryCents,
@@ -1250,6 +1254,7 @@ async function syncOvertime(
 ): Promise<number> {
   if (!attendance.clockOut) return 0
   const cell = await lockCell(tx, facilityId, attendance.staffId, attendance.workDate)
+  const person = await lockStaff(tx, facilityId, attendance.staffId)
   const worked = classifyWorkedMinutes({
     clockIn: attendance.clockIn,
     clockOut: attendance.clockOut,
@@ -1259,7 +1264,7 @@ async function syncOvertime(
     holidays: holidayDates(reference),
   })
   const detected = detectOvertime({
-    plannedMinutes: plannedMinutes(cell?.cell_code ?? null),
+    plannedMinutes: plannedMinutes(cell?.cell_code ?? null, Number(person?.daily_shift_minutes ?? 480)),
     workedMinutes: worked.worked,
     toleranceMin: reference.attendanceToleranceMin,
   })
@@ -1453,6 +1458,9 @@ export async function decideOvertime(token: string | null, input: unknown): Prom
         approved = data.approvedMinutes
       }
       if (data.decision === 'rejeitada' && !data.reason.trim()) throw new HttpError(400, 'indique o motivo')
+      const person = await lockStaff(tx, principal.facilityId, request.staff_id)
+      const shiftCell = await lockCell(tx, principal.facilityId, request.staff_id, request.work_date)
+      const planned = plannedMinutes(shiftCell?.cell_code ?? null, Number(person?.daily_shift_minutes ?? 480))
       const saved = await decideOvertimeRow(tx, principal.facilityId, request.id, {
         status: data.decision,
         approvedMinutes: approved,
@@ -1469,7 +1477,7 @@ export async function decideOvertime(token: string | null, input: unknown): Prom
         entityId: request.id,
         reason: blankToNull(data.reason),
         before: { status: 'pendente_aprovacao', detectedMinutes: Number(request.detected_minutes) },
-        after: { status: data.decision, approvedMinutes: approved },
+        after: { status: data.decision, approvedMinutes: approved, plannedMinutes: planned },
       })
     })
   } catch (error) {
@@ -1514,12 +1522,13 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
   const data = parseInput(closeTimesheetSchema, input)
   const reference = await readRhReference({ facilityId: principal.facilityId })
   const window = computePayrollWindow(data.refYear, data.refMonth, reference.payrollCutoffDay)
-  const [staff, records, overtime, absences, vacations] = await Promise.all([
+  const [staff, records, overtime, absences, vacations, scaleCells] = await Promise.all([
     listStaffRows(principal.facilityId),
     listAttendanceBetween(principal.facilityId, window.periodStart, window.periodEnd),
     listOvertimeBetween(principal.facilityId, window.periodStart, window.periodEnd),
     listAbsencesBetween(principal.facilityId, window.periodStart, window.periodEnd),
     listVacationRows(principal.facilityId),
+    listCellsBetween(principal.facilityId, window.periodStart, window.periodEnd),
   ])
   try {
     await withTransaction(async (tx) => {
@@ -1548,12 +1557,19 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
       const adjustments = await listAdjustments(principal.facilityId, closing.id)
       const people = new Map<string, MinuteBucket>()
       const salaries = new Map<string, number | null>()
+      const durationByStaff = new Map(staff.map((row) => [row.id, Number(row.daily_shift_minutes)]))
+      const cellByDay = new Map(scaleCells.map((row) => [`${row.staff_id}|${row.work_date}`, row.cell_code]))
+      let plannedTotal = 0
       for (const row of staff) {
         salaries.set(row.id, centsFromDb(row.base_salary_cents))
         if (row.active === true) bucketFor(people, row.id)
       }
       for (const row of records) {
         if (!row.clock_out) continue
+        plannedTotal += plannedMinutes(
+          cellByDay.get(`${row.staff_id}|${row.work_date}`) ?? null,
+          durationByStaff.get(row.staff_id) ?? 480,
+        )
         const worked = classifyWorkedMinutes({
           clockIn: row.clock_in,
           clockOut: row.clock_out,
@@ -1617,7 +1633,14 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
         action: 'timesheet.close',
         entityType: 'timesheet_closing',
         entityId: closing.id,
-        after: { refYear: data.refYear, refMonth: data.refMonth, periodStart: window.periodStart, periodEnd: window.periodEnd, lines: lines.length },
+        after: {
+          refYear: data.refYear,
+          refMonth: data.refMonth,
+          periodStart: window.periodStart,
+          periodEnd: window.periodEnd,
+          lines: lines.length,
+          plannedMinutes: plannedTotal,
+        },
       })
     })
   } catch (error) {

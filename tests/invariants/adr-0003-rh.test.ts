@@ -9,7 +9,7 @@ import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { readRhConfig, readRhReference } from '../../src/modules/gestao/service.ts'
 import { eurosToCents, formatEuros, formatIsoDate } from '../../src/modules/rh/routes/display-units.ts'
-import { businessDays, classifyWorkedMinutes, computePayrollWindow, detectOvertime, estimateCostCents, lisbonWallToUtc, manualCellCodes } from '../../src/modules/rh/rules.ts'
+import { businessDays, classifyWorkedMinutes, computePayrollWindow, detectOvertime, estimateCostCents, lisbonWallToUtc, manualCellCodes, plannedMinutes } from '../../src/modules/rh/rules.ts'
 import {
   addTimesheetAdjustment,
   approveVacation,
@@ -123,6 +123,35 @@ test('ADR-0003: RH valida permissão, corte e revogação antes da escrita', () 
   assert.equal(day.night, 0)
   assert.equal(detectOvertime({ plannedMinutes: 480, workedMinutes: 540, toleranceMin: 10 }), 60)
   assert.equal(detectOvertime({ plannedMinutes: 480, workedMinutes: 490, toleranceMin: 10 }), 0)
+  assert.equal(plannedMinutes('M', 720), 720)
+  assert.equal(plannedMinutes('T', 720), 720)
+  assert.equal(plannedMinutes('N', 240), 240)
+  assert.equal(plannedMinutes('D', 360), 360)
+  assert.equal(plannedMinutes('G'), 480)
+  assert.equal(plannedMinutes('DSR', 720), 0)
+  assert.equal(plannedMinutes('DSC', 240), 0)
+  assert.equal(plannedMinutes('FER', 360), 0)
+  assert.equal(plannedMinutes('AUS', 480), 0)
+  assert.equal(plannedMinutes(null, 600), 0)
+  assert.equal(detectOvertime({ plannedMinutes: plannedMinutes('D', 720), workedMinutes: 720, toleranceMin: 10 }), 0)
+  assert.equal(detectOvertime({ plannedMinutes: plannedMinutes('M', 240), workedMinutes: 360, toleranceMin: 10 }), 120)
+  assert.equal(detectOvertime({ plannedMinutes: plannedMinutes('M', 360), workedMinutes: 360, toleranceMin: 10 }), 0)
+  assert.equal(detectOvertime({ plannedMinutes: plannedMinutes('M', 360), workedMinutes: 480, toleranceMin: 10 }), 120)
+  assert.match(staffPanel, /Turno padrão/)
+  assert.match(staffPanel, /Duração do turno/)
+  assert.match(staffPanel, /4 h/)
+  assert.match(staffPanel, /12 h/)
+  assert.match(source('db/migrations/0004_staff_shift_duration.sql'), /daily_shift_minutes INTEGER NOT NULL DEFAULT 480/)
+  assert.match(source('db/migrations/0004_staff_shift_duration.sql'), /staff_daily_shift_minutes_check/)
+  assert.match(source('scripts/migrate.ts'), /applyColumnStep\([\s\S]*information_schema\.columns/)
+  assert.match(source('scripts/migrate.ts'), /0004_staff_shift_duration\.sql/)
+  const ponto = service.slice(service.indexOf('async function syncOvertime'), service.indexOf('export async function recordManualAttendance'))
+  const extra = service.slice(service.indexOf('export async function decideOvertime'), service.indexOf('export async function closeTimesheet'))
+  const fecho = service.slice(service.indexOf('export async function closeTimesheet'), service.indexOf('export async function addTimesheetAdjustment'))
+  assert.match(ponto, /plannedMinutes\(cell\?\.cell_code \?\? null, Number\(person\?\.daily_shift_minutes/)
+  assert.match(extra, /plannedMinutes\(shiftCell\?\.cell_code \?\? null, Number\(person\?\.daily_shift_minutes/)
+  assert.match(fecho, /plannedMinutes\(/)
+  assert.match(fecho, /daily_shift_minutes/)
   assert.equal(estimateCostCents(120000, 600), 6818)
   assert.equal(businessDays('2027-02-08', '2027-02-12', []).length, 5)
   assert.deepEqual(manualCellCodes('M'), ['M', 'DSR', 'DSC'])
@@ -557,5 +586,77 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, roleIds])
     }
     await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
+  }
+})
+
+test('ADR-0007: 12 h sem extra, 4 h com 120 extra e 6 h respeita a duração', async () => {
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  const session = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+  const ids: string[] = []
+  const base = {
+    id: null as string | null,
+    roleId: NURSE_ROLE,
+    taxId: '',
+    socialSecurityId: '',
+    phone: '',
+    email: '',
+    jobTitle: 'Enfermagem',
+    contractType: 'sem_termo' as const,
+    hiredOn: '2026-01-02',
+    defaultShift: 'M' as const,
+    vacationLeft: 22,
+    vacationPrevious: 0,
+    baseSalaryCents: null,
+    username: '',
+  }
+  async function hire(fullName: string, badgeCode: string, dailyShiftMinutes: number) {
+    const board = await saveStaff(session.token, { ...base, fullName, badgeCode, dailyShiftMinutes })
+    const person = board.staff.find((item) => item.badgeCode === badgeCode)
+    assert.ok(person)
+    assert.equal(person.dailyShiftMinutes, dailyShiftMinutes)
+    ids.push(person.id)
+    return person
+  }
+  async function punch(staffId: string, workDate: string, clockInTime: string, clockOutTime: string) {
+    await editScaleCell(session.token, { year: 2027, month: 6, staffId, workDate, cellCode: 'M', reason: '' })
+    return recordManualAttendance(session.token, {
+      staffId,
+      workDate,
+      clockInTime,
+      clockOutTime,
+      endsNextDay: false,
+      breakMinutes: 0,
+      reason: 'prova da duração',
+    })
+  }
+  try {
+    const twelve = await hire(`Doze ${probe}`, `H12-${probe}`, 720)
+    const four = await hire(`Quatro ${probe}`, `H4-${probe}`, 240)
+    const six = await hire(`Seis ${probe}`, `H6-${probe}`, 360)
+    const full = await punch(twelve.id, '2027-06-02', '08:00', '20:00')
+    assert.equal(full.overtime.some((item) => item.staffId === twelve.id), false)
+    const short = await punch(four.id, '2027-06-03', '08:00', '14:00')
+    const pending = short.overtime.find((item) => item.staffId === four.id && item.workDate === '2027-06-03')
+    assert.equal(pending?.detectedMinutes, 120)
+    assert.equal(pending?.status, 'pendente_aprovacao')
+    const exact = await punch(six.id, '2027-06-04', '08:00', '14:00')
+    assert.equal(exact.overtime.some((item) => item.staffId === six.id && item.workDate === '2027-06-04'), false)
+    const over = await punch(six.id, '2027-06-08', '08:00', '16:00')
+    const respected = over.overtime.find((item) => item.staffId === six.id && item.workDate === '2027-06-08')
+    assert.equal(respected?.detectedMinutes, 120)
+    assert.equal(respected?.status, 'pendente_aprovacao')
+  } finally {
+    if (ids.length > 0) {
+      await pool.query(`DELETE FROM overtime_requests WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM attendance_records WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM scale_revisions WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM scale_months WHERE facility_id = $1 AND year = 2027 AND month = 6`, [FACILITY_ID])
+      await pool.query(`DELETE FROM staff_logins WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND entity_id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, ids])
+    }
+    await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, session.session.id])
   }
 })

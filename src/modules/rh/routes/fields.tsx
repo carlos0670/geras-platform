@@ -3,12 +3,13 @@ import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 're
 export function SelectField({
   label,
   children,
+  className = '',
   ...props
 }: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <label className="block text-sm text-ink">
       <span className="mb-1.5 block font-medium">{label}</span>
-      <select className="h-10 w-full rounded-lg border border-line bg-sand px-3 text-ink" {...props}>
+      <select className={`h-10 w-full rounded-lg border border-line bg-sand px-3 text-ink ${className}`} {...props}>
         {children}
       </select>
     </label>

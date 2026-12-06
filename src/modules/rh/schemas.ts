@@ -54,6 +54,7 @@ export const saveStaffSchema = z.strictObject({
   contractType: contractTypeSchema.nullable(),
   hiredOn: isoDate,
   defaultShift: shiftCodeSchema.nullable(),
+  dailyShiftMinutes: z.number().int().min(60).max(1440).default(480),
   vacationLeft: z.number().int().min(0).max(30),
   vacationPrevious: z.number().int().min(0).max(30),
   baseSalaryCents: z.number().int().min(0).nullable(),
@@ -209,6 +210,7 @@ export type StaffMember = {
   terminationReason: string | null
   active: boolean
   defaultShift: ShiftCode | null
+  dailyShiftMinutes: number
   vacationLeft: number
   vacationPrevious: number
   baseSalaryCents: number | null

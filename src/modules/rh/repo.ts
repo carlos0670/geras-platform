@@ -34,6 +34,7 @@ export type StaffRow = {
   termination_reason: string | null
   active: boolean
   default_shift: string | null
+  daily_shift_minutes: number
   vacation_left: number
   vacation_previous: number
   base_salary_cents: string | null
@@ -53,6 +54,7 @@ export type StaffWrite = {
   contractType: string | null
   hiredOn: string
   defaultShift: string | null
+  dailyShiftMinutes: number
   vacationLeft: number
   vacationPrevious: number
   baseSalaryCents: number | null
@@ -63,7 +65,7 @@ const staffSelect = `
   s.phone, s.email, s.job_title, s.contract_type,
   to_char(s.hired_on, 'YYYY-MM-DD') AS hired_on,
   to_char(s.terminated_on, 'YYYY-MM-DD') AS terminated_on,
-  s.termination_reason, s.active, s.default_shift, s.vacation_left, s.vacation_previous,
+  s.termination_reason, s.active, s.default_shift, s.daily_shift_minutes, s.vacation_left, s.vacation_previous,
   s.base_salary_cents::text AS base_salary_cents,
   l.username,
   COALESCE(sess.active_sessions, 0)::int AS active_sessions
@@ -98,7 +100,7 @@ export async function lockStaff(tx: Transaction, facilityId: string, staffId: st
             s.phone, s.email, s.job_title, s.contract_type,
             to_char(s.hired_on, 'YYYY-MM-DD') AS hired_on,
             to_char(s.terminated_on, 'YYYY-MM-DD') AS terminated_on,
-            s.termination_reason, s.active, s.default_shift, s.vacation_left, s.vacation_previous,
+            s.termination_reason, s.active, s.default_shift, s.daily_shift_minutes, s.vacation_left, s.vacation_previous,
             s.base_salary_cents::text AS base_salary_cents,
             NULL::text AS username,
             0::int AS active_sessions
@@ -128,9 +130,9 @@ export async function insertStaff(tx: Transaction, facilityId: string, input: St
     { facilityId },
     `INSERT INTO staff (
        facility_id, role_id, badge_code, full_name, tax_id, social_security_id, phone, email,
-       job_title, contract_type, hired_on, default_shift, vacation_left, vacation_previous, base_salary_cents
+       job_title, contract_type, hired_on, default_shift, daily_shift_minutes, vacation_left, vacation_previous, base_salary_cents
      ) VALUES (
-       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14, $15
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14, $15, $16
      )
      RETURNING id`,
     [
@@ -145,6 +147,7 @@ export async function insertStaff(tx: Transaction, facilityId: string, input: St
       input.contractType,
       input.hiredOn,
       input.defaultShift,
+      input.dailyShiftMinutes,
       input.vacationLeft,
       input.vacationPrevious,
       input.baseSalaryCents,
@@ -169,9 +172,10 @@ export async function updateStaff(tx: Transaction, facilityId: string, staffId: 
          contract_type = $11,
          hired_on = $12::date,
          default_shift = $13,
-         vacation_left = $14,
-         vacation_previous = $15,
-         base_salary_cents = $16,
+         daily_shift_minutes = $14,
+         vacation_left = $15,
+         vacation_previous = $16,
+         base_salary_cents = $17,
          updated_at = now()
      WHERE facility_id = $1 AND id = $2
      RETURNING id`,
@@ -188,6 +192,7 @@ export async function updateStaff(tx: Transaction, facilityId: string, staffId: 
       input.contractType,
       input.hiredOn,
       input.defaultShift,
+      input.dailyShiftMinutes,
       input.vacationLeft,
       input.vacationPrevious,
       input.baseSalaryCents,
