@@ -6,7 +6,7 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
-import { readRhReference, type RhReference } from '../gestao/service.ts'
+import { readFacilityIdentity, readRhReference, type RhReference } from '../gestao/service.ts'
 import { hashPdaPin, verifyPdaPinSecret } from './pin.ts'
 import {
   countActiveWithRoles,
@@ -30,6 +30,7 @@ import {
   insertSwap,
   insertVacation,
   latestVacationPrevious,
+  listClosedPeriods,
   clearPinFailure,
   listAbsencesBetween,
   listActivePinRows,
@@ -98,6 +99,7 @@ import {
   eachDate,
   estimateCostCents,
   lisbonWallToUtc,
+  assertManualCell,
   monthBounds,
   nextPdaPinLock,
   overlapDays,
@@ -150,6 +152,7 @@ import {
   type ClosingView,
   type ContractType,
   type DivergenceView,
+  type HomeHeading,
   type OwnDesk,
   type PdaCaregiver,
   type PinCheck,
@@ -434,14 +437,34 @@ function toSwap(row: SwapRow): ShiftSwapView {
   }
 }
 
-async function loadScale(facilityId: string, year: number, month: number): Promise<ScaleBoard> {
+async function loadHome(token: string | null): Promise<HomeHeading | null> {
+  try {
+    const identity = await readFacilityIdentity(token)
+    return { name: identity.name, taxId: identity.taxId, logoUrl: identity.logo?.url ?? null }
+  } catch (error) {
+    if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return null
+    throw error
+  }
+}
+
+function closedDatesIn(periods: Array<{ period_start: string; period_end: string }>, start: string, end: string): string[] {
+  const dates = new Set<string>()
+  for (const period of periods) {
+    for (const day of overlapDays(period.period_start, period.period_end, start, end)) dates.add(day)
+  }
+  return [...dates]
+}
+
+async function loadScale(token: string | null, facilityId: string, year: number, month: number): Promise<ScaleBoard> {
   const bounds = monthBounds(year, month)
-  const [rows, monthRow, cells, swaps, reference] = await Promise.all([
+  const [rows, monthRow, cells, swaps, reference, periods, home] = await Promise.all([
     listStaffRows(facilityId),
     readScaleMonth(facilityId, year, month),
     listCellsBetween(facilityId, bounds.start, bounds.end),
     listSwapsBetween(facilityId, bounds.start, bounds.end),
     readRhReference({ facilityId }),
+    listClosedPeriods(facilityId, bounds.start, bounds.end),
+    loadHome(token),
   ])
   const involved = new Set(cells.map((cell) => cell.staff_id))
   const anchor = payrollRefForDate(bounds.start, reference.payrollCutoffDay)
@@ -454,9 +477,16 @@ async function loadScale(facilityId: string, year: number, month: number): Promi
     periodStart: window.periodStart,
     periodEnd: window.periodEnd,
     retroactiveDays: reference.scaleRetroactiveDays,
+    closedDates: closedDatesIn(periods, bounds.start, bounds.end),
+    home,
     staff: rows
       .filter((row) => row.active === true || involved.has(row.id))
-      .map((row) => ({ id: row.id, fullName: row.full_name, active: row.active === true })),
+      .map((row) => ({
+        id: row.id,
+        fullName: row.full_name,
+        active: row.active === true,
+        defaultShift: enumValue(shiftCodeSchema, row.default_shift),
+      })),
     cells: cells.map(toCell),
     swaps: swaps.map(toSwap),
   }
@@ -465,7 +495,7 @@ async function loadScale(facilityId: string, year: number, month: number): Promi
 export async function readScale(token: string | null, input: unknown): Promise<ScaleBoard> {
   const principal = await authorize(token, 'rh.scale.view')
   const data = parseInput(scaleLookupSchema, input)
-  return loadScale(principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, data.year, data.month)
 }
 
 async function preparePastEdit(token: string | null, reference: RhReference, workDate: string): Promise<void> {
@@ -503,6 +533,8 @@ export async function editScaleCell(token: string | null, input: unknown): Promi
       const staff = await lockStaff(tx, principal.facilityId, data.staffId)
       if (!staff?.active) throw new HttpError(400, 'colaborador não encontrado')
       const previous = await lockCell(tx, principal.facilityId, data.staffId, data.workDate)
+      // ADR-0004: a edição manual não reescreve férias, ausências nem um turno fora do horário da ficha.
+      assertManualCell(enumValue(shiftCodeSchema, staff.default_shift), data.cellCode, previous?.cell_code ?? null)
       if (layer !== 'open') {
         await insertRevision(tx, principal.facilityId, {
           staffId: data.staffId,
@@ -536,7 +568,7 @@ export async function editScaleCell(token: string | null, input: unknown): Promi
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, data.year, data.month)
 }
 
 export async function publishScale(token: string | null, input: unknown): Promise<ScaleBoard> {
@@ -559,7 +591,7 @@ export async function publishScale(token: string | null, input: unknown): Promis
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, data.year, data.month)
 }
 
 async function activePair(tx: Transaction, facilityId: string, proposerId: string, colleagueId: string) {
@@ -594,7 +626,7 @@ export async function proposeShiftSwap(token: string | null, input: unknown): Pr
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(principal.facilityId, Number(bounds.start.slice(0, 4)), Number(bounds.start.slice(5, 7)))
+  return loadScale(token, principal.facilityId, Number(bounds.start.slice(0, 4)), Number(bounds.start.slice(5, 7)))
 }
 
 async function moveSwap(token: string | null, input: unknown, from: SwapStatus, to: SwapStatus, action: string): Promise<ScaleBoard> {
@@ -623,7 +655,7 @@ async function moveSwap(token: string | null, input: unknown, from: SwapStatus, 
   }
   const year = Number(workDate.slice(0, 4))
   const month = Number(workDate.slice(5, 7))
-  return loadScale(principal.facilityId, year, month)
+  return loadScale(token, principal.facilityId, year, month)
 }
 
 export async function acceptShiftSwap(token: string | null, input: unknown): Promise<ScaleBoard> {
@@ -701,7 +733,7 @@ export async function confirmShiftSwap(token: string | null, input: unknown): Pr
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(principal.facilityId, Number(workDate.slice(0, 4)), Number(workDate.slice(5, 7)))
+  return loadScale(token, principal.facilityId, Number(workDate.slice(0, 4)), Number(workDate.slice(5, 7)))
 }
 
 function toVacation(row: VacationRow): VacationView {
@@ -1114,16 +1146,23 @@ function toClosing(row: ClosingRow, lines: ClosingLineRow[], salaryVisible: bool
   }
 }
 
-async function loadAttendance(facilityId: string, refYear: number, refMonth: number, salaryVisible: boolean): Promise<AttendanceBoard> {
+async function loadAttendance(
+  token: string | null,
+  facilityId: string,
+  refYear: number,
+  refMonth: number,
+  salaryVisible: boolean,
+): Promise<AttendanceBoard> {
   const reference = await readRhReference({ facilityId })
   const window = computePayrollWindow(refYear, refMonth, reference.payrollCutoffDay)
-  const [staff, records, overtime, absences, cells, closing] = await Promise.all([
+  const [staff, records, overtime, absences, cells, closing, home] = await Promise.all([
     listStaffRows(facilityId),
     listAttendanceBetween(facilityId, window.periodStart, window.periodEnd),
     listOvertimeBetween(facilityId, window.periodStart, window.periodEnd),
     listAbsencesBetween(facilityId, window.periodStart, window.periodEnd),
     listCellsBetween(facilityId, window.periodStart, window.periodEnd),
     readClosing(facilityId, refYear, refMonth),
+    loadHome(token),
   ])
   const lines = closing ? await listClosingLines(facilityId, closing.id) : []
   return {
@@ -1140,6 +1179,7 @@ async function loadAttendance(facilityId: string, refYear: number, refMonth: num
     divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells),
     staff: staff.filter((row) => row.active === true).map((row) => ({ id: row.id, fullName: row.full_name, active: true })),
     salaryVisible,
+    home,
   }
 }
 
@@ -1151,7 +1191,7 @@ export async function readAttendance(token: string | null, input: unknown): Prom
   const refYear = data.refYear ?? today.refYear
   const refMonth = data.refMonth ?? today.refMonth
   const salaryVisible = await allowed(token, 'rh.staff.salary_view')
-  return loadAttendance(principal.facilityId, refYear, refMonth, salaryVisible)
+  return loadAttendance(token, principal.facilityId, refYear, refMonth, salaryVisible)
 }
 
 function clocksFrom(workDate: string, clockInTime: string, clockOutTime: string | null, endsNextDay: boolean): { clockIn: Date; clockOut: Date | null } {
@@ -1255,7 +1295,7 @@ export async function recordManualAttendance(token: string | null, input: unknow
     rethrow(error)
   }
   const ref = payrollRefForDate(data.workDate, reference.payrollCutoffDay)
-  return loadAttendance(principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function rectifyAttendance(token: string | null, input: unknown): Promise<AttendanceBoard> {
@@ -1307,7 +1347,7 @@ export async function rectifyAttendance(token: string | null, input: unknown): P
     rethrow(error)
   }
   const ref = payrollRefForDate(workDate, reference.payrollCutoffDay)
-  return loadAttendance(principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function recordAbsence(token: string | null, input: unknown): Promise<AttendanceBoard> {
@@ -1343,7 +1383,7 @@ export async function recordAbsence(token: string | null, input: unknown): Promi
     rethrow(error)
   }
   const ref = payrollRefForDate(data.startsOn, reference.payrollCutoffDay)
-  return loadAttendance(principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function decideOvertime(token: string | null, input: unknown): Promise<AttendanceBoard> {
@@ -1395,7 +1435,7 @@ export async function decideOvertime(token: string | null, input: unknown): Prom
     rethrow(error)
   }
   const ref = payrollRefForDate(workDate, reference.payrollCutoffDay)
-  return loadAttendance(principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 type MinuteBucket = {
@@ -1540,7 +1580,7 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
   } catch (error) {
     rethrow(error)
   }
-  return loadAttendance(principal.facilityId, data.refYear, data.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, data.refYear, data.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function addTimesheetAdjustment(token: string | null, input: unknown): Promise<AttendanceBoard> {
@@ -1590,7 +1630,7 @@ export async function addTimesheetAdjustment(token: string | null, input: unknow
   } catch (error) {
     rethrow(error)
   }
-  return loadAttendance(principal.facilityId, closedRef.refYear, closedRef.refMonth, await allowed(token, 'rh.staff.salary_view'))
+  return loadAttendance(token, principal.facilityId, closedRef.refYear, closedRef.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
 
 export async function recordAttendanceForTenant(

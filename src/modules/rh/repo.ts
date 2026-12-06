@@ -442,6 +442,24 @@ export async function latestVacationPrevious(
   return rows[0]?.previous_code ?? null
 }
 
+export async function listClosedPeriods(
+  facilityId: string,
+  start: string,
+  end: string,
+): Promise<Array<{ period_start: string; period_end: string }>> {
+  return query(
+    { facilityId },
+    `SELECT to_char(period_start, 'YYYY-MM-DD') AS period_start,
+            to_char(period_end, 'YYYY-MM-DD') AS period_end
+     FROM timesheet_closings
+     WHERE facility_id = $1
+       AND status = 'fechado'
+       AND period_end >= $2::date
+       AND period_start <= $3::date`,
+    [start, end],
+  )
+}
+
 export async function dateIsClosed(tx: Transaction, facilityId: string, workDate: string): Promise<boolean> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,

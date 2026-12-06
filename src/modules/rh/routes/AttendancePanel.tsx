@@ -10,6 +10,7 @@ import type { AbsenceKind, AdjustmentKind, AttendanceBoard, AttendanceView, Clos
 import { formatEuros, formatIsoDate, formatMinutes, formatPtDateTime, parseWhole } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { ABSENCE_LABEL, closingLabel, closingTone, monthLabel, overtimeLabel, overtimeTone } from './labels.ts'
+import { PrintMasthead, PrintSignatures, SheetPrintStyle } from './print.tsx'
 import {
   adjustTimesheetFn,
   closeTimesheetFn,
@@ -156,9 +157,20 @@ export function AttendancePanel({
   const monthValue = board ? `${board.refYear}-${String(board.refMonth).padStart(2, '0')}` : ''
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
-      {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="mt-6 flex max-w-full flex-col gap-4">
+      <SheetPrintStyle />
+      <PrintMasthead home={board?.home ?? null} />
+      {board?.closing?.status === 'fechado' ? (
+        <p className="hidden text-base font-semibold text-pine print:block">
+          Folha de {monthLabel(board.refYear, board.refMonth)}, de {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}
+        </p>
+      ) : null}
+      {notice ? (
+        <div data-print-hide>
+          <Notice tone={notice.tone}>{notice.text}</Notice>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-end justify-between gap-3" data-print-hide>
         <label className="block text-sm text-ink">
           <span className="mb-1.5 block font-medium">Folha</span>
           <input
@@ -211,7 +223,7 @@ export function AttendancePanel({
         </div>
       </div>
       {board ? (
-        <p className="text-sm text-mist">
+        <p className="text-sm text-mist" data-print-hide>
           Folha de {monthLabel(board.refYear, board.refMonth)}, de {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}. Corte no dia {board.cutoffDay}. Tolerância de {board.toleranceMin} min.
           {board.closing ? <StatusBadge tone={closingTone(board.closing.status)}>{closingLabel(board.closing.status)}</StatusBadge> : null}
         </p>
@@ -219,6 +231,7 @@ export function AttendancePanel({
         <p className="text-mist">A carregar o ponto.</p>
       )}
       {board && board.divergences.length > 0 ? (
+        <div data-print-hide>
         <Notice tone="warn">
           {board.divergences.slice(0, 6).map((item) => (
             <span key={`${item.workDate}-${item.staffName}-${item.detail}`} className="mr-3">
@@ -226,17 +239,22 @@ export function AttendancePanel({
             </span>
           ))}
         </Notice>
+        </div>
       ) : null}
-      {board ? <DataTable columns={records} rows={board.records} density="compact" /> : null}
       {board ? (
-        <div className="flex flex-col gap-3">
+        <div data-print-hide>
+          <DataTable columns={records} rows={board.records} density="compact" />
+        </div>
+      ) : null}
+      {board ? (
+        <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Horas extra</h3>
           <Field label="Motivo da decisão" value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} />
           <DataTable columns={extras} rows={board.overtime} density="compact" />
         </div>
       ) : null}
       {board && board.absences.length > 0 ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Ausências</h3>
           <DataTable
             density="compact"
@@ -252,7 +270,14 @@ export function AttendancePanel({
       ) : null}
       {board?.closing && board.closing.lines.length > 0 ? (
         <div className="flex flex-col gap-3">
-          <h3 className="text-lg">Fecho</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-lg">Fecho</h3>
+            {board.closing.status === 'fechado' ? (
+              <Btn tone="neutral" onClick={() => window.print()}>
+                Imprimir folha
+              </Btn>
+            ) : null}
+          </div>
           <DataTable
             density="compact"
             columns={[
@@ -277,6 +302,7 @@ export function AttendancePanel({
           />
         </div>
       ) : null}
+      {board?.closing?.status === 'fechado' ? <PrintSignatures /> : null}
       <Sheet open={open} title="Registar ponto" side="right" onClose={() => setOpen(false)}>
         {board ? (
           <form

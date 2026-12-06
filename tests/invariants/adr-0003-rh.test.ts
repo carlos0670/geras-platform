@@ -9,7 +9,7 @@ import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { readRhConfig, readRhReference } from '../../src/modules/gestao/service.ts'
 import { eurosToCents, formatEuros, formatIsoDate } from '../../src/modules/rh/routes/display-units.ts'
-import { businessDays, classifyWorkedMinutes, computePayrollWindow, detectOvertime, estimateCostCents, lisbonWallToUtc } from '../../src/modules/rh/rules.ts'
+import { businessDays, classifyWorkedMinutes, computePayrollWindow, detectOvertime, estimateCostCents, lisbonWallToUtc, manualCellCodes } from '../../src/modules/rh/rules.ts'
 import {
   addTimesheetAdjustment,
   approveVacation,
@@ -107,6 +107,10 @@ test('ADR-0003: RH valida permissão, corte e revogação antes da escrita', () 
   assert.equal(detectOvertime({ plannedMinutes: 480, workedMinutes: 490, toleranceMin: 10 }), 0)
   assert.equal(estimateCostCents(120000, 600), 6818)
   assert.equal(businessDays('2027-02-08', '2027-02-12', []).length, 5)
+  assert.deepEqual(manualCellCodes('M'), ['M', 'DSR', 'DSC'])
+  assert.deepEqual(manualCellCodes('N'), ['N', 'DSR', 'DSC'])
+  assert.deepEqual(manualCellCodes(null), ['M', 'T', 'N', 'D', 'G', 'DSR', 'DSC'])
+  assert.deepEqual(manualCellCodes('G'), ['M', 'T', 'N', 'D', 'G', 'DSR', 'DSC'])
 })
 
 after(async () => {
@@ -216,6 +220,7 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       username: `bruno.${probe}`,
       vacationLeft: 0,
       baseSalaryCents: null,
+      defaultShift: 'T' as const,
     })
     ids.bruno = bruno.staff.find((person) => person.fullName === `Bruno ${probe}`)!.id
     const carlaBoard = await saveStaff(manager.token, {
@@ -256,6 +261,18 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       [FACILITY_ID, ana.id],
     )
     assert.equal(fer.rows[0]!.n, '5')
+    await assert.rejects(
+      () =>
+        editScaleCell(manager.token, {
+          year: 2027,
+          month: 2,
+          staffId: ana.id,
+          workDate: '2027-02-08',
+          cellCode: 'M',
+          reason: 'tentativa',
+        }),
+      rejected(400),
+    )
 
     await editScaleCell(manager.token, {
       year: 2027,
@@ -265,6 +282,18 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       cellCode: 'M',
       reason: '',
     })
+    await assert.rejects(
+      () =>
+        editScaleCell(manager.token, {
+          year: 2027,
+          month: 1,
+          staffId: ana.id,
+          workDate: '2027-01-13',
+          cellCode: 'T',
+          reason: '',
+        }),
+      rejected(400),
+    )
     await editScaleCell(manager.token, {
       year: 2027,
       month: 1,

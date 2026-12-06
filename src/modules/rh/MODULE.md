@@ -32,6 +32,7 @@ A ficha guarda identificação, contrato, saldo de férias e vencimento em cênt
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - `gestao.readRhReference({ facilityId })` — corte, tolerância, janela noturna, destino da hora extra, feriados e perfis, sem permissão `config.*`
+- `gestao.readFacilityIdentity` — nome, NIF e logótipo da impressão; se a sessão não abre a ficha, a grelha segue sem cabeçalho
 - `mod_rececao` — ainda sem função pública para a fila de mensagens
 - `mod_financeiro` — ainda sem função pública para o custo da folha
 
@@ -47,5 +48,7 @@ A ficha guarda identificação, contrato, saldo de férias e vencimento em cênt
 - Aprovação de férias desconta `vacation_previous` e depois `vacation_left`, marca `FER` e falha sem saldo, com recuo da transação.
 - A troca confirmada troca os códigos das duas células.
 - Hora extra acima da tolerância bloqueia o fecho. Dia de folha fechada não se edita na escala; o acerto vai para a folha seguinte.
+- A grelha do mês fixa a coluna do colaborador e mostra os dias com o dia da semana e o total de cada turno. A edição manual segue o horário da ficha: manhã, tarde, noite ou dia só aceitam esse turno e os descansos; horário geral ou rotativo aceita todos os turnos de trabalho e os descansos. Férias e ausências não se alteram na grelha. Um dia passado pede motivo.
+- A impressão em A4 esconde a navegação e os botões, leva o cabeçalho do lar e um bloco de assinaturas. A folha fechada imprime-se à parte.
 - O ponto de portaria fica no lar do contexto. Vencimento e custo ficam em cêntimos; a UI converte euros sem float.
 - Prova: `tests/invariants/adr-0003-rh.test.ts`.

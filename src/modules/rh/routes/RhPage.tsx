@@ -22,11 +22,11 @@ export function RhPage({ permissions, staffId }: { permissions: readonly Permiss
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 print:hidden">
         <Users className="size-5 text-pine" aria-hidden="true" />
         <h1 className="text-2xl">Equipa e RH</h1>
       </div>
-      <div role="tablist" aria-label="Equipa e RH" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Equipa e RH" className="flex flex-wrap gap-2 print:hidden">
         {tabs.map((tab) => {
           const active = tab.id === current.id
           return (
@@ -45,13 +45,13 @@ export function RhPage({ permissions, staffId }: { permissions: readonly Permiss
           )
         })}
       </div>
-      <section role="tabpanel" id={`rh-panel-${current.id}`} aria-labelledby={`rh-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-6">
-        <h2 className="text-xl">{current.title}</h2>
+      <section role="tabpanel" id={`rh-panel-${current.id}`} aria-labelledby={`rh-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-6 print:border-0 print:bg-transparent print:p-0">
+        <h2 className="text-xl print:hidden">{current.title}</h2>
         {current.id === 'colaboradores' ? (
           <StaffPanel staffId={staffId} manage={can('rh.staff.manage')} salary={can('rh.staff.salary_view')} />
         ) : null}
         {current.id === 'escala' ? (
-          <ScalePanel manage={can('rh.scale.manage')} confirmSwap={can('rh.swap.confirm')} />
+          <ScalePanel manage={can('rh.scale.manage')} confirmSwap={can('rh.swap.confirm')} editPast={can('rh.scale.edit_past')} />
         ) : null}
         {current.id === 'ferias' ? <VacationPanel approve={can('rh.vacation.approve')} /> : null}
         {current.id === 'ponto' ? (
