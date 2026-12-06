@@ -53,6 +53,19 @@ function scaleTabs(staff: readonly ScalePerson[]): ScaleTab[] {
   return [...tabs, ...functions]
 }
 
+function peopleIn(tab: ScaleTab | null): ScalePerson[] {
+  if (!tab) return []
+  const seen = new Set<string>()
+  const rows: ScalePerson[] = []
+  for (const person of tab.people) {
+    if (seen.has(person.id)) continue
+    seen.add(person.id)
+    rows.push(person)
+  }
+  rows.sort((left, right) => left.fullName.localeCompare(right.fullName, 'pt'))
+  return rows
+}
+
 const CELL_TONE: Record<CellCode, string> = {
   M: 'bg-pine-subtle text-pine',
   T: 'bg-sand text-ink',
@@ -191,7 +204,7 @@ export function ScalePanel({
   const cells = new Map((board?.cells ?? []).map((cell) => [`${cell.staffId}|${cell.workDate}`, cell]))
   const tabs = board ? scaleTabs(board.staff) : []
   const activeTab = tabs.find((tab) => tab.id === tabId) ?? tabs[0] ?? null
-  const people = [...(activeTab?.people ?? [])].sort((left, right) => left.fullName.localeCompare(right.fullName, 'pt'))
+  const people = peopleIn(activeTab)
 
   function layerOf(workDate: string): ScaleLayer {
     return scaleEditLayer({
@@ -303,18 +316,22 @@ export function ScalePanel({
                   className={`rounded-lg border px-3 py-1.5 text-sm tabular-nums ${tone}`}
                   onClick={() => setTabId(tab.id)}
                 >
-                  {tab.label} ({tab.people.length})
+                  {tab.label} ({peopleIn(tab).length})
                 </button>
               )
             })}
           </div>
           <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0">
-          <table className="w-max min-w-full border-collapse text-xs">
+          <table
+            key={activeTab?.id ?? 'escala'}
+            className="table-fixed border-separate border-spacing-0 text-xs"
+            style={{ width: `max(100%, calc(11rem + ${days.length} * 2.25rem))` }}
+          >
             <thead>
-              <tr className="border-b border-line text-mist">
-                <th className="sticky left-0 z-20 min-w-44 bg-sand px-2 text-left font-semibold">Colaborador</th>
+              <tr className="text-mist">
+                <th className="sticky left-0 z-20 w-44 border-b border-line bg-sand px-2 text-left font-semibold">Colaborador</th>
                 {days.map((day) => (
-                  <th key={day} className="w-9 min-w-9 px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
+                  <th key={day} className="w-9 border-b border-line px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
                     <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
                     {Number(day.slice(8, 10))}
                   </th>
@@ -323,8 +340,10 @@ export function ScalePanel({
             </thead>
             <tbody>
               {people.map((person) => (
-                <tr key={person.id} className="border-b border-line">
-                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left text-sm font-medium text-ink">{person.fullName}</th>
+                <tr key={person.id} className="h-9">
+                  <th className="sticky left-0 z-10 h-9 w-44 overflow-hidden border-b border-line bg-sand px-2 text-left text-sm font-medium text-ellipsis whitespace-nowrap text-ink">
+                    {person.fullName}
+                  </th>
                   {days.map((day) => {
                     const cell = cells.get(`${person.id}|${day}`)
                     const code = cell?.cellCode ?? null
@@ -337,7 +356,7 @@ export function ScalePanel({
                       <td
                         key={day}
                         title={mark}
-                        className={`h-9 w-9 p-0 text-center ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
+                        className={`relative h-9 w-9 overflow-hidden border-b border-line p-0 text-center align-middle ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
                       >
                         {locked ? (
                           <span className="font-medium tabular-nums">{code ?? '—'}</span>
@@ -346,7 +365,7 @@ export function ScalePanel({
                             <span className="hidden font-medium print:inline">{code ?? ''}</span>
                             <select
                               aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
-                              className="h-9 w-full bg-transparent text-center text-xs font-medium text-current print:hidden"
+                              className="absolute inset-0 h-full w-full bg-transparent text-center text-xs font-medium text-current print:hidden"
                               value={code ?? ''}
                               disabled={pending}
                               onChange={(event) => {
@@ -373,12 +392,14 @@ export function ScalePanel({
             </tbody>
             <tfoot>
               {FOOT.map((code) => (
-                <tr key={code} className="border-t border-pine text-pine">
-                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
+                <tr key={code} className="h-9 text-pine">
+                  <th className="sticky left-0 z-10 h-9 w-44 border-t border-pine bg-sand px-2 text-left font-semibold">
+                    {CELL_LABEL[code]}
+                  </th>
                   {days.map((day) => {
                     const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
                     return (
-                      <td key={day} className="h-9 text-center font-semibold tabular-nums">
+                      <td key={day} className="h-9 border-t border-pine text-center font-semibold tabular-nums">
                         {total}
                       </td>
                     )
