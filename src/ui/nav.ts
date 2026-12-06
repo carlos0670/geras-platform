@@ -1,5 +1,6 @@
 import {
   Building2,
+  ClipboardList,
   DoorOpen,
   LayoutDashboard,
   Settings,
@@ -10,7 +11,16 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-type RoutedTo = '/visao-geral' | '/clinica' | '/rececao' | '/estrutura' | '/rh' | '/financeiro' | '/configuracao' | '/pessoal'
+type RoutedTo =
+  | '/visao-geral'
+  | '/tickets'
+  | '/clinica'
+  | '/rececao'
+  | '/estrutura'
+  | '/rh'
+  | '/financeiro'
+  | '/configuracao'
+  | '/pessoal'
 
 type RoutedNavItem = {
   label: string
@@ -25,6 +35,7 @@ export type AppNavItem = RoutedNavItem
 
 export const APP_NAV: AppNavItem[] = [
   { label: 'Visão Geral', to: '/visao-geral', icon: LayoutDashboard, permissionPrefixes: ['dashboard.'], routed: true },
+  { label: 'Tickets', to: '/tickets', icon: ClipboardList, permissionPrefixes: ['tickets.'], routed: true },
   { label: 'Utentes e Clínica', to: '/clinica', icon: Stethoscope, permissionPrefixes: ['clinica.'], routed: true },
   { label: 'Receção e Famílias', to: '/rececao', icon: DoorOpen, permissionPrefixes: ['rececao.'], routed: true },
   {

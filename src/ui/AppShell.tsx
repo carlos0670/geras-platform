@@ -6,6 +6,7 @@ import { logoutWork } from '../core/auth/login.ts'
 import type { WorkFacility, WorkStaff } from '../core/auth/work-context.ts'
 import type { Permission } from '../core/rbac/permissions.ts'
 import { applyFacilityTheme } from '../config/theme.config.ts'
+import { loadOpenTicketsCountFn } from '../modules/tickets/routes/tickets-fns.ts'
 import { DataTable } from './DataTable.tsx'
 import { Btn } from './Btn.tsx'
 import { PineLogo } from './PineLogo.tsx'
@@ -16,10 +17,12 @@ import { APP_NAV, navItemVisible } from './nav.ts'
 function NavList({
   permissions,
   pathname,
+  openTicketsCount,
   onNavigate,
 }: {
   permissions: readonly Permission[]
   pathname: string
+  openTicketsCount: number
   onNavigate?: () => void
 }) {
   const items = APP_NAV.filter((item) => navItemVisible(item, permissions))
@@ -28,6 +31,7 @@ function NavList({
       {items.map((item) => {
         const Icon = item.icon
         const current = pathname === item.to
+        const showBadge = item.to === '/tickets' && openTicketsCount > 0
         return (
           <li key={item.to}>
             <Link
@@ -36,8 +40,13 @@ function NavList({
               onClick={onNavigate}
               className={`flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
             >
-              <Icon className="size-4" />
-              {item.label}
+              <Icon className="size-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+              {showBadge ? (
+                <span className="ml-auto rounded-full bg-sand px-2 py-0.5 text-xs font-semibold text-pine tabular-nums">
+                  {openTicketsCount}
+                </span>
+              ) : null}
             </Link>
           </li>
         )
@@ -87,14 +96,34 @@ export function AppShell({
 }) {
   const router = useRouter()
   const logout = useServerFn(logoutWork)
+  const loadOpenTicketsCount = useServerFn(loadOpenTicketsCountFn)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [menuOpen, setMenuOpen] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [openTicketsCount, setOpenTicketsCount] = useState(0)
   const { pine, pineDeep, pineSubtle, paper } = facility.colors
+  const canViewTickets =
+    mode === 'work' && (permissions.includes('tickets.own_sector.view') || permissions.includes('tickets.all.view'))
 
   useEffect(() => {
     applyFacilityTheme({ pine, pineDeep, pineSubtle, paper })
   }, [pine, pineDeep, pineSubtle, paper])
+
+  useEffect(() => {
+    if (!canViewTickets) {
+      setOpenTicketsCount(0)
+      return
+    }
+    let active = true
+    void loadOpenTicketsCount()
+      .then((res) => {
+        if (active) setOpenTicketsCount(res.count)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [canViewTickets, loadOpenTicketsCount, pathname])
 
   return (
     <div className="min-h-screen bg-paper text-ink">
@@ -108,7 +137,9 @@ export function AppShell({
           <span className="truncate font-semibold">{facility.name}</span>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {mode === 'work' ? <NavList permissions={permissions} pathname={pathname} /> : null}
+          {mode === 'work' ? (
+            <NavList permissions={permissions} pathname={pathname} openTicketsCount={openTicketsCount} />
+          ) : null}
         </div>
         {mode === 'work' ? <PdaShortcut permissions={permissions} pathname={pathname} /> : null}
         {mode === 'pda' ? (
@@ -126,7 +157,12 @@ export function AppShell({
       <Sheet open={menuOpen} title="Menu" onClose={() => setMenuOpen(false)}>
         {mode === 'work' ? (
           <>
-            <NavList permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+            <NavList
+              permissions={permissions}
+              pathname={pathname}
+              openTicketsCount={openTicketsCount}
+              onNavigate={() => setMenuOpen(false)}
+            />
             <PdaShortcut permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
           </>
         ) : (

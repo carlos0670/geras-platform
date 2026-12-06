@@ -21,6 +21,7 @@ import { Route as PessoalRouteImport } from './routes/pessoal'
 import { Route as RececaoRouteImport } from './routes/rececao'
 import { Route as RhRouteImport } from './routes/rh'
 import { Route as StorageRouteImport } from './routes/storage'
+import { Route as TicketsRouteImport } from './routes/tickets'
 import { Route as VisaoGeralRouteImport } from './routes/visao-geral'
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +84,11 @@ const StorageRoute = StorageRouteImport.update({
   path: '/storage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TicketsRoute = TicketsRouteImport.update({
+  id: '/tickets',
+  path: '/tickets',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VisaoGeralRoute = VisaoGeralRouteImport.update({
   id: '/visao-geral',
   path: '/visao-geral',
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
+  '/tickets': typeof TicketsRoute
   '/visao-geral': typeof VisaoGeralRoute
 }
 export interface FileRoutesByTo {
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
+  '/tickets': typeof TicketsRoute
   '/visao-geral': typeof VisaoGeralRoute
 }
 export interface FileRoutesById {
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
+  '/tickets': typeof TicketsRoute
   '/visao-geral': typeof VisaoGeralRoute
 }
 export interface FileRouteTypes {
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/rececao'
     | '/rh'
     | '/storage'
+    | '/tickets'
     | '/visao-geral'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/rececao'
     | '/rh'
     | '/storage'
+    | '/tickets'
     | '/visao-geral'
   id:
     | '__root__'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/rececao'
     | '/rh'
     | '/storage'
+    | '/tickets'
     | '/visao-geral'
   fileRoutesById: FileRoutesById
 }
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   RececaoRoute: typeof RececaoRoute
   RhRoute: typeof RhRoute
   StorageRoute: typeof StorageRoute
+  TicketsRoute: typeof TicketsRoute
   VisaoGeralRoute: typeof VisaoGeralRoute
 }
 
@@ -285,6 +298,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StorageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tickets': {
+      id: '/tickets'
+      path: '/tickets'
+      fullPath: '/tickets'
+      preLoaderRoute: typeof TicketsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/visao-geral': {
       id: '/visao-geral'
       path: '/visao-geral'
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
   RececaoRoute: RececaoRoute,
   RhRoute: RhRoute,
   StorageRoute: StorageRoute,
+  TicketsRoute: TicketsRoute,
   VisaoGeralRoute: VisaoGeralRoute,
 }
 export const routeTree = rootRouteImport

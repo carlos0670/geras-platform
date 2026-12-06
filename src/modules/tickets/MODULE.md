@@ -1,0 +1,23 @@
+# Módulo Tickets (`src/modules/tickets/`)
+
+**ADR regente:** [ADR-0009](../../../docs/adr/0009-tickets-internos-e-coordenacao.md).
+
+## Responsabilidade
+Coordenação interna entre setores (Admissão de Utente, Mudança de Quarto, Alta/Saída, Vistoria e Avaria coordenada), com máquina de estado fechada, fecho duplo (`internal` vs. `requester_confirmation`), sub-tarefas por setor com isolamento de instruções sensíveis e ordenação de templates por uso nos últimos 90 dias.
+
+## Contratos Públicos (`service.ts`)
+- `readTicketsBoard(token, filters)` — lista fila filtrada por setor(es) derivados das permissões atómicas do utilizador e templates ordenados por uso (90 dias).
+- `readTicketDetail(token, ticketId)` — devolve detalhe do ticket filtrando `sector_instructions` e comentários `sector_only` aos setores autorizados.
+- `createTicket(token, input)` — cria ticket (com sub-tarefas iniciais e auditoria) dentro de transação.
+- `updateSubtaskStatus(token, input)` — atualiza estado da sub-tarefa do setor autorizado.
+- `transitionTicket(token, input)` — executa transições válidas da máquina de estado.
+- `confirmTicketClosure(token, input)` / `reopenTicket(token, input)` / `cancelTicket(token, input)` — fecho duplo, devolução com motivo obrigatório e cancelamento auditado.
+- `addTicketComment(token, input)` — comentário geral ou restrito ao setor.
+- `createCoordinationTicketForTenant(txOrPool, input)` — contrato interno multi-módulo para `clinica`, `estrutura` e `pda` criarem tickets sem importação circular.
+- `countOpenTickets(token)` — contagem de tickets abertos relevantes para o badge na barra lateral.
+
+## Invariantes
+- Zero importações de `repo.ts` de outros módulos (ADR-0001).
+- Zero comparações de nomes de perfil ou cargo (ADR-0003); filas de setor derivadas apenas de permissões atómicas.
+- Todas as queries filtradas por `facility_id = $1` (ADR-0002).
+- Snapshot `resident_safe_label` (`Pronome + Último Nome`) sem NIF, SNS ou dados clínicos na descrição geral.
