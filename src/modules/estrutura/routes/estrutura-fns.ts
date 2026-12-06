@@ -7,6 +7,7 @@ import { issueOrderStockSchema, openOrderPayableSchema, openOrderSchema, orderId
 import {
   cancelOrder,
   completeOrder,
+  escalateOrderToTicket,
   issueOrderStock,
   openOrder,
   openOrderPayable,
@@ -74,3 +75,6 @@ export const loadEquipmentFn = createServerFn({ method: 'GET' }).handler(async (
 export const saveEquipmentFn = createServerFn({ method: 'POST' })
   .validator(saveEquipmentSchema)
   .handler(async ({ data }) => run(() => saveEquipment(token(), data)))
+export const escalateOrderToTicketFn = createServerFn({ method: 'POST' })
+  .validator(orderIdSchema)
+  .handler(async ({ data }) => run(() => escalateOrderToTicket(token(), data)))

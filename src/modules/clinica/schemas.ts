@@ -57,6 +57,8 @@ export const familyInputSchema = z.strictObject({
   financialResponsible: z.boolean(),
 })
 
+const ticketSectorSchema = z.enum(['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados', 'direcao'])
+
 export const saveResidentSchema = z.strictObject({
   id: uuidSchema.nullable(),
   fullName: requiredText(160),
@@ -72,6 +74,8 @@ export const saveResidentSchema = z.strictObject({
   residentTypeId: uuidSchema,
   notes: optionalText(2000),
   families: z.array(familyInputSchema).max(12),
+  generateTicket: z.boolean().optional(),
+  sectorInstructions: z.partialRecord(ticketSectorSchema, z.string().trim().max(2000)).optional(),
 })
 
 export const setWatchSchema = z.strictObject({

@@ -5,6 +5,8 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { readClinicalReference, type ClinicalReference } from '../gestao/service.ts'
+import { formatResidentSafeLabel } from '../tickets/rules.ts'
+import { createCoordinationTicketForTenant } from '../tickets/service.ts'
 import {
   addendumSchema,
   alertLevelSchema,
@@ -283,6 +285,22 @@ export async function readResidentFileForTenant(ctx: TenantContext, residentId: 
   return board.residents.find((resident) => resident.id === residentId) ?? null
 }
 
+// ADR-0009: contrato público neutro para tickets (Pronome + Último Nome + Quarto, sem ficha clínica).
+export async function readResidentTicketLabelForTenant(
+  ctx: TenantContext,
+  residentId: string,
+): Promise<{ safe_label: string; room_code: string | null } | null> {
+  const facilityId = requireFacilityId(ctx)
+  const [board, reference] = await Promise.all([loadBoard(facilityId), readClinicalReference({ facilityId })])
+  const resident = board.residents.find((item) => item.id === residentId)
+  if (!resident) return null
+  const room = reference.rooms.find((item) => item.id === resident.roomId)
+  return {
+    safe_label: formatResidentSafeLabel(resident.title, resident.fullName),
+    room_code: room?.code ?? null,
+  }
+}
+
 export async function listResidents(token: string | null): Promise<ResidentBoard> {
   const principal = await authorize(token, 'clinica.resident.view')
   return listResidentsForTenant({ facilityId: principal.facilityId })
@@ -405,6 +423,63 @@ export async function saveResident(token: string | null, input: unknown): Promis
         before: current ? { fullName: current.full_name, status: current.status, roomId: current.room_id } : null,
         after: { fullName: saved.full_name, status: saved.status, roomId: saved.room_id, families: families.length },
       })
+
+      // ADR-0009: geração automática de ticket multi-setor na admissão, mudança de quarto ou alta/saída.
+      if (data.generateTicket) {
+        const safeLabel = formatResidentSafeLabel(saved.title, saved.full_name)
+        const isAdmission = !current
+        const isRoomChange = Boolean(current && current.room_id !== saved.room_id)
+        const isDischarge = Boolean(
+          current && current.status !== saved.status && (saved.status === 'alta' || saved.status === 'obito'),
+        )
+
+        if (isAdmission) {
+          await createCoordinationTicketForTenant(tx, {
+            facilityId: principal.facilityId,
+            actorStaffId: principal.staffId,
+            actorSector: 'direcao',
+            source: 'system',
+            templateCode: 'admissao',
+            title: `Admissão · ${safeLabel} · ${room.code}`,
+            description: `Admissão agendada para ${saved.admitted_on} no Quarto ${room.code} — ${safeLabel}.`,
+            sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
+            sectorInstructions: data.sectorInstructions,
+            residentId: saved.id,
+            residentSafeLabel: safeLabel,
+            roomCode: room.code,
+          })
+        } else if (isDischarge) {
+          await createCoordinationTicketForTenant(tx, {
+            facilityId: principal.facilityId,
+            actorStaffId: principal.staffId,
+            actorSector: 'direcao',
+            source: 'system',
+            templateCode: 'alta',
+            title: `Alta / Saída · ${safeLabel} · ${room.code}`,
+            description: `Encerramento de estadia (${saved.discharged_on ?? saved.admitted_on}) no Quarto ${room.code} — ${safeLabel}.`,
+            sectors: ['direcao', 'enfermagem', 'cuidados', 'financeiro', 'rececao', 'manutencao'],
+            sectorInstructions: data.sectorInstructions,
+            residentId: saved.id,
+            residentSafeLabel: safeLabel,
+            roomCode: room.code,
+          })
+        } else if (isRoomChange) {
+          await createCoordinationTicketForTenant(tx, {
+            facilityId: principal.facilityId,
+            actorStaffId: principal.staffId,
+            actorSector: 'direcao',
+            source: 'system',
+            templateCode: 'mudanca_quarto',
+            title: `Mudança de Quarto · ${safeLabel} · ${room.code}`,
+            description: `Transferência para o Quarto ${room.code} — ${safeLabel}.`,
+            sectors: ['direcao', 'enfermagem', 'cuidados', 'manutencao', 'rececao', 'financeiro'],
+            sectorInstructions: data.sectorInstructions,
+            residentId: saved.id,
+            residentSafeLabel: safeLabel,
+            roomCode: room.code,
+          })
+        }
+      }
     })
   } catch (error) {
     rethrow(error)

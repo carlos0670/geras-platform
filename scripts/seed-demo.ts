@@ -12,6 +12,12 @@ import {
 import { readDevices, readFacilityIdentity, registerDevice, saveFacilityIdentity, saveFloor, saveFloorType, savePrice, saveResidentType, saveRoom, saveRoomType, setDeviceStatus } from '../src/modules/gestao/service.ts'
 import { saveResident } from '../src/modules/clinica/service.ts'
 import { approveVacation, editScaleCell, recordManualAttendance, requestVacation, saveStaff, submitOwnAbsence } from '../src/modules/rh/service.ts'
+import {
+  createCoordinationTicketForTenant,
+  createTicket,
+  transitionTicket,
+  updateSubtaskStatus,
+} from '../src/modules/tickets/service.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
 const ADMIN_ID = '00000000-0000-4000-8000-000000000020'
@@ -250,6 +256,52 @@ const registered = await registerDevice(token, { label: 'Quiosque da enfermaria'
 const device = registered.devices.find((row) => row.label === 'Quiosque da enfermaria')
 if (device) await setDeviceStatus(token, { deviceId: device.id, status: 'authorized' })
 await readDevices(token)
+
+// Amostra de Tickets Internos (ADR-0009): 1 Admissão multi-setor, 1 Avaria PDA (internal), 1 A aguardar confirmação.
+await createTicket(token, {
+  templateCode: 'admissao',
+  title: 'Admissão · D.ª Pires · Q-101',
+  description: 'Admissão agendada no Quarto 101 — D.ª Pires.',
+  sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
+  sectorInstructions: {
+    rececao: 'Validar documento civil e entregar guia de horários de visita à família.',
+    financeiro: 'Confirmar contrato mensal e responsável financeiro.',
+    manutencao: 'Verificar campainha de chamada e instalar grades laterais.',
+    enfermagem: 'Validar prescrição de entrada e registar sinais vitais iniciais.',
+    cuidados: 'Preparar enxoval e apresentar equipa de turno à utente.',
+  },
+  residentId: residents[0] ?? null,
+  residentSafeLabel: 'D.ª Pires',
+  roomCode: 'Q-101',
+})
+await createCoordinationTicketForTenant(null, {
+  facilityId: FACILITY_ID,
+  actorStaffId: ADMIN_ID,
+  actorSector: 'cuidados',
+  source: 'pda',
+  templateCode: 'avaria',
+  title: 'Campainha do quarto com falha intermitente',
+  description: 'Reportado via Modo PDA durante ronda da manhã.',
+  sectors: ['manutencao', 'cuidados'],
+  roomCode: 'Q-102',
+})
+const confirmSample = await createTicket(token, {
+  templateCode: 'vistoria',
+  title: 'Vistoria mensal de segurança — Piso 0',
+  description: 'Verificação periódica de iluminação de emergência e acessos.',
+  sectors: ['manutencao'],
+})
+if (confirmSample.subtasks[0]) {
+  await updateSubtaskStatus(token, {
+    ticketId: confirmSample.id,
+    subtaskId: confirmSample.subtasks[0].id,
+    status: 'concluida',
+  })
+  await transitionTicket(token, {
+    ticketId: confirmSample.id,
+    nextStatus: 'aguardando_confirmacao',
+  })
+}
 
 console.log('amostra demo aplicada')
 await closePool()

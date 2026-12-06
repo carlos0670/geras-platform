@@ -13,6 +13,7 @@ import { orderStatusLabel, orderStatusTone, priorityLabel } from './labels.ts'
 import {
   cancelOrderFn,
   completeOrderFn,
+  escalateOrderToTicketFn,
   issueOrderStockFn,
   loadOrdersFn,
   openOrderFn,
@@ -34,6 +35,7 @@ export function OrdensPanel({ create, manage }: { create: boolean; manage: boole
   const issue = useServerFn(issueOrderStockFn)
   const payable = useServerFn(openOrderPayableFn)
   const complete = useServerFn(completeOrderFn)
+  const escalate = useServerFn(escalateOrderToTicketFn)
   const [board, setBoard] = useState<OrderBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
@@ -283,14 +285,41 @@ export function OrdensPanel({ create, manage }: { create: boolean; manage: boole
               </>
             ) : null}
             {manage && (selected.status === 'aberta' || selected.status === 'em_curso') ? (
-              <Btn
-                type="button"
-                tone="danger"
-                disabled={pending}
-                onClick={() => run(cancel({ data: { orderId: selected.id } }), 'Ordem cancelada.')}
-              >
-                Cancelar ordem
-              </Btn>
+              <>
+                <Btn
+                  type="button"
+                  tone="neutral"
+                  disabled={pending}
+                  onClick={async () => {
+                    setPending(true)
+                    setFormError(null)
+                    try {
+                      const res = await escalate({ data: { orderId: selected.id } })
+                      if (!res.ok) {
+                        setFormError(res.message)
+                        return
+                      }
+                      setEditor(null)
+                      setNotice({
+                        tone: 'success',
+                        text: `Ordem escalada para o Ticket ${res.board.ticketCode}.`,
+                      })
+                    } finally {
+                      setPending(false)
+                    }
+                  }}
+                >
+                  Escalar para Ticket
+                </Btn>
+                <Btn
+                  type="button"
+                  tone="danger"
+                  disabled={pending}
+                  onClick={() => run(cancel({ data: { orderId: selected.id } }), 'Ordem cancelada.')}
+                >
+                  Cancelar ordem
+                </Btn>
+              </>
             ) : null}
           </FormStack>
         ) : null}
