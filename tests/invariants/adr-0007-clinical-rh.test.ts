@@ -505,3 +505,68 @@ test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', asy
   await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = $2`, [FACILITY_ID, person.id])
   await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, person.id])
 })
+
+test('ADR-0008: o colaborador não aprova a própria baixa', async () => {
+  const pool = getPool()
+  const probe = randomBytes(3).toString('hex')
+  let roleId: string | null = null
+  let staffId: string | null = null
+  try {
+    const role = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Ponto próprio', FALSE) RETURNING id`,
+      [FACILITY_ID, `bx_${probe}`],
+    )
+    roleId = role.rows[0]?.id ?? null
+    assert.ok(roleId)
+    await pool.query(
+      `INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'rh.attendance.manage')`,
+      [FACILITY_ID, roleId],
+    )
+    const staff = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on)
+       VALUES ($1, $2, $3, $4, DATE '2026-01-02') RETURNING id`,
+      [FACILITY_ID, roleId, `BX2-${probe}`, `Própria ${probe}`],
+    )
+    staffId = staff.rows[0]?.id ?? null
+    assert.ok(staffId)
+    const session = await createSession({ facilityId: FACILITY_ID, staffId, area: 'work' })
+    await submitOwnAbsence(
+      { facilityId: FACILITY_ID, staffId },
+      { startsOn: '2026-08-11', endsOn: '2026-08-11', kind: 'baixa_medica', notes: 'própria' },
+    )
+    const pending = await pool.query<{ id: string }>(
+      `SELECT id FROM staff_absences WHERE facility_id = $1 AND staff_id = $2 AND status = 'pendente'`,
+      [FACILITY_ID, staffId],
+    )
+    const absenceId = pending.rows[0]?.id
+    assert.ok(absenceId)
+    await assert.rejects(
+      () =>
+        reviewAbsence(session.token, {
+          absenceId,
+          decision: 'aprovada',
+          startsOn: '2026-08-11',
+          endsOn: '2026-08-11',
+          kind: 'baixa_medica',
+          notes: 'própria',
+          decisionNote: 'não',
+        }),
+      (error: unknown) =>
+        error instanceof HttpError && error.status === 403 && error.message === 'não pode aprovar a própria baixa',
+    )
+    const still = await pool.query<{ status: string }>(
+      `SELECT status FROM staff_absences WHERE facility_id = $1 AND id = $2`,
+      [FACILITY_ID, absenceId],
+    )
+    assert.equal(still.rows[0]?.status, 'pendente')
+  } finally {
+    if (staffId) {
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM staff_absences WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, staffId])
+    }
+    if (roleId) {
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, roleId])
+    }
+  }
+})

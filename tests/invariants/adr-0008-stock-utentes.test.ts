@@ -20,6 +20,12 @@ function source(path: string): string {
   return readFileSync(path, 'utf8')
 }
 
+function sliceFn(text: string, name: string): string {
+  const start = text.indexOf(`export async function ${name}`)
+  const next = text.indexOf('export async function', start + 10)
+  return text.slice(start, next === -1 ? undefined : next)
+}
+
 test('ADR-0008: stock de utentes não atravessa módulos nem apaga movimentos', () => {
   const service = source('src/modules/financeiro/service.ts')
   const repo = source('src/modules/financeiro/repo.ts')
@@ -36,6 +42,12 @@ test('ADR-0008: stock de utentes não atravessa módulos nem apaga movimentos', 
   assert.match(panel, /Lançar na conta do utente/)
   assert.match(panel, /Stock e farmácia por utente/)
   assert.equal(/bg-red-|text-emerald-|role ===|job_function ===/.test(panel), false)
+  const issue = sliceFn(service, 'issueResidentStock')
+  assert.ok(issue.indexOf("await authorize(token, 'financeiro.charge.manage')") < issue.indexOf('withTransaction'))
+  const receive = sliceFn(service, 'receiveResidentGoods')
+  assert.ok(receive.indexOf("await authorize(token, 'financeiro.bill.manage')") < receive.indexOf('withTransaction'))
+  assert.ok(receive.indexOf("await authorize(token, 'financeiro.charge.manage')") < receive.indexOf('withTransaction'))
+  assert.equal(/role\s*===|job_function\s*===/.test(service), false)
 })
 
 test('ADR-0008: saída, família, farmácia do utente e farmácia do lar', async () => {
@@ -175,6 +187,51 @@ test('ADR-0008: saída, família, farmácia do utente e farmácia do lar', async
 
 after(async () => {
   await closePool()
+})
+
+test('ADR-0008: perfil só com saída de stock não lança na conta do utente', async () => {
+  const pool = getPool()
+  const probe = randomBytes(3).toString('hex')
+  let roleId: string | null = null
+  let staffId: string | null = null
+  try {
+    const role = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Só saída', FALSE) RETURNING id`,
+      [FACILITY_ID, `stk_${probe}`],
+    )
+    roleId = role.rows[0]?.id ?? null
+    assert.ok(roleId)
+    await pool.query(
+      `INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'financeiro.stock.consume')`,
+      [FACILITY_ID, roleId],
+    )
+    const staff = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on)
+       VALUES ($1, $2, $3, 'Só saída', DATE '2026-12-05') RETURNING id`,
+      [FACILITY_ID, roleId, `STK-${probe}`],
+    )
+    staffId = staff.rows[0]?.id ?? null
+    assert.ok(staffId)
+    const session = await createSession({ facilityId: FACILITY_ID, staffId, area: 'work' })
+    await assert.rejects(
+      () =>
+        issueResidentStock(session.token, {
+          supplyItemId: '00000000-0000-4000-8000-000000000099',
+          residentId: '00000000-0000-4000-8000-000000000099',
+          quantityMilli: 1_000,
+          reason: 'conta',
+          chargeAccount: true,
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    )
+  } finally {
+    if (staffId) {
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, staffId])
+    }
+    if (roleId) {
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, roleId])
+    }
+  }
 })
 
 test('ADR-0008: sessão em falta não escreve stock de utente', async () => {

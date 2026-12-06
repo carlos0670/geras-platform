@@ -45,6 +45,6 @@ A mensalidade sai da matriz quarto × tipo, com override manual motivado. A fatu
 - Fatura emitida não se apaga. A anulação gera nota de crédito. O pagamento e o movimento de stock também não se apagam.
 - Rascunho passa a emitida. Emitida passa a parcial, paga, atraso ou anulada. Pedido passa a pendente, depois aprovado ou rejeitado, e aprovado passa a faturado.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
-- O artigo tem âmbito interno, utente ou misto. A saída `saida_utente` pode abrir um lançamento na conta do utente na mesma transação.
-- A farmácia do utente entra por família sem cobrança, por farmácia em nome do utente com reembolso, ou por farmácia em nome do lar com conta a pagar e, se pedido, lançamento na conta. Consumo e acerto não apagam movimentos. Quantidade no mínimo ou abaixo aparece como stock baixo.
+- O artigo tem âmbito interno, utente ou misto. A saída `saida_utente` pode abrir um lançamento na conta do utente na mesma transação. Esse lançamento exige `financeiro.charge.manage` antes da transação.
+- A farmácia do utente entra por família sem cobrança, por farmácia em nome do utente com reembolso, ou por farmácia em nome do lar com conta a pagar e, se pedido, lançamento na conta. A entrada `farmacia_lar` exige `financeiro.bill.manage`; cobrança diferente de `sem_cobranca` exige `financeiro.charge.manage`, ambas antes da transação. Consumo e acerto não apagam movimentos. Quantidade no mínimo ou abaixo aparece como stock baixo.
 - Prova: `tests/invariants/adr-0005-financeiro.test.ts` e `tests/invariants/adr-0008-stock-utentes.test.ts`.
