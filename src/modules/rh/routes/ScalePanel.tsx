@@ -6,23 +6,47 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { CellCode, ScaleBoard, ScaleCellView, ShiftSwapView } from '../schemas.ts'
-import { todayLisbon } from '../rules.ts'
+import type { CellCode, ScaleBoard, ShiftSwapView } from '../schemas.ts'
+import { eachDate, manualCellCodes, monthBounds, scaleEditLayer, todayLisbon, weekdayIndex, type ScaleLayer } from '../rules.ts'
 import { formatIsoDate } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { CELL_LABEL, monthLabel, swapLabel, swapTone } from './labels.ts'
+import { PrintMasthead, PrintSignatures, ScalePrintStyle } from './print.tsx'
 import { acceptSwapFn, confirmSwapFn, editScaleCellFn, loadScaleFn, proposeSwapFn, publishScaleFn, refuseSwapFn } from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
+type Draft = { staffId: string; workDate: string; cellCode: CellCode }
 
-const CODES = Object.keys(CELL_LABEL) as CellCode[]
+const WEEK = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+const FOOT = ['M', 'T', 'N', 'D', 'G'] as const satisfies readonly CellCode[]
+const SHIFT_ORDER = ['M', 'T', 'N', 'D', 'G']
+
+const CELL_TONE: Record<CellCode, string> = {
+  M: 'bg-pine-subtle text-pine',
+  T: 'bg-sand text-ink',
+  N: 'bg-sand-muted text-ink',
+  D: 'bg-pine-subtle text-pine',
+  G: 'bg-paper text-ink',
+  DSR: 'bg-danger-subtle text-clay',
+  DSC: 'bg-sand-muted text-mist',
+  FER: 'bg-warn-subtle text-warn',
+  AUS: 'bg-danger-subtle text-danger',
+}
 
 function currentMonth(): { year: number; month: number } {
   const today = todayLisbon()
   return { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }
 }
 
-export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSwap: boolean }) {
+export function ScalePanel({
+  manage,
+  confirmSwap,
+  editPast,
+}: {
+  manage: boolean
+  confirmSwap: boolean
+  editPast: boolean
+}) {
   const initial = currentMonth()
   const load = useServerFn(loadScaleFn)
   const edit = useServerFn(editScaleCellFn)
@@ -36,13 +60,12 @@ export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSw
   const [board, setBoard] = useState<ScaleBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
-  const [open, setOpen] = useState(false)
-  const [staffId, setStaffId] = useState('')
-  const [workDate, setWorkDate] = useState(`${initial.year}-${String(initial.month).padStart(2, '0')}-01`)
-  const [cellCode, setCellCode] = useState<CellCode>('M')
   const [reason, setReason] = useState('')
+  const [draft, setDraft] = useState<Draft | null>(null)
   const [swapOpen, setSwapOpen] = useState(false)
+  const [staffId, setStaffId] = useState('')
   const [colleagueId, setColleagueId] = useState('')
+  const [workDate, setWorkDate] = useState(`${initial.year}-${String(initial.month).padStart(2, '0')}-01`)
 
   function refresh(nextYear: number, nextMonth: number) {
     void load({ data: { year: nextYear, month: nextMonth } }).then((result) => {
@@ -60,16 +83,39 @@ export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSw
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const columns: Array<DataTableColumn<ScaleCellView>> = [
-    { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
-    { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-    { key: 'turno', header: 'Turno', cell: (row) => CELL_LABEL[row.cellCode] },
-    {
-      key: 'marca',
-      header: 'Marca',
-      cell: (row) => (row.rectified ? <StatusBadge tone="warn">Retificado</StatusBadge> : '—'),
-    },
-  ]
+  function runSwap(action: () => Promise<{ ok: true; board: ScaleBoard } | { ok: false; message: string }>, success: string) {
+    setPending(true)
+    setNotice(null)
+    void action()
+      .then((result) => {
+        if (!result.ok) {
+          setNotice({ tone: 'danger', text: result.message })
+          return
+        }
+        setBoard(result.board)
+        setNotice({ tone: 'success', text: success })
+      })
+      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+      .finally(() => setPending(false))
+  }
+
+  function commit(next: Draft, motive: string) {
+    setPending(true)
+    setNotice(null)
+    void edit({ data: { year, month, staffId: next.staffId, workDate: next.workDate, cellCode: next.cellCode, reason: motive } })
+      .then((result) => {
+        if (!result.ok) {
+          setNotice({ tone: 'danger', text: result.message })
+          return
+        }
+        setBoard(result.board)
+        setDraft(null)
+        setReason('')
+        setNotice({ tone: 'success', text: 'Turno marcado.' })
+      })
+      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+      .finally(() => setPending(false))
+  }
 
   const swaps: Array<DataTableColumn<ShiftSwapView>> = [
     { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
@@ -105,28 +151,50 @@ export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSw
     },
   ]
 
-  function runSwap(action: () => Promise<{ ok: true; board: ScaleBoard } | { ok: false; message: string }>, success: string) {
-    setPending(true)
-    setNotice(null)
-    void action()
-      .then((result) => {
-        if (!result.ok) {
-          setNotice({ tone: 'danger', text: result.message })
-          return
-        }
-        setBoard(result.board)
-        setNotice({ tone: 'success', text: success })
-      })
-      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
-      .finally(() => setPending(false))
+  const monthValue = `${year}-${String(month).padStart(2, '0')}`
+  const today = todayLisbon()
+  const days = board ? eachDate(monthBounds(year, month).start, monthBounds(year, month).end) : []
+  const closed = new Set(board?.closedDates ?? [])
+  const cells = new Map((board?.cells ?? []).map((cell) => [`${cell.staffId}|${cell.workDate}`, cell]))
+  const people = [...(board?.staff ?? [])].sort((left, right) => {
+    const leftOrder = left.defaultShift ? SHIFT_ORDER.indexOf(left.defaultShift) : SHIFT_ORDER.length
+    const rightOrder = right.defaultShift ? SHIFT_ORDER.indexOf(right.defaultShift) : SHIFT_ORDER.length
+    if (leftOrder !== rightOrder) return leftOrder - rightOrder
+    return left.fullName.localeCompare(right.fullName, 'pt')
+  })
+
+  function layerOf(workDate: string): ScaleLayer {
+    return scaleEditLayer({
+      workDate,
+      today,
+      retroactiveDays: board?.retroactiveDays ?? 0,
+      cycleClosed: closed.has(workDate),
+    })
   }
 
-  const monthValue = `${year}-${String(month).padStart(2, '0')}`
+  function choose(staffId: string, workDate: string, cellCode: CellCode) {
+    const layer = layerOf(workDate)
+    if (layer === 'recent' || layer === 'rectify') {
+      setDraft({ staffId, workDate, cellCode })
+      setReason('')
+      return
+    }
+    commit({ staffId, workDate, cellCode }, '')
+  }
+
+  const draftName = board?.staff.find((person) => person.id === draft?.staffId)?.fullName ?? ''
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
-      {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="mt-6 flex max-w-full flex-col gap-4">
+      <ScalePrintStyle />
+      <PrintMasthead home={board?.home ?? null} />
+      <p className="hidden text-base font-semibold text-pine capitalize print:block">{monthLabel(year, month)}</p>
+      {notice ? (
+        <div data-print-hide>
+          <Notice tone={notice.tone}>{notice.text}</Notice>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-end justify-between gap-3" data-print-hide>
         <label className="block text-sm text-ink">
           <span className="mb-1.5 block font-medium">Mês</span>
           <input
@@ -142,8 +210,11 @@ export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSw
             }}
           />
         </label>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {board ? <StatusBadge tone={board.status === 'publicado' ? 'brand' : 'neutral'}>{board.status === 'publicado' ? 'Publicado' : 'Rascunho'}</StatusBadge> : null}
+          <Btn tone="neutral" onClick={() => window.print()}>
+            Imprimir escala
+          </Btn>
           {manage ? (
             <Btn
               tone="neutral"
@@ -167,80 +238,136 @@ export function ScalePanel({ manage, confirmSwap }: { manage: boolean; confirmSw
               Publicar escala
             </Btn>
           ) : null}
-          {manage ? (
-            <Btn
-              onClick={() => {
-                setOpen(true)
-                setStaffId(board?.staff[0]?.id ?? '')
-              }}
-            >
-              Marcar turno
-            </Btn>
-          ) : null}
         </div>
       </div>
       {board ? (
-        <p className="text-sm text-mist">
-          {monthLabel(year, month)}. A folha que inclui o dia 1 vai de {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}. Até {board.retroactiveDays} dias atrás, indique o motivo.
+        <p className="text-sm text-mist" data-print-hide>
+          {monthLabel(year, month)}. A folha que inclui o dia 1 vai de {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}. Um dia já passado pede o motivo. A folha fechada não se altera aqui. Férias e ausências mantêm-se.
         </p>
       ) : (
         <p className="text-mist">A carregar a escala.</p>
       )}
-      {board ? <DataTable columns={columns} rows={board.cells} density="compact" /> : null}
+      {board ? (
+        <div className="flex flex-wrap gap-1.5" data-print-hide>
+          {(Object.keys(CELL_LABEL) as CellCode[]).map((code) => (
+            <span key={code} className={`rounded-md px-2 py-1 text-xs ${CELL_TONE[code]}`}>
+              {code} {CELL_LABEL[code]}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {board ? (
+        <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0">
+          <table className="w-max min-w-full border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-line text-mist">
+                <th className="sticky left-0 z-20 min-w-44 bg-sand px-2 text-left font-semibold">Colaborador</th>
+                {days.map((day) => (
+                  <th key={day} className="w-9 min-w-9 px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
+                    <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
+                    {Number(day.slice(8, 10))}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {people.map((person) => (
+                <tr key={person.id} className="border-b border-line">
+                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left text-sm font-medium text-ink">{person.fullName}</th>
+                  {days.map((day) => {
+                    const cell = cells.get(`${person.id}|${day}`)
+                    const code = cell?.cellCode ?? null
+                    const layer = layerOf(day)
+                    const locked = code === 'FER' || code === 'AUS' || !manage || layer === 'closed' || (layer === 'rectify' && !editPast)
+                    const allowed = new Set<string>(manualCellCodes(person.defaultShift))
+                    const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                    const mark = code === 'FER' || code === 'AUS' ? CELL_LABEL[code] : layer === 'closed' ? 'Folha fechada' : cell?.rectified ? 'Retificado' : undefined
+                    return (
+                      <td
+                        key={day}
+                        title={mark}
+                        className={`h-9 w-9 p-0 text-center ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
+                      >
+                        {locked ? (
+                          <span className="font-medium tabular-nums">{code ?? '—'}</span>
+                        ) : (
+                          <>
+                            <span className="hidden font-medium print:inline">{code ?? ''}</span>
+                            <select
+                              aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
+                              className="h-9 w-full bg-transparent text-center text-xs font-medium text-current print:hidden"
+                              value={code ?? ''}
+                              disabled={pending}
+                              onChange={(event) => {
+                                const next = event.target.value as CellCode
+                                if (!next) return
+                                choose(person.id, day, next)
+                              }}
+                            >
+                              {code ? null : <option value="">—</option>}
+                              {code && !allowed.has(code) ? <option value={code}>{code}</option> : null}
+                              {manualCellCodes(person.defaultShift).map((item) => (
+                                <option key={item} value={item}>
+                                  {item}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              {FOOT.map((code) => (
+                <tr key={code} className="border-t border-pine text-pine">
+                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
+                  {days.map((day) => {
+                    const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
+                    return (
+                      <td key={day} className="h-9 text-center font-semibold tabular-nums">
+                        {total}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tfoot>
+          </table>
+        </div>
+      ) : null}
+      <PrintSignatures />
       {board && board.swaps.length > 0 ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Trocas</h3>
           <DataTable columns={swaps} rows={board.swaps} density="compact" />
         </div>
       ) : null}
       {manage && board ? (
-        <Btn tone="neutral" onClick={() => setSwapOpen(true)}>
-          Propor troca
-        </Btn>
+        <div data-print-hide>
+          <Btn tone="neutral" onClick={() => setSwapOpen(true)}>
+            Propor troca
+          </Btn>
+        </div>
       ) : null}
-      <Sheet open={open} title="Marcar turno" side="right" onClose={() => setOpen(false)}>
-        {board ? (
+      <Sheet open={draft !== null} title="Motivo da alteração" side="right" onClose={() => setDraft(null)}>
+        {draft ? (
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              if (!staffId || !workDate) {
-                setNotice({ tone: 'danger', text: 'escolha o colaborador e a data' })
+              if (reason.trim().length === 0) {
+                setNotice({ tone: 'danger', text: 'indique o motivo' })
                 return
               }
-              setPending(true)
-              setNotice(null)
-              void edit({ data: { year, month, staffId, workDate, cellCode, reason } })
-                .then((result) => {
-                  if (!result.ok) {
-                    setNotice({ tone: 'danger', text: result.message })
-                    return
-                  }
-                  setBoard(result.board)
-                  setOpen(false)
-                  setReason('')
-                  setNotice({ tone: 'success', text: 'Turno marcado.' })
-                })
-                .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
-                .finally(() => setPending(false))
+              commit(draft, reason)
             }}
           >
             <FormStack>
-              <SelectField label="Colaborador" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                <option value="">Escolha o colaborador</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
-              <Field label="Data" type="date" value={workDate} onChange={(event) => setWorkDate(event.target.value)} />
-              <SelectField label="Turno" value={cellCode} onChange={(event) => setCellCode(event.target.value as CellCode)}>
-                {CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {CELL_LABEL[code]}
-                  </option>
-                ))}
-              </SelectField>
+              <p className="text-sm text-ink">
+                {draftName}, {formatIsoDate(draft.workDate)}, {CELL_LABEL[draft.cellCode]}.
+              </p>
               <Field label="Motivo" value={reason} onChange={(event) => setReason(event.target.value)} />
               <Btn type="submit" disabled={pending}>
                 Guardar

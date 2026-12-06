@@ -215,6 +215,12 @@ export type ShiftSwapView = {
   status: SwapStatus
 }
 
+export type HomeHeading = {
+  name: string
+  taxId: string | null
+  logoUrl: string | null
+}
+
 export type ScaleBoard = {
   year: number
   month: number
@@ -222,7 +228,9 @@ export type ScaleBoard = {
   periodStart: string
   periodEnd: string
   retroactiveDays: number
-  staff: { id: string; fullName: string; active: boolean }[]
+  closedDates: string[]
+  home: HomeHeading | null
+  staff: { id: string; fullName: string; active: boolean; defaultShift: ShiftCode | null }[]
   cells: ScaleCellView[]
   swaps: ShiftSwapView[]
 }
@@ -319,6 +327,7 @@ export type AttendanceBoard = {
   divergences: DivergenceView[]
   staff: { id: string; fullName: string; active: boolean }[]
   salaryVisible: boolean
+  home: HomeHeading | null
 }
 
 export type TenantAttendanceResult = {

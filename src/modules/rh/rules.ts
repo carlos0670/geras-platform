@@ -192,6 +192,25 @@ export function scaleEditLayer(input: {
   return 'rectify'
 }
 
+const OPEN_MANUAL = ['M', 'T', 'N', 'D', 'G', 'DSR', 'DSC'] as const
+export type ManualCell = (typeof OPEN_MANUAL)[number]
+
+export function manualCellCodes(defaultShift: string | null): readonly ManualCell[] {
+  if (defaultShift === 'M' || defaultShift === 'T' || defaultShift === 'N' || defaultShift === 'D') {
+    return [defaultShift, 'DSR', 'DSC']
+  }
+  return OPEN_MANUAL
+}
+
+export function assertManualCell(defaultShift: string | null, nextCode: string, previousCode: string | null): void {
+  if (previousCode === 'FER' || previousCode === 'AUS' || nextCode === 'FER' || nextCode === 'AUS') {
+    throw new HttpError(400, 'férias e ausências não se alteram na escala')
+  }
+  if (!manualCellCodes(defaultShift).some((code) => code === nextCode)) {
+    throw new HttpError(400, 'esse turno não está no horário deste colaborador')
+  }
+}
+
 export function plannedMinutes(cellCode: string | null): number {
   if (cellCode && WORK_SHIFTS.has(cellCode)) return 8 * 60
   return 0
