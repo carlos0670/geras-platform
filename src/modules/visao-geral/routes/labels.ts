@@ -37,11 +37,13 @@ export function personKindLabel(kind: ShiftMovement['personKind']): string {
   return 'Visita'
 }
 
-export function movementLabel(closedAt: string | null): string {
+export function movementLabel(personKind: ShiftMovement['personKind'], closedAt: string | null): string {
+  if (personKind === 'resident') return closedAt ? 'Voltou' : 'Fora'
   return closedAt ? 'Saiu' : 'No lar'
 }
 
-export function movementTone(closedAt: string | null): StatusTone {
+export function movementTone(personKind: ShiftMovement['personKind'], closedAt: string | null): StatusTone {
+  if (personKind === 'resident') return closedAt ? 'success' : 'warn'
   return closedAt ? 'neutral' : 'brand'
 }
 

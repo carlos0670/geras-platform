@@ -139,6 +139,20 @@ export async function lockResident(tx: Transaction, facilityId: string, resident
   return rows.length === 1 ? rows[0]! : null
 }
 
+export async function countActiveResidentsByRoom(
+  facilityId: string,
+): Promise<Array<{ room_id: string; total: number }>> {
+  return query(
+    { facilityId },
+    `SELECT room_id, COUNT(*)::int AS total
+     FROM residents
+     WHERE facility_id = $1
+       AND room_id IS NOT NULL
+       AND status IN ('ativo', 'internado')
+     GROUP BY room_id`,
+  )
+}
+
 export async function lockOccupantIds(tx: Transaction, facilityId: string, roomId: string): Promise<string[]> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,

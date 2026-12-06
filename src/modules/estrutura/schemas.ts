@@ -17,6 +17,7 @@ export type EquipmentStatus = z.infer<typeof equipmentStatusSchema>
 export type OrderStatus = z.infer<typeof orderStatusSchema>
 export type OrderPriority = z.infer<typeof orderPrioritySchema>
 export type { RoomStatus }
+export type MapRoomStatus = RoomStatus | 'parcial'
 
 export const saveEquipmentSchema = z.strictObject({
   id: uuidSchema.nullable(),
@@ -77,7 +78,7 @@ export type MapRoom = {
   code: string
   roomTypeName: string
   capacity: number
-  status: RoomStatus
+  status: MapRoomStatus
   equipment: EquipmentPin[]
   openOrders: number
 }

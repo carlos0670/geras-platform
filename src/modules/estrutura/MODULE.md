@@ -28,6 +28,7 @@ A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo
 
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - `gestao.readStructureReference({ facilityId })` — pisos e quartos, sem permissão `config.*`
+- `clinica.countActiveResidentsByRoom({ facilityId })` — utentes ativos por quarto, sem ficha
 - `financeiro.readMaintenanceCatalog({ facilityId })` — artigos e fornecedores, sem permissão `financeiro.*`
 - `financeiro.recordStockIssueForTenant` — baixa de stock e custo em cêntimos
 - `financeiro.openPayableForTenant` — conta a pagar do prestador
@@ -44,4 +45,5 @@ A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo
 - Não há SQL às tabelas da gestão nem do financeiro. A leitura de pisos usa `readStructureReference`.
 - A ordem nasce `aberta`, passa a `em_curso` e daí a `concluida` ou `cancelada`. Sem piso, quarto ou equipamento, a abertura é recusada.
 - Dinheiro fica em cêntimos. A interface mostra euros e a ocupação em percentagem. Datas em português. Sem nomes de permissões nem identificadores visíveis.
+- A ocupação conta utentes ativos ou internados sobre a lotação. Quarto cheio fica ocupado; com vaga, parcial.
 - Prova: `tests/invariants/adr-0005-estrutura.test.ts`.

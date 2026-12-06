@@ -4,6 +4,7 @@ import { requirePermission, type Principal } from '../../core/auth/require-permi
 import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
+import { countActiveResidentsByRoom } from '../clinica/service.ts'
 import { openPayableForTenant, readMaintenanceCatalog, recordStockIssueForTenant } from '../financeiro/service.ts'
 import { readStructureReference, type StructureReference } from '../gestao/service.ts'
 import {
@@ -31,6 +32,7 @@ import {
   equipmentStatusOnComplete,
   equipmentStatusOnOpen,
   equipmentStatusOnStart,
+  lodgingRoomStatus,
   occupancyBps,
   placeLabel,
 } from './rules.ts'
@@ -183,22 +185,37 @@ function resolveOrderTarget(
   return { floorId, roomId, equipmentId: input.equipmentId }
 }
 
-function toMap(reference: StructureReference, equipment: EquipmentRow[], orders: OrderRow[]): MapBoard {
+function toMap(
+  reference: StructureReference,
+  equipment: EquipmentRow[],
+  orders: OrderRow[],
+  occupants: Readonly<Record<string, number>>,
+): MapBoard {
   const open = orders.filter((order) => order.status === 'aberta' || order.status === 'em_curso')
   let occupiedRooms = 0
   let lodgingRooms = 0
+  let occupiedBeds = 0
+  let lodgingBeds = 0
   const floors = reference.floors.map((floor) => {
     const rooms = reference.rooms
       .filter((room) => room.floorId === floor.id)
       .map((room) => {
-        if (room.allowsResidents && room.status !== 'inativo') lodgingRooms += 1
-        if (room.allowsResidents && room.status === 'ocupado') occupiedRooms += 1
+        const active = room.allowsResidents ? (occupants[room.id] ?? 0) : 0
+        const lodging = room.allowsResidents && room.status !== 'inativo'
+        if (lodging) {
+          lodgingRooms += 1
+          const beds = Number.isSafeInteger(room.capacity) && room.capacity > 0 ? room.capacity : 0
+          lodgingBeds += beds
+          const staying = Number.isSafeInteger(active) && active > 0 ? active : 0
+          if (staying > 0) occupiedRooms += 1
+          occupiedBeds += staying
+        }
         return {
           id: room.id,
           code: room.code,
           roomTypeName: room.roomTypeName,
           capacity: room.capacity,
-          status: room.status,
+          status: lodgingRoomStatus(room.status, room.allowsResidents, room.capacity, active),
           equipment: equipment
             .filter((item) => item.room_id === room.id)
             .map((item) => ({ name: item.name, status: asEquipmentStatus(item.status) })),
@@ -217,7 +234,7 @@ function toMap(reference: StructureReference, equipment: EquipmentRow[], orders:
       openOrders: open.filter((order) => order.floor_id === floor.id && !order.room_id).length,
     }
   })
-  return { floors, occupiedRooms, lodgingRooms, occupancyBps: occupancyBps(occupiedRooms, lodgingRooms) }
+  return { floors, occupiedRooms, lodgingRooms, occupancyBps: occupancyBps(occupiedBeds, lodgingBeds) }
 }
 
 function toEquipmentBoard(reference: StructureReference, rows: EquipmentRow[]): EquipmentBoard {
@@ -268,12 +285,14 @@ function toOrderLine(row: OrderRow, reference: StructureReference, equipment: Eq
 }
 
 async function loadMap(facilityId: string): Promise<MapBoard> {
-  const [reference, equipment, orders] = await Promise.all([
+  // ADR-0001: a ocupação lê a contagem pública da clínica, sem ficha.
+  const [reference, equipment, orders, occupants] = await Promise.all([
     readStructureReference({ facilityId }),
     listEquipment(facilityId),
     listOrders(facilityId),
+    countActiveResidentsByRoom({ facilityId }),
   ])
-  return toMap(reference, equipment, orders)
+  return toMap(reference, equipment, orders, occupants)
 }
 
 async function loadEquipment(facilityId: string): Promise<EquipmentBoard> {

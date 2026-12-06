@@ -15,6 +15,7 @@ A ficha guarda NIF, SNS, documento, tipo, quarto e familiares, com um responsáv
 
 ## 4. Contrato Público (`service.ts`)
 - `listResidentsForTenant` / `readResidentFileForTenant` — ficha, familiares e responsável financeiro do lar
+- `countActiveResidentsByRoom` — utentes ativos ou internados por quarto; só a contagem
 - `recordFieldCareForTenant` — ocorrência idempotente e alerta; o chamador valida `pda.record.create`
 - `listResidents` / `saveResident` / `setResidentWatch` — fichas da sessão
 - `readNursing` / `prescribeMed` / `administerMed` / `refuseMed` / `removeMed` / `recordVitals` — enfermaria
@@ -32,6 +33,7 @@ A ficha guarda NIF, SNS, documento, tipo, quarto e familiares, com um responsáv
 - Sem sessão `work`, `/clinica` vai para `/login`. Sem `clinica.*`, a rota responde 403. A aba segue a permissão.
 - Cada escrita valida uma permissão atómica, filtra `facility_id` da sessão e, com vários efeitos, corre em transação com `writeAudit`.
 - Quartos, tipos, modo SOAP e limiares leem-se por `readClinicalReference`. Não há SQL às tabelas da gestão.
+- A contagem por quarto não devolve nomes nem ficha. Alta e óbito ficam de fora.
 - Piso sem alojamento e quarto sem vaga recusam admissão. Familiares exigem um responsável financeiro.
 - Medicação removida fica no histórico. Sinais e palavras críticas abrem alerta. A temperatura da UI converte-se para décimos sem float.
 - SOAP formal: rascunho, assinada, validada. Simplificado: rascunho, publicada. Depois disso, só adenda.

@@ -67,6 +67,7 @@ import {
 import {
   approveHandoverRow,
   clearFinancialFlags,
+  countActiveResidentsByRoom as countResidentsByRoom,
   deleteActiveMed,
   deleteFamiliesExcept,
   insertAddendum,
@@ -262,6 +263,19 @@ async function loadBoard(facilityId: string): Promise<ResidentBoard> {
 export async function listResidentsForTenant(ctx: TenantContext): Promise<ResidentBoard> {
   // ADR-0002: a ficha pública usa só o facilityId do contexto.
   return loadBoard(requireFacilityId(ctx))
+}
+
+export async function countActiveResidentsByRoom(ctx: TenantContext): Promise<Record<string, number>> {
+  // ADR-0001: só a contagem por quarto. Sem nomes nem ficha clínica.
+  // ADR-0002: o facility_id sai do contexto, nunca de um identificador no corpo.
+  const rows = await countResidentsByRoom(requireFacilityId(ctx))
+  const counts: Record<string, number> = {}
+  for (const row of rows) {
+    const total = Number(row.total)
+    if (!row.room_id || !Number.isSafeInteger(total) || total <= 0) continue
+    counts[row.room_id] = total
+  }
+  return counts
 }
 
 export async function readResidentFileForTenant(ctx: TenantContext, residentId: string): Promise<ResidentFile | null> {

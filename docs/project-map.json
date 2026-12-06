@@ -95,7 +95,7 @@
       "id": "mod_estrutura",
       "nome": "Instalações & Manutenção",
       "rota": "/estrutura",
-      "implementacao": "Mapa de pisos e ocupação, ordens de manutenção e equipamentos. Lê pisos por readStructureReference. Baixa stock com recordStockIssueForTenant e abre conta a pagar com openPayableForTenant.",
+      "implementacao": "Mapa de pisos e ocupação, ordens de manutenção e equipamentos. Lê pisos por readStructureReference e a ocupação por countActiveResidentsByRoom. Baixa stock com recordStockIssueForTenant e abre conta a pagar com openPayableForTenant.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0001",
@@ -108,6 +108,10 @@
         "maintenance_orders"
       ],
       "conecta_com": [
+        {
+          "destino": "mod_clinica",
+          "acao": "contagem de utentes ativos por quarto, sem ficha clínica"
+        },
         {
           "destino": "mod_financeiro",
           "acao": "baixa de insumos e contas a pagar de prestadores"

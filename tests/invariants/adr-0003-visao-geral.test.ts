@@ -7,6 +7,7 @@ import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { currentShift as clinicalShift } from '../../src/modules/clinica/rules.ts'
 import { formatCelsius, formatEuros, formatIsoDate, formatPercent, formatPtDateTime } from '../../src/modules/visao-geral/routes/display-units.ts'
+import { movementLabel, movementTone } from '../../src/modules/visao-geral/routes/labels.ts'
 import { composeShiftBoard, currentShift } from '../../src/modules/visao-geral/rules.ts'
 import type { ShiftSources } from '../../src/modules/visao-geral/schemas.ts'
 import { readShiftPanel } from '../../src/modules/visao-geral/service.ts'
@@ -86,6 +87,22 @@ test('ADR-0003: a visão geral valida a permissão e não cruza repositórios', 
   assert.equal(formatPercent(7500), '75%')
   assert.equal(formatPercent(0), '0%')
   assert.equal(formatCelsius(378), '37,8')
+  assert.match(page, /movementLabel\(row\.personKind, row\.closedAt\)/)
+  assert.match(page, /movementTone\(row\.personKind, row\.closedAt\)/)
+  assert.equal(movementLabel('resident', null), 'Fora')
+  assert.equal(movementTone('resident', null), 'warn')
+  assert.equal(movementLabel('resident', '2026-12-05T10:00:00.000Z'), 'Voltou')
+  assert.equal(movementTone('resident', '2026-12-05T10:00:00.000Z'), 'success')
+  assert.equal(movementLabel('staff', null), 'No lar')
+  assert.equal(movementTone('staff', null), 'brand')
+  assert.equal(movementLabel('staff', '2026-12-05T11:00:00.000Z'), 'Saiu')
+  assert.equal(movementTone('staff', '2026-12-05T11:00:00.000Z'), 'neutral')
+  assert.equal(movementLabel('visitor', null), 'No lar')
+  assert.equal(movementLabel('visitor', '2026-12-05T11:00:00.000Z'), 'Saiu')
+  assert.equal(movementTone('visitor', '2026-12-05T11:00:00.000Z'), 'neutral')
+  assert.equal(movementLabel('family', null), 'No lar')
+  assert.equal(movementLabel('family', '2026-12-05T11:00:00.000Z'), 'Saiu')
+  assert.equal(movementTone('family', null), 'brand')
   assert.equal(formatIsoDate('2026-12-05'), '05/12/2026')
   assert.match(formatPtDateTime('2026-12-05T15:30:00.000Z'), /^05\/12\/2026 /)
   const morning = new Date('2026-12-05T08:30:00.000Z')
