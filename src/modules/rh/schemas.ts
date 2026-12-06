@@ -257,7 +257,15 @@ export type ScaleBoard = {
   retroactiveDays: number
   closedDates: string[]
   home: HomeHeading | null
-  staff: { id: string; fullName: string; active: boolean; defaultShift: ShiftCode | null }[]
+  staff: {
+    id: string
+    fullName: string
+    active: boolean
+    defaultShift: ShiftCode | null
+    jobTitle: string | null
+    roleName: string
+    isCaregiver: boolean
+  }[]
   cells: ScaleCellView[]
   swaps: ShiftSwapView[]
 }

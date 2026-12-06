@@ -1630,11 +1630,16 @@ export async function readRhReference(ctx: TenantContext): Promise<RhReference> 
     nightShiftEnd: config.nightShiftEnd,
     overtimeDestination: config.overtimeDestination,
     holidays: holidays.map((row) => ({ date: row.holiday_date, name: row.name })),
-    roles: roles.map((row) => ({
-      id: row.id,
-      name: row.name,
-      admin: row.code === 'admin',
-    })),
+    roles: roles.map((row) => {
+      // ADR-0003: cuidador sai das permissões atómicas, já carregadas por listAccessRoleRows.
+      const perms = new Set(permissionList(row.permissions))
+      return {
+        id: row.id,
+        name: row.name,
+        admin: row.code === 'admin',
+        caregiver: perms.has('pda.record.create') && !perms.has('clinica.nursing.view'),
+      }
+    }),
   }
 }
 

@@ -21,7 +21,7 @@ A ficha (`config.facility.manage`) grava dados, quatro cores, logótipo, feriado
 - `readClinicalSettings` / `saveClinicalSettings` — modo SOAP e limiares, com auditoria na gravação
 - `readClinicalReference(ctx)` — modo SOAP, limiares, quartos e tipos de utente por `{ facilityId }`, sem permissão `config.*`
 - `readRhConfig` / `saveRhConfig` — corte, janela, destino e aprovadores de horas extra, com auditoria na gravação
-- `readRhReference(ctx)` — corte, tolerância, janela, destino, feriados e perfis por `{ facilityId }`, sem permissão `config.*`
+- `readRhReference(ctx)` — corte, tolerância, janela, destino, feriados e perfis por `{ facilityId }`, sem permissão `config.*`; o perfil marca cuidador com `pda.record.create` e sem `clinica.nursing.view`
 - `readFinanceReference(ctx)` — série de faturação, matriz, extras e pisos por `{ facilityId }`, sem permissão `config.*`
 - `readStructureReference(ctx)` — pisos e quartos (código, lotação e estado) por `{ facilityId }`, sem permissão `config.*`
 - `readAccessProfiles` / `saveAccessProfile` / `removeAccessProfile` — perfis editáveis, com auditoria na gravação

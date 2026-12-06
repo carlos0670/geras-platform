@@ -23,6 +23,7 @@ import {
   proposeShiftSwap,
   acceptShiftSwap,
   readAttendance,
+  readScale,
   recordAttendanceForTenant,
   recordManualAttendance,
   requestVacation,
@@ -71,6 +72,18 @@ test('ADR-0003: RH valida permissão, corte e revogação antes da escrita', () 
     assert.ok(body.indexOf('withTransaction') < body.indexOf('writeAudit'), name)
   }
   assert.equal(/role\s*===|job_function\s*===/.test(service + repo), false)
+  const loadScale = service.slice(service.indexOf('async function loadScale'), service.indexOf('export async function readScale'))
+  assert.match(loadScale, /jobTitle: row\.job_title/)
+  assert.match(loadScale, /roleName: role\?\.name \?\? ''/)
+  assert.match(loadScale, /isCaregiver: role\?\.caregiver === true/)
+  assert.equal(/job_title\s*===|role\.name\s*===/.test(loadScale), false)
+  assert.match(reference, /perms\.has\('pda\.record\.create'\) && !perms\.has\('clinica\.nursing\.view'\)/)
+  const panel = source('src/modules/rh/routes/ScalePanel.tsx')
+  assert.equal(/role\s*===|job_function\s*===/.test(panel), false)
+  assert.match(panel, /Cuidadores manhã/)
+  assert.match(panel, /Cuidadores tarde/)
+  assert.match(panel, /Cuidadores noite/)
+  assert.match(panel, /Cuidadores rotativos/)
   assert.match(source('src/ui/nav.ts'), /to: '\/rh'[\s\S]*routed: true/)
   assert.match(source('src/routes/login.tsx'), /firstAccessiblePath/)
   assert.match(source('src/routes/rh.tsx'), /RhPage/)
@@ -120,7 +133,19 @@ after(async () => {
 test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
   const pool = getPool()
   const probe = randomBytes(4).toString('hex')
-  const ids = { managerRole: '', viewerRole: '', manager: '', viewer: '', ana: '', bruno: '', carla: '' }
+  const ids = {
+    managerRole: '',
+    viewerRole: '',
+    caregiverRole: '',
+    nursingRole: '',
+    manager: '',
+    viewer: '',
+    ana: '',
+    bruno: '',
+    carla: '',
+    dina: '',
+    elsa: '',
+  }
 
   const insertRole = async (code: string, name: string, permissions: string[]) => {
     const role = await pool.query<{ id: string }>(
@@ -232,6 +257,53 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       baseSalaryCents: null,
     })
     ids.carla = carlaBoard.staff.find((person) => person.fullName === `Carla ${probe}`)!.id
+    ids.caregiverRole = await insertRole(`aad_${probe}`, 'Apoio de prova', ['pda.record.create'])
+    ids.nursingRole = await insertRole(`gab_${probe}`, 'Gabinete de prova', ['pda.record.create', 'clinica.nursing.view'])
+    const dinaBoard = await saveStaff(manager.token, {
+      ...anaInput,
+      roleId: ids.caregiverRole,
+      badgeCode: `DIN-${probe}`,
+      fullName: `Dina ${probe}`,
+      username: `dina.${probe}`,
+      jobTitle: 'Receção',
+      defaultShift: 'N' as const,
+      vacationLeft: 0,
+      baseSalaryCents: null,
+    })
+    ids.dina = dinaBoard.staff.find((person) => person.fullName === `Dina ${probe}`)!.id
+    const elsaBoard = await saveStaff(manager.token, {
+      ...anaInput,
+      roleId: ids.nursingRole,
+      badgeCode: `ELS-${probe}`,
+      fullName: `Elsa ${probe}`,
+      username: `elsa.${probe}`,
+      jobTitle: 'Cuidador de prova',
+      defaultShift: 'G' as const,
+      vacationLeft: 0,
+      baseSalaryCents: null,
+    })
+    ids.elsa = elsaBoard.staff.find((person) => person.fullName === `Elsa ${probe}`)!.id
+    const scale = await readScale(manager.token, { year: 2027, month: 1 })
+    const listed = await readRhReference({ facilityId: FACILITY_ID })
+    const caregiverProfile = listed.roles.find((item) => item.id === ids.caregiverRole)
+    const nursingProfile = listed.roles.find((item) => item.id === ids.nursingRole)
+    const dina = scale.staff.find((person) => person.id === ids.dina)
+    const elsa = scale.staff.find((person) => person.id === ids.elsa)
+    const anaOnScale = scale.staff.find((person) => person.id === ana.id)
+    assert.equal(caregiverProfile?.caregiver, true)
+    assert.equal(nursingProfile?.caregiver, false)
+    assert.ok(dina)
+    assert.ok(elsa)
+    assert.ok(anaOnScale)
+    assert.equal(dina.jobTitle, 'Receção')
+    assert.equal(dina.roleName, caregiverProfile?.name)
+    assert.equal(dina.isCaregiver, true)
+    assert.equal(elsa.jobTitle, 'Cuidador de prova')
+    assert.equal(elsa.roleName, nursingProfile?.name)
+    assert.equal(elsa.isCaregiver, false)
+    assert.equal(anaOnScale.jobTitle, anaInput.jobTitle)
+    assert.equal(anaOnScale.roleName.length > 0, true)
+    assert.equal(anaOnScale.isCaregiver, false)
     const foreignList = await listStaffForTenant({ facilityId: OTHER_ID })
     assert.equal(foreignList.staff.some((person) => person.fullName === anaInput.fullName), false)
     assert.equal(foreignList.staff.some((person) => person.fullName === `Alheio ${probe}`), true)
@@ -443,7 +515,7 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
     const admin = await pool.query<{ active: boolean }>(`SELECT active FROM staff WHERE id = $1`, [ADMIN_ID])
     assert.equal(admin.rows[0]?.active, true)
   } finally {
-    const staffIds = [ids.manager, ids.viewer, ids.ana, ids.bruno, ids.carla].filter((id) => id)
+    const staffIds = [ids.manager, ids.viewer, ids.ana, ids.bruno, ids.carla, ids.dina, ids.elsa].filter((id) => id)
     if (staffIds.length > 0) {
       await pool.query(`DELETE FROM timesheet_adjustments WHERE facility_id = $1 AND (staff_id = ANY($2::uuid[]) OR created_by = ANY($2::uuid[]))`, [
         FACILITY_ID,
@@ -474,7 +546,7 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
       await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
     }
-    const roleIds = [ids.managerRole, ids.viewerRole].filter((id) => id)
+    const roleIds = [ids.managerRole, ids.viewerRole, ids.caregiverRole, ids.nursingRole].filter((id) => id)
     if (roleIds.length > 0) {
       await pool.query(`DELETE FROM role_permissions WHERE facility_id = $1 AND role_id = ANY($2::uuid[])`, [FACILITY_ID, roleIds])
       await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, roleIds])
