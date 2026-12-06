@@ -53,6 +53,31 @@ function scaleTabs(staff: readonly ScalePerson[]): ScaleTab[] {
   return [...tabs, ...functions]
 }
 
+function peopleIn(tab: ScaleTab | null): ScalePerson[] {
+  if (!tab) return []
+  const seen = new Set<string>()
+  const rows: ScalePerson[] = []
+  for (const person of tab.people) {
+    if (!person.active) continue
+    if (seen.has(person.id)) continue
+    seen.add(person.id)
+    rows.push(person)
+  }
+  rows.sort((left, right) => left.fullName.localeCompare(right.fullName, 'pt'))
+  return rows
+}
+
+function activeFootCodes(
+  rows: readonly ScalePerson[],
+  days: readonly string[],
+  cells: ReadonlyMap<string, ScaleBoard['cells'][number]>,
+): CellCode[] {
+  if (rows.length === 0) return []
+  return FOOT.filter((code) =>
+    rows.some((person) => days.some((day) => cells.get(`${person.id}|${day}`)?.cellCode === code)),
+  )
+}
+
 const CELL_TONE: Record<CellCode, string> = {
   M: 'bg-pine-subtle text-pine',
   T: 'bg-sand text-ink',
@@ -95,6 +120,9 @@ export function ScalePanel({
   const [reason, setReason] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [tabId, setTabId] = useState('care:M')
+  const [printOpen, setPrintOpen] = useState(false)
+  const [printMode, setPrintMode] = useState<'single' | 'aggregate'>('single')
+  const [printTabIds, setPrintTabIds] = useState<string[]>([])
   const [swapOpen, setSwapOpen] = useState(false)
   const [staffId, setStaffId] = useState('')
   const [colleagueId, setColleagueId] = useState('')
@@ -191,7 +219,10 @@ export function ScalePanel({
   const cells = new Map((board?.cells ?? []).map((cell) => [`${cell.staffId}|${cell.workDate}`, cell]))
   const tabs = board ? scaleTabs(board.staff) : []
   const activeTab = tabs.find((tab) => tab.id === tabId) ?? tabs[0] ?? null
-  const people = [...(activeTab?.people ?? [])].sort((left, right) => left.fullName.localeCompare(right.fullName, 'pt'))
+  const people = peopleIn(activeTab)
+  const footCodes = activeFootCodes(people, days, cells)
+  const nonEmptyTabs = tabs.filter((tab) => peopleIn(tab).length > 0)
+  const aggregateTabs = nonEmptyTabs.filter((tab) => printTabIds.includes(tab.id))
 
   function layerOf(workDate: string): ScaleLayer {
     return scaleEditLayer({
@@ -212,6 +243,21 @@ export function ScalePanel({
     commit({ staffId, workDate, cellCode }, '')
   }
 
+  function openPrintOptions() {
+    setPrintTabIds((current) => {
+      const valid = current.filter((id) => nonEmptyTabs.some((tab) => tab.id === id))
+      return valid.length > 0 ? valid : nonEmptyTabs.map((tab) => tab.id)
+    })
+    setPrintOpen(true)
+  }
+
+  function triggerPrint() {
+    setPrintOpen(false)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => window.print())
+    })
+  }
+
   const draftName = board?.staff.find((person) => person.id === draft?.staffId)?.fullName ?? ''
 
   return (
@@ -219,7 +265,11 @@ export function ScalePanel({
       <ScalePrintStyle />
       <PrintMasthead home={board?.home ?? null} />
       <p className="hidden text-base font-semibold text-pine capitalize print:block">
-        {activeTab ? `${monthLabel(year, month)} — ${activeTab.label}` : monthLabel(year, month)}
+        {printMode === 'aggregate'
+          ? `${monthLabel(year, month)} — Escala agregada`
+          : activeTab
+            ? `${monthLabel(year, month)} — ${activeTab.label}`
+            : monthLabel(year, month)}
       </p>
       {notice ? (
         <div data-print-hide>
@@ -244,7 +294,7 @@ export function ScalePanel({
         </label>
         <div className="flex flex-wrap items-center gap-2">
           {board ? <StatusBadge tone={board.status === 'publicado' ? 'brand' : 'neutral'}>{board.status === 'publicado' ? 'Publicado' : 'Rascunho'}</StatusBadge> : null}
-          <Btn tone="neutral" onClick={() => window.print()}>
+          <Btn tone="neutral" onClick={openPrintOptions}>
             Imprimir escala
           </Btn>
           {manage ? (
@@ -293,6 +343,7 @@ export function ScalePanel({
           <div className="flex flex-wrap gap-2" data-print-hide>
             {tabs.map((tab) => {
               const selected = tab.id === activeTab?.id
+              const count = peopleIn(tab).length
               const tone = selected
                 ? 'border-pine bg-pine-subtle text-pine font-medium'
                 : 'border-line bg-sand text-ink hover:bg-sand-muted'
@@ -300,94 +351,187 @@ export function ScalePanel({
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={selected}
                   className={`rounded-lg border px-3 py-1.5 text-sm tabular-nums ${tone}`}
                   onClick={() => setTabId(tab.id)}
                 >
-                  {tab.label} ({tab.people.length})
+                  {tab.label} ({count})
                 </button>
               )
             })}
           </div>
-          <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0">
-          <table className="w-max min-w-full border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-line text-mist">
-                <th className="sticky left-0 z-20 min-w-44 bg-sand px-2 text-left font-semibold">Colaborador</th>
-                {days.map((day) => (
-                  <th key={day} className="w-9 min-w-9 px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
-                    <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
-                    {Number(day.slice(8, 10))}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((person) => (
-                <tr key={person.id} className="border-b border-line">
-                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left text-sm font-medium text-ink">{person.fullName}</th>
-                  {days.map((day) => {
-                    const cell = cells.get(`${person.id}|${day}`)
-                    const code = cell?.cellCode ?? null
-                    const layer = layerOf(day)
-                    const locked = code === 'FER' || code === 'AUS' || !manage || layer === 'closed' || (layer === 'rectify' && !editPast)
-                    const allowed = new Set<string>(manualCellCodes(person.defaultShift))
-                    const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
-                    const mark = code === 'FER' || code === 'AUS' ? CELL_LABEL[code] : layer === 'closed' ? 'Folha fechada' : cell?.rectified ? 'Retificado' : undefined
-                    return (
-                      <td
-                        key={day}
-                        title={mark}
-                        className={`h-9 w-9 p-0 text-center ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
-                      >
-                        {locked ? (
-                          <span className="font-medium tabular-nums">{code ?? '—'}</span>
-                        ) : (
-                          <>
-                            <span className="hidden font-medium print:inline">{code ?? ''}</span>
-                            <select
-                              aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
-                              className="h-9 w-full bg-transparent text-center text-xs font-medium text-current print:hidden"
-                              value={code ?? ''}
-                              disabled={pending}
-                              onChange={(event) => {
-                                const next = event.target.value as CellCode
-                                if (!next) return
-                                choose(person.id, day, next)
-                              }}
-                            >
-                              {code ? null : <option value="">—</option>}
-                              {code && !allowed.has(code) ? <option value={code}>{code}</option> : null}
-                              {manualCellCodes(person.defaultShift).map((item) => (
-                                <option key={item} value={item}>
-                                  {item}
-                                </option>
-                              ))}
-                            </select>
-                          </>
-                        )}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              {FOOT.map((code) => (
-                <tr key={code} className="border-t border-pine text-pine">
-                  <th className="sticky left-0 z-10 h-9 bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
-                  {days.map((day) => {
-                    const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
-                    return (
-                      <td key={day} className="h-9 text-center font-semibold tabular-nums">
-                        {total}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tfoot>
-          </table>
-          </div>
+          {people.length === 0 ? (
+            <div className={printMode === 'aggregate' ? 'print:hidden' : undefined}>
+              <Notice tone="warn">Sem colaboradores ativos neste turno ou função.</Notice>
+            </div>
+          ) : (
+            <div
+              className={`max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0 ${printMode === 'aggregate' ? 'print:hidden' : ''}`}
+            >
+              <table
+                key={activeTab?.id ?? 'escala'}
+                className="w-full table-fixed border-separate border-spacing-0 text-xs"
+                style={{ minWidth: `calc(10rem + ${days.length} * 1.95rem)` }}
+              >
+                <thead>
+                  <tr className="text-mist">
+                    <th className="sticky left-0 z-20 w-40 border-b border-line bg-sand px-2 text-left font-semibold">Colaborador</th>
+                    {days.map((day) => {
+                      const dow = weekdayIndex(day)
+                      const weekend = dow === 0 || dow === 6
+                      return (
+                        <th
+                          key={day}
+                          className={`border-b border-line px-0 py-1.5 text-center text-xs leading-none font-semibold tabular-nums ${weekend ? 'bg-sand-muted text-ink' : ''}`}
+                        >
+                          <span className="block uppercase">{WEEK[dow]}</span>
+                          {Number(day.slice(8, 10))}
+                        </th>
+                      )
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {people.map((person) => (
+                    <tr key={person.id} className="h-9">
+                      <th className="sticky left-0 z-10 h-9 w-40 overflow-hidden border-b border-line bg-sand px-2 text-left text-sm font-medium text-ellipsis whitespace-nowrap text-ink">
+                        {person.fullName}
+                      </th>
+                      {days.map((day) => {
+                        const cell = cells.get(`${person.id}|${day}`)
+                        const code = cell?.cellCode ?? null
+                        const layer = layerOf(day)
+                        const locked = code === 'FER' || code === 'AUS' || !manage || layer === 'closed' || (layer === 'rectify' && !editPast)
+                        const allowed = new Set<string>(manualCellCodes(person.defaultShift))
+                        const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                        const mark = code === 'FER' || code === 'AUS' ? CELL_LABEL[code] : layer === 'closed' ? 'Folha fechada' : cell?.rectified ? 'Retificado' : undefined
+                        return (
+                          <td
+                            key={day}
+                            title={mark}
+                            className={`relative h-9 overflow-hidden border-b border-line p-0 text-center align-middle ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
+                          >
+                            {locked ? (
+                              <span className="font-medium tabular-nums">{code ?? '—'}</span>
+                            ) : (
+                              <>
+                                <span className="hidden font-medium print:inline">{code ?? ''}</span>
+                                <select
+                                  aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
+                                  className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent px-0 text-center text-xs font-medium text-current print:hidden"
+                                  value={code ?? ''}
+                                  disabled={pending}
+                                  onChange={(event) => {
+                                    const next = event.target.value as CellCode
+                                    if (!next) return
+                                    choose(person.id, day, next)
+                                  }}
+                                >
+                                  {code ? null : <option value="">—</option>}
+                                  {code && !allowed.has(code) ? <option value={code}>{code}</option> : null}
+                                  {manualCellCodes(person.defaultShift).map((item) => (
+                                    <option key={item} value={item}>
+                                      {item}
+                                    </option>
+                                  ))}
+                                </select>
+                              </>
+                            )}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+                {footCodes.length > 0 ? (
+                  <tfoot>
+                    {footCodes.map((code) => (
+                      <tr key={code} className="h-9 text-pine">
+                        <th className="sticky left-0 z-10 h-9 w-40 border-t border-pine bg-sand px-2 text-left font-semibold">
+                          {CELL_LABEL[code]}
+                        </th>
+                        {days.map((day) => {
+                          const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
+                          return (
+                            <td key={day} className="h-9 border-t border-pine text-center font-semibold tabular-nums">
+                              {total}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tfoot>
+                ) : null}
+              </table>
+            </div>
+          )}
+          {printMode === 'aggregate' && aggregateTabs.length > 0 ? (
+            <div className="hidden print:flex print:flex-col print:gap-5">
+              {aggregateTabs.map((tab) => {
+                const tabPeople = peopleIn(tab)
+                const tabFoot = activeFootCodes(tabPeople, days, cells)
+                return (
+                  <section key={tab.id} className="scale-print-block flex flex-col gap-1.5">
+                    <h3 className="text-sm font-semibold text-pine">
+                      {tab.label} ({tabPeople.length})
+                    </h3>
+                    <table className="w-full table-fixed border-separate border-spacing-0 border border-line text-xs">
+                      <thead>
+                        <tr className="text-mist">
+                          <th className="w-40 border-b border-line bg-sand px-2 py-1 text-left font-semibold">Colaborador</th>
+                          {days.map((day) => (
+                            <th key={day} className="border-b border-line px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
+                              <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
+                              {Number(day.slice(8, 10))}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tabPeople.map((person) => (
+                          <tr key={person.id} className="h-7">
+                            <th className="w-40 overflow-hidden border-b border-line bg-sand px-2 text-left font-medium text-ellipsis whitespace-nowrap text-ink">
+                              {person.fullName}
+                            </th>
+                            {days.map((day) => {
+                              const cell = cells.get(`${person.id}|${day}`)
+                              const code = cell?.cellCode ?? null
+                              const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                              return (
+                                <td key={day} className={`h-7 border-b border-line p-0 text-center align-middle font-medium tabular-nums ${tone}`}>
+                                  {code ?? ''}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                      {tabFoot.length > 0 ? (
+                        <tfoot>
+                          {tabFoot.map((code) => (
+                            <tr key={code} className="h-7 text-pine">
+                              <th className="w-40 border-t border-pine bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
+                              {days.map((day) => {
+                                const total = tabPeople.reduce(
+                                  (count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0),
+                                  0,
+                                )
+                                return (
+                                  <td key={day} className="h-7 border-t border-pine text-center font-semibold tabular-nums">
+                                    {total}
+                                  </td>
+                                )
+                              })}
+                            </tr>
+                          ))}
+                        </tfoot>
+                      ) : null}
+                    </table>
+                  </section>
+                )
+              })}
+            </div>
+          ) : null}
         </>
       ) : null}
       <PrintSignatures />
@@ -473,6 +617,89 @@ export function ScalePanel({
             </FormStack>
           </form>
         ) : null}
+      </Sheet>
+      <Sheet open={printOpen} title="Imprimir escala" side="right" onClose={() => setPrintOpen(false)}>
+        <FormStack>
+          <p className="text-sm text-mist">
+            Escolha se pretende imprimir apenas a aba atual ou agregar várias funções na mesma folha A4 horizontal (quando couber, cada uma com o seu cabeçalho e espaçamento).
+          </p>
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink">
+              <input
+                type="radio"
+                name="scalePrintMode"
+                checked={printMode === 'single'}
+                onChange={() => setPrintMode('single')}
+              />
+              Apenas a aba atual ({activeTab?.label ?? 'Escala'})
+            </label>
+            <label className="flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink">
+              <input
+                type="radio"
+                name="scalePrintMode"
+                checked={printMode === 'aggregate'}
+                onChange={() => setPrintMode('aggregate')}
+              />
+              Agregar funções na mesma folha (se couber)
+            </label>
+          </div>
+          {printMode === 'aggregate' ? (
+            <div className="flex flex-col gap-2 rounded-xl border border-line bg-paper p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold tracking-wider text-mist uppercase">Funções a incluir</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-pine hover:underline"
+                    onClick={() => setPrintTabIds(nonEmptyTabs.map((tab) => tab.id))}
+                  >
+                    Todas
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs text-mist hover:underline"
+                    onClick={() => setPrintTabIds([])}
+                  >
+                    Limpar
+                  </button>
+                </div>
+              </div>
+              {nonEmptyTabs.length === 0 ? (
+                <p className="text-xs text-mist">Sem funções com colaboradores ativos.</p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {nonEmptyTabs.map((tab) => {
+                    const checked = printTabIds.includes(tab.id)
+                    return (
+                      <label key={tab.id} className="flex items-center gap-2 text-sm text-ink">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          className="size-4 rounded border-line"
+                          onChange={() =>
+                            setPrintTabIds((prev) =>
+                              prev.includes(tab.id) ? prev.filter((id) => id !== tab.id) : [...prev, tab.id],
+                            )
+                          }
+                        />
+                        <span>
+                          {tab.label} ({peopleIn(tab).length})
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
+          <Btn
+            type="button"
+            disabled={printMode === 'aggregate' && aggregateTabs.length === 0}
+            onClick={triggerPrint}
+          >
+            Imprimir A4
+          </Btn>
+        </FormStack>
       </Sheet>
     </div>
   )

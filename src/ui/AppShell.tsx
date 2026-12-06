@@ -86,12 +86,14 @@ export function AppShell({
   staff,
   permissions,
   mode = 'work',
+  wide = false,
   children,
 }: {
   facility: WorkFacility
   staff: WorkStaff
   permissions: readonly Permission[]
   mode?: 'work' | 'pda'
+  wide?: boolean
   children?: ReactNode
 }) {
   const router = useRouter()
@@ -209,7 +211,7 @@ export function AppShell({
             </Btn>
           </div>
         </header>
-        <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">{children}</div>
+        <div className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 md:px-8`}>{children}</div>
       </div>
     </div>
   )
