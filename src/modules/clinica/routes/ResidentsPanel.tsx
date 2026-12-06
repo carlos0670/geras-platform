@@ -12,7 +12,7 @@ import { readDraft, writeDraft } from './draft.ts'
 import { formatIsoDate } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { residentLabel, residentTone } from './labels.ts'
-import { loadResidentsFn, saveResidentFn, setWatchFn } from './clinica-fns.ts'
+import { loadResidentPharmacyFn, loadResidentsFn, saveResidentFn, setWatchFn } from './clinica-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 
@@ -109,6 +109,8 @@ export function ResidentsPanel({
   watchResident: boolean
 }) {
   const load = useServerFn(loadResidentsFn)
+  const loadPharmacy = useServerFn(loadResidentPharmacyFn)
+  const [pharmacy, setPharmacy] = useState<string[]>([])
   const save = useServerFn(saveResidentFn)
   const watch = useServerFn(setWatchFn)
   const [board, setBoard] = useState<ResidentBoard | null>(null)
@@ -116,6 +118,22 @@ export function ResidentsPanel({
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
   const [familySeq, setFamilySeq] = useState(1)
+
+  useEffect(() => {
+    const residentId = editor?.id
+    if (!residentId) {
+      setPharmacy([])
+      return
+    }
+    let active = true
+    void loadPharmacy({ data: { residentId } }).then((result) => {
+      if (!active || !result.ok) return
+      setPharmacy(result.lines.map((line) => `${line.itemName}${line.low ? ' · stock baixo' : ''}`))
+    })
+    return () => {
+      active = false
+    }
+  }, [editor?.id, loadPharmacy])
 
   useEffect(() => {
     let active = true
@@ -278,6 +296,7 @@ export function ResidentsPanel({
             }}
           >
             <FormStack>
+              {pharmacy.length > 0 ? <p className="text-sm text-mist">Farmácia: {pharmacy.join(', ')}</p> : null}
               <Field label="Nome" name="fullName" value={editor.fullName} disabled={!writeResident} onChange={(event) => update({ ...editor, fullName: event.target.value })} />
               <Field label="Tratamento" name="title" value={editor.title} disabled={!writeResident} onChange={(event) => update({ ...editor, title: event.target.value })} />
               <div className="grid gap-4 md:grid-cols-2">

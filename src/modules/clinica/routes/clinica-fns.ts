@@ -1,4 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
+import { z } from 'zod'
+import { readResidentPharmacyForTenant } from '../../financeiro/service.ts'
 import { getCookie, setResponseStatus } from '@tanstack/react-start/server'
 import { HttpError } from '../../../core/auth/http-error.ts'
 import { SESSION_COOKIE } from '../../../core/auth/session-middleware.ts'
@@ -63,6 +65,26 @@ export const loadClinicaRouteFn = createServerFn({ method: 'GET' }).handler(asyn
   }
   return { access: 'allowed' as const, context }
 })
+
+const residentLookupSchema = z.strictObject({
+  residentId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+})
+
+export const loadResidentPharmacyFn = createServerFn({ method: 'GET' })
+  .validator(residentLookupSchema)
+  .handler(async ({ data }) => {
+    try {
+      const context = await loadWorkContext(token())
+      if (!context.authenticated) {
+        setResponseStatus(401)
+        return { ok: false as const, status: 401 as const, message: 'sessão em falta' }
+      }
+      const lines = await readResidentPharmacyForTenant({ facilityId: context.facility.id }, data.residentId)
+      return { ok: true as const, lines }
+    } catch (error) {
+      return failure(error)
+    }
+  })
 
 export const loadResidentsFn = createServerFn({ method: 'GET' }).handler(async () => {
   try {

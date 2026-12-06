@@ -12,15 +12,17 @@ A mensalidade sai da matriz quarto × tipo, com override manual motivado. A fatu
 - `ADR-0003`
 - `ADR-0005`
 - `ADR-0006`
+- `ADR-0008`
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
-`contract_templates`, `resident_contracts`, `invoices`, `invoice_lines`, `resident_charges`, `payments`, `suppliers`, `supply_items`, `purchase_requests`, `purchase_request_items`, `supplier_bills`, `stock_movements`.
+`contract_templates`, `resident_contracts`, `invoices`, `invoice_lines`, `resident_charges`, `payments`, `suppliers`, `supply_items`, `purchase_requests`, `purchase_request_items`, `supplier_bills`, `stock_movements`, `resident_inventory`, `resident_inventory_movements`.
 
 ## 4. Contrato Público (`service.ts`)
 - `readTemplates` / `saveTemplate` — modelos de contrato
 - `readContracts` / `saveContract` — contratos do utente
 - `readBilling` / `saveCharge` / `cancelOpenCharge` / `prepareDraft` / `issueInvoice` / `issueFromContract` / `registerPayment` / `issueCreditNote` / `notifyInvoice` / `syncOverdue` — faturação
-- `readStock` / `saveItem` / `consumeStock` / `adjustStock` — stock
+- `readStock` / `saveItem` / `consumeStock` / `adjustStock` / `issueResidentStock` — stock interno e saída para utente
+- `receiveResidentGoods` / `changeResidentStock` / `readResidentPharmacyForTenant` — farmácia do utente (família, farmácia do utente, farmácia do lar)
 - `recordStockIssueForTenant` — baixa de stock para instalações; devolve o custo em cêntimos, depois da permissão do chamador
 - `readMaintenanceCatalog({ facilityId })` — artigos ativos e fornecedores, sem permissão `financeiro.*`
 - `readPurchases` / `saveSupplier` / `createPurchase` / `submitPurchase` / `approvePurchase` / `rejectPurchase` / `cancelPurchase` / `registerSupplierBill` / `paySupplierBill` — compras
@@ -43,4 +45,6 @@ A mensalidade sai da matriz quarto × tipo, com override manual motivado. A fatu
 - Fatura emitida não se apaga. A anulação gera nota de crédito. O pagamento e o movimento de stock também não se apagam.
 - Rascunho passa a emitida. Emitida passa a parcial, paga, atraso ou anulada. Pedido passa a pendente, depois aprovado ou rejeitado, e aprovado passa a faturado.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
-- Prova: `tests/invariants/adr-0005-financeiro.test.ts`.
+- O artigo tem âmbito interno, utente ou misto. A saída `saida_utente` pode abrir um lançamento na conta do utente na mesma transação.
+- A farmácia do utente entra por família sem cobrança, por farmácia em nome do utente com reembolso, ou por farmácia em nome do lar com conta a pagar e, se pedido, lançamento na conta. Consumo e acerto não apagam movimentos. Quantidade no mínimo ou abaixo aparece como stock baixo.
+- Prova: `tests/invariants/adr-0005-financeiro.test.ts` e `tests/invariants/adr-0008-stock-utentes.test.ts`.
