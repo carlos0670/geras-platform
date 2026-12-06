@@ -5,6 +5,7 @@ import { after, test } from 'node:test'
 import { HttpError } from '../../src/core/auth/http-error.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
+import { countActiveResidentsByRoom, saveResident } from '../../src/modules/clinica/service.ts'
 import { formatEuros, formatPercent } from '../../src/modules/estrutura/routes/display-units.ts'
 import {
   addCents,
@@ -12,9 +13,11 @@ import {
   equipmentStatusOnComplete,
   equipmentStatusOnOpen,
   equipmentStatusOnStart,
+  lodgingRoomStatus,
   occupancyBps,
   placeLabel,
 } from '../../src/modules/estrutura/rules.ts'
+import { readShiftPanel } from '../../src/modules/visao-geral/service.ts'
 import {
   cancelOrder,
   completeOrder,
@@ -98,6 +101,32 @@ test('ADR-0005: instalações guardam cêntimos, respeitam a fronteira e mostram
   assert.equal(equipmentStatusOnStart('avariado'), 'em_manutencao')
   assert.equal(equipmentStatusOnComplete('em_manutencao'), 'operacional')
   assert.equal(occupancyBps(1, 2), 5_000)
+  assert.equal(lodgingRoomStatus('ocupado', true, 2, 0), 'disponivel')
+  assert.equal(lodgingRoomStatus('disponivel', true, 2, 1), 'parcial')
+  assert.equal(lodgingRoomStatus('disponivel', true, 2, 2), 'ocupado')
+  assert.equal(lodgingRoomStatus('em_manutencao', true, 2, 1), 'em_manutencao')
+  assert.equal(lodgingRoomStatus('inativo', true, 1, 1), 'inativo')
+  assert.equal(lodgingRoomStatus('ocupado', false, 1, 1), 'ocupado')
+  let filledRooms = 0
+  let filledBeds = 0
+  for (let index = 0; index < 10; index += 1) {
+    assert.equal(lodgingRoomStatus('disponivel', true, 2, 2), 'ocupado')
+    filledRooms += 1
+    filledBeds += 2
+  }
+  assert.equal(filledRooms, 10)
+  assert.equal(filledBeds, 20)
+  assert.equal(occupancyBps(filledBeds, 20), 10_000)
+  assert.match(service, /from '\.\.\/clinica\/service\.ts'/)
+  assert.match(service, /countActiveResidentsByRoom\(\{ facilityId \}\)/)
+  const countSql = sliceFn(source('src/modules/clinica/repo.ts'), 'countActiveResidentsByRoom')
+  assert.match(countSql, /facility_id = \$1/)
+  assert.match(countSql, /status IN \('ativo', 'internado'\)/)
+  assert.match(countSql, /GROUP BY room_id/)
+  assert.equal(/full_name|tax_id|health_number|birth_date|\bnotes\b/.test(countSql), false)
+  const countFn = sliceFn(source('src/modules/clinica/service.ts'), 'countActiveResidentsByRoom')
+  assert.match(countFn, /requireFacilityId/)
+  assert.equal(/full_name|tax_id|health_number|\bnotes\b/.test(countFn), false)
   assert.equal(placeLabel({ floorLabel: 'P1 · Alojamento', roomCode: '101', equipmentName: 'Caldeira' }), 'Caldeira · P1 · Alojamento · Quarto 101')
   assert.equal(formatEuros(3_650), '36,50 €')
   assert.equal(formatPercent(5_000), '50%')
@@ -114,6 +143,7 @@ test('ADR-0005: instalações guardam cêntimos, respeitam a fronteira e mostram
     assert.equal(panel.includes('parseFloat'), false, file)
   }
   assert.match(source('src/modules/estrutura/routes/MapaPanel.tsx'), /formatPercent/)
+  assert.match(source('src/modules/estrutura/routes/labels.ts'), /Parcial/)
   assert.match(source('src/modules/estrutura/routes/OrdensPanel.tsx'), /formatEuros/)
   assert.match(source('src/modules/estrutura/routes/OrdensPanel.tsx'), /<Sheet/)
   assert.match(source('src/modules/estrutura/routes/EquipamentosPanel.tsx'), /<Btn/)
@@ -277,10 +307,11 @@ test('ADR-0002: o mapa, a ordem e o equipamento ficam no lar da sessão', async 
     const floorView = map.floors.find((item) => item.id === ids.floor)
     assert.ok(floorView)
     assert.equal(floorView.rooms.length, 2)
-    assert.equal(map.occupiedRooms, 1)
+    assert.equal(floorView.rooms.every((room) => room.status === 'disponivel'), true)
+    assert.equal(map.occupiedRooms, 0)
     assert.equal(map.lodgingRooms, 2)
-    assert.equal(map.occupancyBps, 5_000)
-    assert.equal(formatPercent(map.occupancyBps), '50%')
+    assert.equal(map.occupancyBps, 0)
+    assert.equal(formatPercent(map.occupancyBps), '0%')
     assert.equal(map.floors.some((item) => item.equipment.some((piece) => piece.name === `Caldeira alheia ${probe}`)), false)
 
     const saved = await saveEquipment(keeperSession.token, {
@@ -410,6 +441,214 @@ test('ADR-0002: o mapa, a ordem e o equipamento ficam no lar da sessão', async 
     if (ids.room) await pool.query(`DELETE FROM rooms WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.room])
     if (ids.spareRoom) await pool.query(`DELETE FROM rooms WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.spareRoom])
     if (ids.roomType) await pool.query(`DELETE FROM room_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.roomType])
+    if (ids.floor) await pool.query(`DELETE FROM floors WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floor])
+    if (ids.floorType) await pool.query(`DELETE FROM floor_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floorType])
+    await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
+  }
+})
+
+test('ADR-0001: admitir utentes atualiza o mapa e a visão geral sem ficha clínica', async () => {
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  const secretName = `Utente secreto ${probe}`
+  const secretTax = `NIF${probe}`
+  const secretHealth = `SNS${probe}`
+  const secretNote = `nota clinica ${probe}`
+  const altaName = `Alta secreta ${probe}`
+  const ids = {
+    writerRole: '',
+    readerRole: '',
+    writer: '',
+    reader: '',
+    floorType: '',
+    floor: '',
+    roomType: '',
+    residentType: '',
+    rooms: [] as string[],
+  }
+  const hidden = [secretName, secretTax, secretHealth, secretNote, altaName]
+
+  try {
+    await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
+    await pool.query(`INSERT INTO facilities (id, name) VALUES ($1, 'Outro Lar Ocupação')`, [OTHER_ID])
+
+    const writerRole = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Admissão ocupação', FALSE) RETURNING id`,
+      [FACILITY_ID, `ow${probe}`],
+    )
+    ids.writerRole = writerRole.rows[0]!.id
+    const readerRole = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Mapa ocupação', FALSE) RETURNING id`,
+      [FACILITY_ID, `or${probe}`],
+    )
+    ids.readerRole = readerRole.rows[0]!.id
+    await pool.query(`INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'clinica.resident.write')`, [
+      FACILITY_ID,
+      ids.writerRole,
+    ])
+    for (const permission of ['dashboard.view', 'estrutura.floors.view']) {
+      await pool.query(`INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, $3)`, [
+        FACILITY_ID,
+        ids.readerRole,
+        permission,
+      ])
+    }
+
+    const writer = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.writerRole, `OW${probe}`, `Admissão ${probe}`],
+    )
+    ids.writer = writer.rows[0]!.id
+    const reader = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.readerRole, `OR${probe}`, `Leitura ${probe}`],
+    )
+    ids.reader = reader.rows[0]!.id
+
+    const floorType = await pool.query<{ id: string }>(
+      `INSERT INTO floor_types (facility_id, name, allows_residents) VALUES ($1, $2, TRUE) RETURNING id`,
+      [FACILITY_ID, `Alojamento duplo ${probe}`],
+    )
+    ids.floorType = floorType.rows[0]!.id
+    const floor = await pool.query<{ id: string }>(
+      `INSERT INTO floors (facility_id, floor_type_id, code, name) VALUES ($1, $2, $3, 'Piso duplo') RETURNING id`,
+      [FACILITY_ID, ids.floorType, `D${probe.slice(0, 6)}`],
+    )
+    ids.floor = floor.rows[0]!.id
+    const roomType = await pool.query<{ id: string }>(
+      `INSERT INTO room_types (facility_id, name, default_capacity) VALUES ($1, $2, 2) RETURNING id`,
+      [FACILITY_ID, `Duplo ${probe}`],
+    )
+    ids.roomType = roomType.rows[0]!.id
+    const residentType = await pool.query<{ id: string }>(
+      `INSERT INTO resident_types (facility_id, name, active) VALUES ($1, $2, TRUE) RETURNING id`,
+      [FACILITY_ID, `Residente ${probe}`],
+    )
+    ids.residentType = residentType.rows[0]!.id
+    for (let index = 0; index < 10; index += 1) {
+      const room = await pool.query<{ id: string }>(
+        `INSERT INTO rooms (facility_id, floor_id, room_type_id, code, capacity, status)
+         VALUES ($1, $2, $3, $4, 2, 'disponivel') RETURNING id`,
+        [FACILITY_ID, ids.floor, ids.roomType, `D${probe}${index}`],
+      )
+      ids.rooms.push(room.rows[0]!.id)
+    }
+
+    const writerSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.writer, area: 'work' })
+    const readerSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.reader, area: 'work' })
+    const empty = await readMap(readerSession.token)
+    const emptyFloor = empty.floors.find((item) => item.id === ids.floor)
+    assert.ok(emptyFloor)
+    assert.equal(emptyFloor.rooms.length, 10)
+    assert.equal(emptyFloor.rooms.every((room) => room.status === 'disponivel'), true)
+    assert.equal(empty.occupiedRooms, 0)
+    assert.equal(empty.lodgingRooms, 10)
+    assert.equal(empty.occupancyBps, 0)
+
+    const admit = async (roomId: string, fullName: string, status: 'ativo' | 'internado' | 'alta', clinical: boolean) => {
+      const saved = await saveResident(writerSession.token, {
+        id: null,
+        fullName,
+        title: '',
+        birthDate: clinical ? '1938-04-02' : '',
+        taxId: clinical ? secretTax : '',
+        healthNumber: clinical ? secretHealth : '',
+        idDocument: '',
+        admittedOn: '2026-12-01',
+        status,
+        dischargedOn: status === 'alta' ? '2026-12-02' : '',
+        roomId,
+        residentTypeId: ids.residentType,
+        notes: clinical ? secretNote : '',
+        families: [],
+      })
+      return saved.residents.find((item) => item.fullName === fullName)
+    }
+
+    const first = await admit(ids.rooms[0]!, secretName, 'ativo', true)
+    assert.ok(first)
+    const partial = await readMap(readerSession.token)
+    assert.equal(partial.floors.find((item) => item.id === ids.floor)?.rooms.find((room) => room.id === ids.rooms[0])?.status, 'parcial')
+    assert.equal(partial.occupiedRooms, 1)
+    assert.equal(partial.occupancyBps, occupancyBps(1, 20))
+
+    for (let index = 0; index < 10; index += 1) {
+      const roomId = ids.rooms[index]!
+      if (index === 0) await admit(roomId, `Utente ${probe}-0-b`, 'ativo', false)
+      else {
+        await admit(roomId, `Utente ${probe}-${index}-a`, 'ativo', false)
+        await admit(roomId, `Utente ${probe}-${index}-b`, index === 9 ? 'internado' : 'ativo', false)
+      }
+    }
+    await admit(ids.rooms[0]!, altaName, 'alta', false)
+    await pool.query(
+      `INSERT INTO residents (facility_id, room_id, full_name, status, notes) VALUES ($1, $2, $3, 'ativo', $4)`,
+      [OTHER_ID, ids.rooms[0], `Alheio ${probe}`, secretNote],
+    )
+
+    const counts = await countActiveResidentsByRoom({ facilityId: FACILITY_ID })
+    for (const roomId of ids.rooms) assert.equal(counts[roomId], 2)
+    assert.equal(Object.keys(counts).length, 10)
+    assert.equal(hidden.some((token) => JSON.stringify(counts).includes(token)), false)
+
+    const map = await readMap(readerSession.token)
+    const floorView = map.floors.find((item) => item.id === ids.floor)
+    assert.ok(floorView)
+    assert.equal(floorView.rooms.every((room) => room.status === 'ocupado'), true)
+    assert.equal(map.occupiedRooms, 10)
+    assert.equal(map.lodgingRooms, 10)
+    assert.equal(map.occupancyBps, 10_000)
+    assert.equal(formatPercent(map.occupancyBps), '100%')
+    const stored = await pool.query<{ status: string }>(`SELECT status FROM rooms WHERE facility_id = $1 AND id = $2`, [
+      FACILITY_ID,
+      ids.rooms[0],
+    ])
+    assert.equal(stored.rows[0]?.status, 'disponivel')
+    const mapText = JSON.stringify(map)
+    assert.equal(hidden.some((token) => mapText.includes(token)), false)
+    assert.equal(mapText.includes(`Alheio ${probe}`), false)
+
+    const panel = await readShiftPanel(readerSession.token, new Date('2026-12-05T10:00:00.000Z'))
+    const occupancy = panel.kpis.find((item) => item.label === 'Ocupação')
+    assert.deepEqual(occupancy, { label: 'Ocupação', kind: 'bps', value: 10_000, detail: '10 de 10 quartos' })
+    const panelText = JSON.stringify(panel)
+    assert.equal(hidden.some((token) => panelText.includes(token)), false)
+    assert.equal(panelText.includes('clinica.'), false)
+    assert.equal(panelText.includes('estrutura.'), false)
+
+    await pool.query(`UPDATE residents SET status = 'alta', discharged_on = DATE '2026-12-03' WHERE facility_id = $1 AND id = $2`, [
+      FACILITY_ID,
+      first.id,
+    ])
+    const later = await readMap(readerSession.token)
+    assert.equal(later.floors.find((item) => item.id === ids.floor)?.rooms.find((room) => room.id === ids.rooms[0])?.status, 'parcial')
+    assert.equal(later.occupiedRooms, 10)
+    assert.equal(later.lodgingRooms, 10)
+    assert.equal(later.occupancyBps, occupancyBps(19, 20))
+    const laterPanel = await readShiftPanel(readerSession.token, new Date('2026-12-05T10:00:00.000Z'))
+    assert.deepEqual(laterPanel.kpis.find((item) => item.label === 'Ocupação'), {
+      label: 'Ocupação',
+      kind: 'bps',
+      value: occupancyBps(19, 20),
+      detail: '10 de 10 quartos',
+    })
+    assert.equal(hidden.some((token) => JSON.stringify(later).includes(token)), false)
+  } finally {
+    await pool.query(`DELETE FROM residents WHERE full_name LIKE $1`, [`%${probe}%`])
+    const staffIds = [ids.writer, ids.reader].filter(Boolean)
+    if (staffIds.length > 0) {
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+    }
+    const roleIds = [ids.writerRole, ids.readerRole].filter(Boolean)
+    if (roleIds.length > 0) {
+      await pool.query(`DELETE FROM role_permissions WHERE role_id = ANY($1::uuid[])`, [roleIds])
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, roleIds])
+    }
+    if (ids.rooms.length > 0) await pool.query(`DELETE FROM rooms WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, ids.rooms])
+    if (ids.roomType) await pool.query(`DELETE FROM room_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.roomType])
+    if (ids.residentType) await pool.query(`DELETE FROM resident_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.residentType])
     if (ids.floor) await pool.query(`DELETE FROM floors WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floor])
     if (ids.floorType) await pool.query(`DELETE FROM floor_types WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, ids.floorType])
     await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])

@@ -1,5 +1,5 @@
 import { HttpError } from '../../core/auth/http-error.ts'
-import type { EquipmentStatus, OrderStatus } from './schemas.ts'
+import type { EquipmentStatus, MapRoomStatus, OrderStatus, RoomStatus } from './schemas.ts'
 
 export const MAX_CENTS = 10_000_000_000
 
@@ -62,6 +62,20 @@ export function placeLabel(input: {
     (part): part is string => Boolean(part),
   )
   return parts.length > 0 ? parts.join(' · ') : 'Sem local'
+}
+
+export function lodgingRoomStatus(
+  structural: RoomStatus,
+  allowsResidents: boolean,
+  capacity: number,
+  activeResidents: number,
+): MapRoomStatus {
+  if (!allowsResidents || structural === 'inativo' || structural === 'em_manutencao') return structural
+  const active = Number.isSafeInteger(activeResidents) && activeResidents > 0 ? activeResidents : 0
+  if (active === 0) return 'disponivel'
+  const beds = Number.isSafeInteger(capacity) && capacity > 0 ? capacity : 0
+  if (beds > 0 && active < beds) return 'parcial'
+  return 'ocupado'
 }
 
 export function occupancyBps(occupied: number, lodging: number): number {

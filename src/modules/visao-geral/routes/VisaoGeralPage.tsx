@@ -55,7 +55,9 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
     {
       key: 'estado',
       header: 'Estado',
-      cell: (row) => <StatusBadge tone={movementTone(row.closedAt)}>{movementLabel(row.closedAt)}</StatusBadge>,
+      cell: (row) => (
+        <StatusBadge tone={movementTone(row.personKind, row.closedAt)}>{movementLabel(row.personKind, row.closedAt)}</StatusBadge>
+      ),
     },
   ]
 

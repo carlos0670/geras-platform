@@ -1,16 +1,18 @@
 import type { StatusTone } from '../../../ui/StatusBadge.tsx'
-import type { EquipmentStatus, OrderPriority, OrderStatus, RoomStatus } from '../schemas.ts'
+import type { EquipmentStatus, MapRoomStatus, OrderPriority, OrderStatus } from '../schemas.ts'
 
-export function roomStatusLabel(status: RoomStatus): string {
+export function roomStatusLabel(status: MapRoomStatus): string {
   if (status === 'disponivel') return 'Disponível'
   if (status === 'ocupado') return 'Ocupado'
+  if (status === 'parcial') return 'Parcial'
   if (status === 'em_manutencao') return 'Em manutenção'
   return 'Inativo'
 }
 
-export function roomStatusTone(status: RoomStatus): StatusTone {
+export function roomStatusTone(status: MapRoomStatus): StatusTone {
   if (status === 'disponivel') return 'success'
   if (status === 'ocupado') return 'brand'
+  if (status === 'parcial') return 'warn'
   if (status === 'em_manutencao') return 'warn'
   return 'neutral'
 }
