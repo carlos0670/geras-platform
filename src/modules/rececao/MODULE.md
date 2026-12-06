@@ -7,6 +7,8 @@ Portaria, visitas e canal familiar. Não altera a ficha clínica, a folha de pon
 
 A visita percorre pedido, aprovado ou recusado, entrada e saída. A portaria abre a passagem de uma visita aprovada e, ao fechar, passa a visita a saída. A entrada sem marcação e a saída de utente nascem já em entrada, com a passagem no mesmo passo. O colaborador que entra ou sai pela portaria fica no ponto com origem `portaria`, pela função pública do RH. A mensagem familiar fica no canal; no WhatsApp entra também na caixa de saída.
 
+No ecrã escolhe-se o dia, para trás e para a frente. O filtro separa todos, colaboradores, utentes e visitas. Quem está fora fica em destaque, com a hora de saída e um aviso. A pesquisa sugere o nome e abre ou fecha a passagem num clique.
+
 ## 2. ADRs que Governam este Módulo
 - `ADR-0002`
 - `ADR-0003`

@@ -1,8 +1,13 @@
 import { z } from 'zod'
 
 const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/)
 const noteSchema = z.string().trim().max(300)
+
+export const gateLookupSchema = z.strictObject({
+  day: isoDate,
+})
 
 export const visitStatuses = ['pedido', 'aprovado', 'recusado', 'entrou', 'saiu', 'cancelado'] as const
 export const visitKinds = ['visita', 'saida', 'walk_in'] as const
@@ -80,7 +85,9 @@ export type DirectoryPerson = {
 export type GateLine = {
   id: string
   personKind: PersonKind
+  personId: string | null
   personName: string
+  passDay: string
   openedAt: string
   closedAt: string | null
   note: string | null
