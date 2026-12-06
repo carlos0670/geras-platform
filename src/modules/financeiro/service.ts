@@ -1361,6 +1361,8 @@ async function requireResident(facilityId: string, residentId: string): Promise<
 export async function issueResidentStock(token: string | null, input: unknown): Promise<StockBoard> {
   const principal = await authorize(token, 'financeiro.stock.consume')
   const data = parseInput(issueResidentStockSchema, input)
+  // ADR-0003: lançar na conta do utente exige a permissão da cobrança, antes da transação.
+  if (data.chargeAccount === true) await authorize(token, 'financeiro.charge.manage')
   const facilityId = principal.facilityId
   await requireResident(facilityId, data.residentId)
   try {
@@ -1421,6 +1423,9 @@ export async function receiveResidentGoods(token: string | null, input: unknown)
   if (data.ownership === 'farmacia_lar' && !data.supplierId) throw new HttpError(400, 'indique o fornecedor')
   if (data.ownership === 'farmacia_lar' && !data.invoiceNumber.trim()) throw new HttpError(400, 'indique a fatura')
   const billing = data.ownership === 'familia' ? 'sem_cobranca' : data.chargeAccount ? (data.ownership === 'farmacia_utente' ? 'reembolso_utente' : 'fatura_lar') : 'sem_cobranca'
+  // ADR-0003: a conta a pagar e o lançamento na conta pedem a permissão própria, antes da transação.
+  if (data.ownership === 'farmacia_lar') await authorize(token, 'financeiro.bill.manage')
+  if (billing !== 'sem_cobranca') await authorize(token, 'financeiro.charge.manage')
   try {
     await withTransaction(async (tx) => {
       const current = await findPharmacy(tx, facilityId, {

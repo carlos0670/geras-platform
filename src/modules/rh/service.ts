@@ -1908,6 +1908,8 @@ export async function reviewAbsence(token: string | null, input: unknown): Promi
     await withTransaction(async (tx) => {
       const current = await lockAbsence(tx, principal.facilityId, data.absenceId)
       if (!current || current.status !== 'pendente') throw new HttpError(400, 'baixa não encontrada')
+      // ADR-0008: o colaborador não aprova a própria baixa.
+      if (current.staff_id === principal.staffId) throw new HttpError(403, 'não pode aprovar a própria baixa')
       const saved = await updateAbsence(tx, principal.facilityId, current.id, {
         startsOn: data.startsOn,
         endsOn: data.endsOn,

@@ -216,7 +216,7 @@
       "id": "mod_rh",
       "nome": "Equipa, Escala & Ponto",
       "rota": "/rh",
-      "implementacao": "Colaboradores, escala, férias, ponto e baixas. Lê corte, feriados e perfis por readRhReference. Expõe recordAttendanceForTenant à receção.",
+      "implementacao": "Colaboradores, escala, férias, ponto e baixas. A revisão recusa a própria baixa. Lê corte, feriados e perfis por readRhReference. Expõe recordAttendanceForTenant à receção.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0002",
@@ -261,7 +261,7 @@
       "id": "mod_financeiro",
       "nome": "Financeiro & Insumos",
       "rota": "/financeiro",
-      "implementacao": "Contratos, faturação, stock, farmácia do utente, compras e caixa. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Expõe baixa de stock e conta a pagar.",
+      "implementacao": "Contratos, faturação, stock, farmácia do utente, compras e caixa. O lançamento na conta e a fatura da farmácia do lar pedem a permissão própria antes da transação. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Expõe baixa de stock e conta a pagar.",
       "tipo": "modulo",
       "adrs": [
         "ADR-0002",
