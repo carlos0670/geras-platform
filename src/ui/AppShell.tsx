@@ -129,6 +129,12 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-paper text-ink">
+      <a
+        href="#conteudo-principal"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-pine focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-sand"
+      >
+        Saltar para o conteúdo principal
+      </a>
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-pine text-sand md:flex">
         <div className="flex h-14 items-center gap-2 px-4">
           {facility.logoUrl ? (
@@ -138,11 +144,11 @@ export function AppShell({
           )}
           <span className="truncate font-semibold">{facility.name}</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <nav aria-label="Navegação principal" className="min-h-0 flex-1 overflow-y-auto">
           {mode === 'work' ? (
             <NavList permissions={permissions} pathname={pathname} openTicketsCount={openTicketsCount} />
           ) : null}
-        </div>
+        </nav>
         {mode === 'work' ? <PdaShortcut permissions={permissions} pathname={pathname} /> : null}
         {mode === 'pda' ? (
           <div className="flex flex-col gap-1 p-3">
@@ -158,7 +164,7 @@ export function AppShell({
       </aside>
       <Sheet open={menuOpen} title="Menu" onClose={() => setMenuOpen(false)}>
         {mode === 'work' ? (
-          <>
+          <nav aria-label="Navegação principal">
             <NavList
               permissions={permissions}
               pathname={pathname}
@@ -166,7 +172,7 @@ export function AppShell({
               onNavigate={() => setMenuOpen(false)}
             />
             <PdaShortcut permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
-          </>
+          </nav>
         ) : (
           <div className="flex flex-col gap-1 px-3">
             <Link to="/pda" onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center text-sm text-sand">
@@ -180,7 +186,7 @@ export function AppShell({
       </Sheet>
       <div className="md:pl-64">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-sand px-4">
-          <button type="button" className="rounded-lg p-2 md:hidden" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>
+          <button type="button" className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>
             <Menu className="size-5" />
           </button>
           <span className="truncate font-medium">{facility.name}</span>
@@ -211,7 +217,9 @@ export function AppShell({
             </Btn>
           </div>
         </header>
-        <div className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 md:px-8`}>{children}</div>
+        <main id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 outline-none md:px-8`}>
+          {children}
+        </main>
       </div>
     </div>
   )

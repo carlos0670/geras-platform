@@ -5,6 +5,7 @@ import { AppShell } from '../ui/AppShell.tsx'
 import { Notice } from '../ui/Notice.tsx'
 
 export const Route = createFileRoute('/clinica')({
+  head: () => ({ meta: [{ title: 'Utentes e Clínica · G.E.R.A.S.' }] }),
   beforeLoad: async () => {
     const gate = await loadClinicaRouteFn()
     if (gate.access === 'anonymous') throw redirect({ to: '/login' })

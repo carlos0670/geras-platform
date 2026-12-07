@@ -20,7 +20,7 @@ export function Field({ label, hint, size = 'md', id, className = '', ...props }
       <span className="mb-1.5 block font-medium">{label}</span>
       <input
         id={fieldId}
-        className={`w-full rounded-lg border border-line bg-sand px-3 text-ink ${heights[size]} ${className}`}
+        className={`w-full rounded-lg border border-line bg-sand px-3 text-ink disabled:cursor-not-allowed disabled:bg-sand-muted disabled:opacity-70 ${heights[size]} ${className}`}
         {...props}
       />
       {hint ? <span className="mt-1.5 block text-mist">{hint}</span> : null}

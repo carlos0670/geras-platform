@@ -5,6 +5,7 @@ import { AppShell } from '../ui/AppShell.tsx'
 import { Notice } from '../ui/Notice.tsx'
 
 export const Route = createFileRoute('/configuracao')({
+  head: () => ({ meta: [{ title: 'Configuração do Lar · G.E.R.A.S.' }] }),
   beforeLoad: async () => {
     const gate = await loadConfigRoute()
     if (gate.access === 'anonymous') {

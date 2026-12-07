@@ -72,4 +72,14 @@
     color: var(--color-mist);
     opacity: 0.75;
   }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 60%, transparent);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }

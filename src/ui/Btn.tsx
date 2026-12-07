@@ -21,7 +21,7 @@ export function Btn({ size = 'md', tone = 'primary', className = '', type = 'but
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium ${sizes[size]} ${tones[tone]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${sizes[size]} ${tones[tone]} ${className}`}
       {...props}
     />
   )
