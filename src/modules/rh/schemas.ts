@@ -435,6 +435,11 @@ export type OwnAbsence = {
   status: AbsenceStatus
 }
 
+export type OwnHoliday = {
+  date: string
+  name: string
+}
+
 export type OwnDesk = {
   year: number
   month: number
@@ -446,4 +451,5 @@ export type OwnDesk = {
   attendance: OwnAttendance[]
   absences: OwnAbsence[]
   extraDates: string[]
+  holidays: OwnHoliday[]
 }

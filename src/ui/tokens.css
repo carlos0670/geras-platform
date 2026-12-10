@@ -33,6 +33,35 @@
   --color-success: #047857;
   --color-success-subtle: #ecfdf5;
 
+  /* Tokens semânticos de turnos e calendário pessoal */
+  --color-shift-morning-bg: #e6f4ec;
+  --color-shift-morning-fg: #1b4332;
+  --color-shift-morning-bd: #b7dfc7;
+
+  --color-shift-afternoon-bg: #fef0e1;
+  --color-shift-afternoon-fg: #9a4a0c;
+  --color-shift-afternoon-bd: #f3cfa6;
+
+  --color-shift-night-bg: #f1ecfa;
+  --color-shift-night-fg: #4c2d85;
+  --color-shift-night-bd: #d5c5f0;
+
+  --color-shift-off-bg: #f1f3f1;
+  --color-shift-off-fg: #53675a;
+  --color-shift-off-bd: #dbe4dc;
+
+  --color-shift-vacation-bg: #fef9db;
+  --color-shift-vacation-fg: #855a00;
+  --color-shift-vacation-bd: #eedc82;
+
+  --color-shift-justified-bg: #e8f1fa;
+  --color-shift-justified-fg: #1e4e79;
+  --color-shift-justified-bd: #b6d2ee;
+
+  --color-shift-absence-bg: #fdecec;
+  --color-shift-absence-fg: #9b1c1c;
+  --color-shift-absence-bd: #e59898;
+
   /* Raios e Dimensões */
   --radius-control: 0.5rem;
   --radius-card: 0.75rem;

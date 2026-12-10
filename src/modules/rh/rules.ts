@@ -216,6 +216,8 @@ export function dayAttendanceState(input: {
   hasClosedPunch: boolean
   absence: { status: string; kind: string } | null
   extraPending: boolean
+  workDate?: string
+  today?: string
 }): string {
   if (input.absence?.status === 'pendente') return 'Baixa pendente'
   if (input.absence?.status === 'aprovada') {
@@ -225,9 +227,15 @@ export function dayAttendanceState(input: {
     return 'Falta confirmada'
   }
   if (input.extraPending) return 'Extra pendente'
-  const working = input.cellCode === 'M' || input.cellCode === 'T' || input.cellCode === 'N' || input.cellCode === 'D' || input.cellCode === 'G'
-  if (working && !input.hasClosedPunch) return 'Sem pica (divergência)'
   if (input.hasClosedPunch) return 'Validado'
+  const working = input.cellCode === 'M' || input.cellCode === 'T' || input.cellCode === 'N' || input.cellCode === 'D' || input.cellCode === 'G'
+  if (working) {
+    if (input.workDate && input.today) {
+      if (input.workDate > input.today) return 'Agendado'
+      if (input.workDate === input.today) return 'Turno de hoje'
+    }
+    return 'Sem pica (divergência)'
+  }
   if (input.cellCode === 'FER') return 'Férias'
   if (input.cellCode === 'DSR' || input.cellCode === 'DSC') return 'Folga'
   return 'Sem registo'

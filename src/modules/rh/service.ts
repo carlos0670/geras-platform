@@ -1138,6 +1138,7 @@ function divergencesOf(
   overtime: OvertimeRow[],
   cells: CellRow[],
   absences: AbsenceRow[],
+  today: string,
 ): DivergenceView[] {
   const found: DivergenceView[] = []
   for (const row of attendance) {
@@ -1150,6 +1151,7 @@ function divergencesOf(
   }
   for (const cell of cells) {
     if (!WORK_CODES.has(cell.cell_code)) continue
+    if (cell.work_date >= today) continue
     const covered = attendance.some((row) => row.staff_id === cell.staff_id && row.work_date === cell.work_date && row.clock_out)
     if (covered) continue
     const approved = absenceCovers(absences, cell.staff_id, cell.work_date)
@@ -1219,7 +1221,7 @@ async function loadAttendance(
       row.attachment_id ? await readOwnedDocumentUrl({ facilityId }, row.attachment_id) : null,
     ))),
     closing: closing ? toClosing(closing, lines, salaryVisible) : null,
-    divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences),
+    divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences, todayLisbon()),
     staff: staff.filter((row) => row.active === true).map((row) => ({ id: row.id, fullName: row.full_name, active: true })),
     salaryVisible,
     home,
@@ -1811,7 +1813,7 @@ function clockIso(value: Date | string | null): string | null {
 
 async function ownDesk(facilityId: string, staffId: string, year: number, month: number): Promise<OwnDesk> {
   const bounds = monthBounds(year, month)
-  const [staffRows, cells, vacations, attendance, pinDefined, absences, overtime] = await Promise.all([
+  const [staffRows, cells, vacations, attendance, pinDefined, absences, overtime, reference] = await Promise.all([
     listStaffRows(facilityId),
     listCellsBetween(facilityId, bounds.start, bounds.end),
     listVacationRows(facilityId),
@@ -1819,6 +1821,7 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
     readPinDefined(facilityId, staffId),
     listAbsencesBetween(facilityId, bounds.start, bounds.end),
     listOvertimeBetween(facilityId, bounds.start, bounds.end),
+    readRhReference({ facilityId }),
   ])
   const staff = staffRows.find((row) => row.id === staffId)
   if (!staff || staff.active !== true) throw new HttpError(403, 'permissão recusada')
@@ -1866,6 +1869,7 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
     extraDates: overtime
       .filter((row) => row.staff_id === staffId && row.status === 'pendente_aprovacao')
       .map((row) => row.work_date),
+    holidays: reference.holidays,
   }
 }
 
