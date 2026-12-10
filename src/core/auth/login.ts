@@ -51,6 +51,23 @@ export const logoutWork = createServerFn({ method: 'POST' }).handler(async () =>
     path: cookie.path,
     secure: cookie.secure,
   })
+  if (typeof __BUILD_QA_LAYER__ !== 'undefined' && __BUILD_QA_LAYER__) {
+    const qaOriginToken = getCookie('geras_qa_origin') ?? null
+    if (qaOriginToken) {
+      try {
+        const originSession = await readSession(qaOriginToken)
+        await revokeSession(originSession)
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+      }
+    }
+    deleteCookie('geras_qa_origin', {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: cookie.path,
+      secure: cookie.secure,
+    })
+  }
   return { ok: true as const }
 })
 

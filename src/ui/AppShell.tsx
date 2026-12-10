@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { LogOut, Menu, Smartphone } from 'lucide-react'
@@ -13,6 +13,9 @@ import { PineLogo } from './PineLogo.tsx'
 import { Sheet } from './Sheet.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 import { APP_NAV, navItemVisible } from './nav.ts'
+
+const QaBanner = __BUILD_QA_LAYER__ ? lazy(() => import('../core/qa/EnvBanner.tsx')) : null
+const QaWatermark = __BUILD_QA_LAYER__ ? lazy(() => import('../core/qa/EnvWatermark.tsx')) : null
 
 function NavList({
   permissions,
@@ -185,6 +188,11 @@ export function AppShell({
         )}
       </Sheet>
       <div className="md:pl-64">
+        {__BUILD_QA_LAYER__ && QaBanner ? (
+          <Suspense fallback={null}>
+            <QaBanner staff={staff} />
+          </Suspense>
+        ) : null}
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-sand px-4">
           <button type="button" className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>
             <Menu className="size-5" />
@@ -220,6 +228,11 @@ export function AppShell({
         <main id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 outline-none md:px-8`}>
           {children}
         </main>
+        {__BUILD_QA_LAYER__ && QaWatermark ? (
+          <Suspense fallback={null}>
+            <QaWatermark />
+          </Suspense>
+        ) : null}
       </div>
     </div>
   )

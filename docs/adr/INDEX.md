@@ -14,3 +14,4 @@
 | [ADR-0008](./0008-stock-utentes-farmacia-e-baixas.md) | Stock de utentes, farmácia e baixas com comprovativo | Aceite | 2026-12-06 | financeiro, rh, pda, gestao |
 | [ADR-0009](./0009-tickets-internos-e-coordenacao.md) | Tickets internos, coordenação multi-setor e privacidade por setor | Aceite | 2026-12-06 | tickets, clinica, estrutura, pda, gestao, core |
 | [ADR-0010](./0010-centro-de-dia-e-regime-estadia.md) | Centro de dia, fim de semana e regime de estadia | Aceite | 2026-12-06 | clinica, financeiro, gestao |
+| [ADR-0011](./0011-camada-qa-e-build-time-stripping.md) | Camada isolada de QA, *impersonation* real e *build-time stripping* | Aceite | 2026-12-10 | core, ui, config |

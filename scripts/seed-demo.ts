@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createSession } from '../src/core/auth/session-middleware.ts'
 import { consumePasswordLink, issueInitialPasswordLink } from '../src/core/auth/password-link.ts'
 import { closePool, getPool, withTransaction } from '../src/core/db/index.ts'
@@ -59,6 +62,24 @@ const SURNAMES = ['Almeida', 'Barbosa', 'Carvalho', 'Dias', 'Esteves', 'Fernande
 if (process.env.APP_ENV === 'production') {
   console.error('APP_ENV=production; seed demo recusado')
   process.exit(1)
+}
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const existingFacilities = await getPool().query<{ n: string }>('SELECT count(*)::text AS n FROM facilities')
+if (Number(existingFacilities.rows[0]?.n) === 0) {
+  const minSql = readFileSync(resolve(root, 'db/seed/0001_minimo.sql'), 'utf8')
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(minSql)
+    await client.query('COMMIT')
+    console.log('seed mínimo aplicado automaticamente')
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 const existing = await getPool().query<{ n: string }>(
