@@ -6,15 +6,19 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { resetEnvCache } from '../../src/config/env.ts'
 import { HttpError } from '../../src/core/auth/http-error.ts'
-import { createSession, readSession } from '../../src/core/auth/session-middleware.ts'
+import { performWorkLogout } from '../../src/core/auth/login.ts'
+import { createSession, readSession, SESSION_COOKIE } from '../../src/core/auth/session-middleware.ts'
+import { hashToken } from '../../src/core/auth/token.ts'
 import { loadWorkContext } from '../../src/core/auth/work-context.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import {
   assertQaEnabled,
   listQaStaffForFacility,
+  QA_ORIGIN_COOKIE,
   restoreQaOriginSession,
   switchQaStaffSession,
 } from '../../src/core/qa/impersonation.ts'
+import { resolveQaBuildConfig } from '../../vite.config.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
 const ADMIN_ID = '00000000-0000-4000-8000-000000000020'
@@ -78,10 +82,51 @@ test('ADR-0011: camada QA falha sempre fechada em produção', async () => {
   }
 })
 
+test('ADR-0011: resolveQaBuildConfig blinda vite build contra .env e recusa produção + QA', () => {
+  assert.deepEqual(
+    resolveQaBuildConfig({
+      command: 'build',
+      explicitBuildQa: undefined,
+      env: { BUILD_QA_LAYER: 'true', APP_ENV: 'development' },
+    }),
+    { buildQaLayer: false },
+  )
+
+  assert.throws(
+    () =>
+      resolveQaBuildConfig({
+        command: 'build',
+        explicitBuildQa: 'true',
+        env: { APP_ENV: 'production' },
+      }),
+    /BUILD_QA_LAYER=true é recusado quando APP_ENV=production/,
+  )
+
+  assert.deepEqual(
+    resolveQaBuildConfig({
+      command: 'serve',
+      explicitBuildQa: undefined,
+      env: { BUILD_QA_LAYER: 'true', APP_ENV: 'development' },
+    }),
+    { buildQaLayer: true },
+  )
+
+  assert.throws(
+    () =>
+      resolveQaBuildConfig({
+        command: 'serve',
+        explicitBuildQa: 'true',
+        env: { APP_ENV: 'production' },
+      }),
+    /BUILD_QA_LAYER=true é recusado quando APP_ENV=production/,
+  )
+})
+
 test('ADR-0011: vite build:test recusa executar quando APP_ENV=production', () => {
   const run = spawnSync('npm', ['run', 'build:test'], {
     env: { ...process.env, APP_ENV: 'production', ENABLE_DEV_AUTH: 'false' },
     encoding: 'utf8',
+    shell: process.platform === 'win32',
   })
   assert.notEqual(run.status, 0)
   assert.match(run.stderr + run.stdout, /BUILD_QA_LAYER=true é recusado quando APP_ENV=production/)
@@ -100,7 +145,43 @@ test('ADR-0011: seed-demo recusa executar quando APP_ENV=production', () => {
   assert.match(run.stderr, /APP_ENV=production/)
 })
 
-test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura conta original com auditoria', async () => {
+test('ADR-0011: scripts multiplataforma e higiene Docker (.dockerignore)', () => {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    scripts: Record<string, string>
+  }
+  for (const name of ['build', 'build:test', 'dev:test'] as const) {
+    const cmd = pkg.scripts[name] ?? ''
+    assert.equal(cmd.startsWith('BUILD_QA_LAYER='), false, `script ${name} não pode depender de sintaxe POSIX`)
+    assert.match(cmd, /scripts\/run-vite\.ts/)
+  }
+
+  const dockerignore = readFileSync('.dockerignore', 'utf8')
+  const lines = dockerignore.split(/\r?\n/).map((line) => line.trim())
+  assert.ok(lines.includes('.env'))
+  assert.ok(lines.includes('.env.*'))
+  assert.ok(lines.includes('!.env.example'))
+  assert.ok(lines.includes('geras-platform-export.txt'))
+  assert.ok(lines.includes('*-export.txt'))
+
+  const dockerfile = readFileSync('Dockerfile', 'utf8')
+  const argIdx = dockerfile.indexOf('ARG BUILD_QA_LAYER=false')
+  const envIdx = dockerfile.indexOf('ENV BUILD_QA_LAYER=$BUILD_QA_LAYER')
+  const buildIdx = dockerfile.indexOf('RUN npm run build')
+  assert.ok(argIdx !== -1 && envIdx > argIdx && buildIdx > envIdx, 'Dockerfile deve declarar BUILD_QA_LAYER=false antes de npm run build')
+
+  const compose = readFileSync('docker-compose.yml', 'utf8')
+  assert.match(compose, /BUILD_QA_LAYER:\s*["']?true["']?/)
+  assert.match(compose, /ENABLE_DEV_AUTH:\s*["']?true["']?/)
+  assert.match(compose, /env_file:/)
+  assert.match(compose, /npm run dev:test/)
+
+  const loginSource = readFileSync('src/core/auth/login.ts', 'utf8')
+  const occurrences = [...loginSource.matchAll(/geras_qa_origin/g)]
+  assert.equal(occurrences.length, 1)
+  assert.match(loginSource, /__BUILD_QA_LAYER__/)
+})
+
+test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant, restaura e revoga no logout', async () => {
   const previousAppEnv = process.env.APP_ENV
   const previousDevAuth = process.env.ENABLE_DEV_AUTH
   const pool = getPool()
@@ -131,6 +212,11 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
         `QA-I-${probe}`,
         `Inativo QA ${probe}`,
       ],
+    )
+    await pool.query(
+      `INSERT INTO staff_logins (staff_id, facility_id, username, password_hash, password_salt, work_access)
+       VALUES ($1, $2, $3, NULL, NULL, FALSE)`,
+      [nurseId, FACILITY_ID, `qa_nurse_${probe}`],
     )
 
     await pool.query(`INSERT INTO facilities (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [
@@ -168,7 +254,7 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
           targetStaffId: inactiveId,
           compiled: true,
         }),
-      (err: unknown) => err instanceof HttpError && err.status === 400,
+      (err: unknown) => err instanceof HttpError && err.status === 403,
     )
 
     await assert.rejects(
@@ -179,10 +265,22 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
           targetStaffId: otherStaffId,
           compiled: true,
         }),
-      (err: unknown) => err instanceof HttpError && err.status === 400,
+      (err: unknown) => err instanceof HttpError && err.status === 403,
     )
 
-    // Troca para colaborador ativo SEM login/password_hash e valida permissões reais da base
+    // Selecionar a própria conta sem impersonation ativa é um no-op limpo
+    const selfNoop = await switchQaStaffSession({
+      currentToken: origin.token,
+      originToken: null,
+      targetStaffId: ADMIN_ID,
+      compiled: true,
+    })
+    assert.equal(selfNoop.noop, true)
+    assert.equal(selfNoop.nextSessionToken, origin.token)
+    assert.equal(selfNoop.originTokenToKeep, null)
+    await readSession(origin.token)
+
+    // Troca para colaborador ativo com password_hash = NULL e valida permissões reais da base
     const switched = await switchQaStaffSession({
       currentToken: origin.token,
       originToken: null,
@@ -190,6 +288,7 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
       compiled: true,
     })
     createdSessionTokens.push(switched.nextSessionToken)
+    assert.equal(switched.noop, false)
     assert.equal(switched.originTokenToKeep, origin.token)
 
     const nurseCtx = await loadWorkContext(switched.nextSessionToken)
@@ -200,13 +299,14 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
       assert.equal(nurseCtx.permissions.includes('config.facility.manage'), false)
     }
 
-    // Selecionar a conta original pelo dropdown também restaura e limpa a origem
+    // Selecionar a conta original pelo dropdown restaura e limpa a origem
     const backViaSelect = await switchQaStaffSession({
       currentToken: switched.nextSessionToken,
       originToken: switched.originTokenToKeep,
       targetStaffId: ADMIN_ID,
       compiled: true,
     })
+    assert.equal(backViaSelect.noop, false)
     assert.equal(backViaSelect.nextSessionToken, origin.token)
     assert.equal(backViaSelect.originTokenToKeep, null)
     await assert.rejects(
@@ -241,6 +341,42 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
       assert.ok(restoredCtx.permissions.includes('config.facility.manage'))
     }
 
+    // Logout durante impersonation revoga ambas as sessões na DB e apaga ambas as cookies com maxAge=0
+    const switched3 = await switchQaStaffSession({
+      currentToken: origin.token,
+      originToken: null,
+      targetStaffId: nurseId,
+      compiled: true,
+    })
+    createdSessionTokens.push(switched3.nextSessionToken)
+
+    const cookieJar = new Map<string, string>([
+      [SESSION_COOKIE, switched3.nextSessionToken],
+      [QA_ORIGIN_COOKIE, switched3.originTokenToKeep ?? ''],
+    ])
+    const deletedCookies: Array<{ name: string; maxAge?: number }> = []
+    await performWorkLogout({
+      getCookie: (name) => cookieJar.get(name),
+      deleteCookie: (name, options) => {
+        deletedCookies.push({ name, maxAge: options?.maxAge })
+        cookieJar.delete(name)
+      },
+      qaOriginCookieName: QA_ORIGIN_COOKIE,
+    })
+
+    assert.deepEqual(deletedCookies, [
+      { name: SESSION_COOKIE, maxAge: 0 },
+      { name: QA_ORIGIN_COOKIE, maxAge: 0 },
+    ])
+    await assert.rejects(
+      () => readSession(switched3.nextSessionToken),
+      (err: unknown) => err instanceof HttpError && err.status === 401,
+    )
+    await assert.rejects(
+      () => readSession(origin.token),
+      (err: unknown) => err instanceof HttpError && err.status === 401,
+    )
+
     const audit = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log
        WHERE facility_id = $1
@@ -251,6 +387,13 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
     assert.ok(audit.rows.some((row) => row.action === 'qa.impersonate.start'))
     assert.ok(audit.rows.some((row) => row.action === 'qa.impersonate.stop'))
   } finally {
+    const tokenHashes = createdSessionTokens.map((token) => hashToken(token))
+    if (tokenHashes.length > 0) {
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND token_hash = ANY($2::text[])`, [
+        FACILITY_ID,
+        tokenHashes,
+      ])
+    }
     await pool.query(
       `DELETE FROM audit_log
        WHERE facility_id = $1
@@ -258,19 +401,7 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant e restaura
          AND (after_json->>'targetStaffId' = $2 OR after_json->>'fromStaffId' = $2)`,
       [FACILITY_ID, nurseId],
     )
-    await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id IN ($2, $3)`, [
-      FACILITY_ID,
-      nurseId,
-      inactiveId,
-    ])
-    if (createdSessionTokens[0]) {
-      const originSession = await pool.query(`SELECT id FROM staff_sessions WHERE facility_id = $1 AND staff_id = $2`, [
-        FACILITY_ID,
-        ADMIN_ID,
-      ])
-      void originSession
-    }
-    await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, ADMIN_ID])
+    await pool.query(`DELETE FROM staff_logins WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, nurseId])
     await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id IN ($2, $3)`, [FACILITY_ID, nurseId, inactiveId])
     await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [OTHER_FACILITY_ID, otherStaffId])
     await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = $2`, [OTHER_FACILITY_ID, otherRoleId])
@@ -289,6 +420,7 @@ test('ADR-0011: bundle de produção (npm run build) remove fisicamente src/core
   const build = spawnSync('npm', ['run', 'build'], {
     env: { ...process.env, BUILD_QA_LAYER: 'true' },
     encoding: 'utf8',
+    shell: process.platform === 'win32',
   })
   assert.equal(build.status, 0, build.stderr || build.stdout)
 

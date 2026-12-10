@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "dev:test": "BUILD_QA_LAYER=true ENABLE_DEV_AUTH=true vite dev",
-    "build": "BUILD_QA_LAYER=false vite build",
-    "build:test": "BUILD_QA_LAYER=true vite build",
+    "dev:test": "node --experimental-strip-types scripts/run-vite.ts BUILD_QA_LAYER=true ENABLE_DEV_AUTH=true dev",
+    "build": "node --experimental-strip-types scripts/run-vite.ts BUILD_QA_LAYER=false build",
+    "build:test": "node --experimental-strip-types scripts/run-vite.ts BUILD_QA_LAYER=true build",
+    "start": "node --experimental-strip-types scripts/serve-prod.ts",
     "typecheck": "tsc --noEmit",
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
     "seed": "node --experimental-strip-types scripts/seed.ts",

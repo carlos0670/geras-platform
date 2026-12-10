@@ -6,3 +6,5 @@ var/storage/
 .output/
 dist/
 *.tsbuildinfo
+geras-platform-export.txt
+*-export.txt

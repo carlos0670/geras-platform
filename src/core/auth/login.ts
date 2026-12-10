@@ -34,41 +34,58 @@ export const loadConfigRoute = createServerFn({ method: 'GET' }).handler(async (
   return { access: 'allowed' as const, context }
 })
 
-export const logoutWork = createServerFn({ method: 'POST' }).handler(async () => {
-  const token = getCookie(SESSION_COOKIE) ?? null
-  if (token) {
-    try {
-      const session = await readSession(token)
-      await revokeSession(session)
-    } catch (error) {
-      if (!(error instanceof HttpError)) throw error
-    }
+type CookieDeleteOptions = {
+  httpOnly?: boolean
+  sameSite?: 'lax' | 'strict' | 'none' | boolean
+  path?: string
+  secure?: boolean
+  maxAge?: number
+}
+
+async function revokeTokenIfValid(token: string | null): Promise<void> {
+  if (!token) return
+  try {
+    const session = await readSession(token)
+    await revokeSession(session)
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error
   }
+}
+
+export async function performWorkLogout(input: {
+  getCookie: (name: string) => string | undefined
+  deleteCookie: (name: string, options?: CookieDeleteOptions) => void
+  qaOriginCookieName?: string
+}): Promise<{ ok: true }> {
+  await revokeTokenIfValid(input.getCookie(SESSION_COOKIE) ?? null)
   const cookie = sessionCookie('', loadEnv().appEnv)
-  deleteCookie(SESSION_COOKIE, {
+  const deleteOptions: CookieDeleteOptions = {
     httpOnly: true,
     sameSite: 'lax',
     path: cookie.path,
     secure: cookie.secure,
-  })
+    maxAge: 0,
+  }
+  input.deleteCookie(SESSION_COOKIE, deleteOptions)
+
+  if (input.qaOriginCookieName) {
+    await revokeTokenIfValid(input.getCookie(input.qaOriginCookieName) ?? null)
+    input.deleteCookie(input.qaOriginCookieName, deleteOptions)
+  }
+
+  return { ok: true as const }
+}
+
+export const logoutWork = createServerFn({ method: 'POST' }).handler(async () => {
   if (typeof __BUILD_QA_LAYER__ !== 'undefined' && __BUILD_QA_LAYER__) {
-    const qaOriginToken = getCookie('geras_qa_origin') ?? null
-    if (qaOriginToken) {
-      try {
-        const originSession = await readSession(qaOriginToken)
-        await revokeSession(originSession)
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error
-      }
-    }
-    deleteCookie('geras_qa_origin', {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: cookie.path,
-      secure: cookie.secure,
+    // ADR-0011: revogação de origem QA eliminada fisicamente no build de produção.
+    return performWorkLogout({
+      getCookie,
+      deleteCookie,
+      qaOriginCookieName: 'geras_qa_origin',
     })
   }
-  return { ok: true as const }
+  return performWorkLogout({ getCookie, deleteCookie })
 })
 
 export const loginWork = createServerFn({ method: 'POST' })
