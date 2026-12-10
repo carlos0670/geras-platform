@@ -9,6 +9,7 @@ Contrato obrigatório de interface do **G.E.R.A.S.** baseado na identidade botâ
 - **Tema fixo claro:** `color-scheme: light`.
 - **White-Label dinâmico:** o `AppShell` aplica `--color-pine`, `--color-pine-deep`, `--color-pine-subtle` e `--color-paper` a partir do registo do lar em `facilities` (e renderiza o logotipo configurado ou `PineLogo` por omissão).
 - **Regra anti-fuga:** PROIBIDO usar classes de cor Tailwind cruas (`bg-red-800`, `text-emerald-500`, `bg-amber-500`) nos componentes de domínio. Usar exclusivamente os tokens semânticos (`bg-pine`, `bg-clay`, `hover:bg-clay-deep`, `bg-success-subtle`, `text-success`, `bg-warn-subtle`, `text-warn`, `bg-danger-subtle`, `text-danger`, `bg-sand-muted`).
+- **Tokens semânticos de turnos (Calendário Pessoal):** `shift-morning-{bg,fg,bd}` (Manhã/Dia/Geral), `shift-afternoon-{bg,fg,bd}` (Tarde), `shift-night-{bg,fg,bd}` (Noite), `shift-off-{bg,fg,bd}` (Folga `DSR`/`DSC`), `shift-vacation-{bg,fg,bd}` (Férias), `shift-justified-{bg,fg,bd}` (Falta justificada / Baixa / Licença) e `shift-absence-{bg,fg,bd}` (Falta injustificada).
 
 ---
 
@@ -41,7 +42,7 @@ Contrato obrigatório de interface do **G.E.R.A.S.** baseado na identidade botâ
 ## 4. Layout (App Shell & Larguras)
 - **Sidebar desktop:** fixa `w-64` (`256px`), `bg-pine text-sand`, drawer deslizante abaixo de `md:`.
 - **Container de conteúdo:** `max-w-7xl mx-auto px-4 py-6 md:px-8`. Exceção: grelhas horizontais densas (ex.: grelha mensal da Escala) podem usar `max-w-full`.
-- **Área Pessoal (`/pessoal`):** centrada em `max-w-3xl`.
+- **Área Pessoal (`/pessoal`):** centrada em `max-w-6xl` (calendário e detalhe do dia lado a lado em desktop).
 - **Login:** grelha `lg:grid-cols-[1.1fr_0.9fr]` com painel de marca `bg-pine` + formulário `max-w-md`.
 
 ---
