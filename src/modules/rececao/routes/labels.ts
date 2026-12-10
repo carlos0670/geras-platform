@@ -1,5 +1,5 @@
 import type { StatusTone } from '../../../ui/StatusBadge.tsx'
-import type { MessageChannel, MessageDirection, PersonKind, VisitKind, VisitStatus } from '../schemas.ts'
+import type { MessageChannel, MessageDirection, PersonKind, ScheduleShiftCode, VisitKind, VisitStatus } from '../schemas.ts'
 
 export function visitTone(status: VisitStatus): StatusTone {
   if (status === 'aprovado') return 'success'
@@ -41,4 +41,25 @@ export function directionLabel(direction: MessageDirection): string {
 
 export function presenceLabel(status: 'ativo' | 'internado'): string {
   return status === 'internado' ? 'Internado' : 'Ativo'
+}
+
+export function scheduleLabel(code: ScheduleShiftCode | null): string {
+  if (code === 'M') return 'Manhã'
+  if (code === 'T') return 'Tarde'
+  if (code === 'N') return 'Noite'
+  if (code === 'D') return 'Dia'
+  if (code === 'G') return 'Geral'
+  if (code === 'DSR') return 'Folga (DSR)'
+  if (code === 'DSC') return 'Folga (DSC)'
+  if (code === 'FER') return 'Férias'
+  if (code === 'AUS') return 'Ausência'
+  return 'Sem escala'
+}
+
+export function scheduleShiftGroup(code: ScheduleShiftCode | null): 'M' | 'T' | 'N' | 'DG' | 'off' {
+  if (code === 'M') return 'M'
+  if (code === 'T') return 'T'
+  if (code === 'N') return 'N'
+  if (code === 'D' || code === 'G') return 'DG'
+  return 'off'
 }

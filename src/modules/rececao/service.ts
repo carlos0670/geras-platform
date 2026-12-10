@@ -5,7 +5,7 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { isTransaction, withTransaction, type Transaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { listResidentsForTenant, readResidentFileForTenant, type ResidentFile } from '../clinica/service.ts'
-import { listStaffForTenant, recordAttendanceForTenant } from '../rh/service.ts'
+import { listStaffForTenant, readDayScaleForTenant, recordAttendanceForTenant, type TenantAttendanceResult } from '../rh/service.ts'
 import {
   findOpenGateForPerson,
   findOpenGateForVisit,
@@ -53,9 +53,11 @@ import {
   type FamilyThread,
   type GateBoard,
   type GateLine,
+  type GateStaffMember,
   type MessageChannel,
   type MessageDirection,
   type PersonKind,
+  type ScheduleShiftCode,
   type VisitBoard,
   type VisitKind,
   type VisitLine,
@@ -64,6 +66,14 @@ import {
 } from './schemas.ts'
 
 type FamilyMember = ResidentFile['families'][number]
+const WORK_SCHEDULE_CODES = new Set<ScheduleShiftCode>(['M', 'T', 'N', 'D', 'G'])
+
+function offScheduleReason(code: ScheduleShiftCode | null): string {
+  if (code === 'DSR' || code === 'DSC') return 'Folga'
+  if (code === 'FER') return 'Férias'
+  if (code === 'AUS') return 'Ausência'
+  return 'Sem escala'
+}
 
 function parseInput<T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
   const parsed = schema.safeParse(input)
@@ -167,18 +177,30 @@ function toVisitLine(row: VisitRow, residentName: string, familyName: string | n
   }
 }
 
-async function loadGate(facilityId: string, day = todayLisbon()): Promise<GateBoard> {
+async function loadGate(facilityId: string, day = todayLisbon(), warning: string | null = null): Promise<GateBoard> {
   // ADR-0002: a folha usa o lar do contexto e nomes vindos dos serviços públicos.
-  const [passes, visits, staffBoard, residentBoard] = await Promise.all([
+  const [passes, visits, staffBoard, residentBoard, dayScale] = await Promise.all([
     listGateRows(facilityId, day),
     listVisitRows(facilityId),
     listStaffForTenant({ facilityId }),
     listResidentsForTenant({ facilityId }),
+    readDayScaleForTenant({ facilityId }, day),
   ])
+  const scaleByStaff = new Map(dayScale.map((entry) => [entry.staffId, entry.cellCode]))
   const residentName = new Map(residentBoard.residents.map((resident) => [resident.id, resident.fullName]))
-  const staff: DirectoryPerson[] = staffBoard.staff
+  const staff: GateStaffMember[] = staffBoard.staff
     .filter((member) => member.active)
-    .map((member) => ({ id: member.id, name: member.fullName, detail: member.badgeCode }))
+    .map((member) => {
+      const scheduleCode = scaleByStaff.get(member.id) ?? null
+      return {
+        id: member.id,
+        name: member.fullName,
+        detail: member.badgeCode,
+        roleLabel: member.jobTitle?.trim() || member.roleName,
+        scheduleCode,
+        scheduledToWork: scheduleCode !== null && WORK_SCHEDULE_CODES.has(scheduleCode),
+      }
+    })
   const residents: DirectoryPerson[] = presentResidents(residentBoard.residents).map((resident) => ({
     id: resident.id,
     name: resident.fullName,
@@ -193,7 +215,7 @@ async function loadGate(facilityId: string, day = todayLisbon()): Promise<GateBo
       scheduledAt: iso(visit.scheduled_at),
       kind: asKind(visit.kind),
     }))
-  return { day, passes: passes.map(toGateLine), staff, residents, waiting }
+  return { day, passes: passes.map(toGateLine), staff, residents, waiting, warning }
 }
 
 async function loadVisits(facilityId: string): Promise<VisitBoard> {
@@ -251,8 +273,8 @@ async function loadFamilies(facilityId: string): Promise<FamilyBoard> {
 async function punch(
   ctx: TenantContext & { actorStaffId: string },
   input: { staffId: string; workDate: string; clockIn: string | null; clockOut: string | null },
-): Promise<void> {
-  await recordAttendanceForTenant(ctx, {
+): Promise<TenantAttendanceResult> {
+  return recordAttendanceForTenant(ctx, {
     staffId: input.staffId,
     workDate: input.workDate,
     clockIn: input.clockIn,
@@ -278,9 +300,10 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
   if (await findOpenGateForPerson(facilityId, 'staff', staff.id)) throw new HttpError(400, 'já existe uma passagem em aberto')
   const day = todayLisbon()
   const ctx = { facilityId, actorStaffId: principal.staffId }
+  let attendance: TenantAttendanceResult
   try {
     // ADR-0003: o ponto de portaria só corre depois da permissão da receção.
-    await punch(ctx, { staffId: staff.id, workDate: day, clockIn: new Date().toISOString(), clockOut: null })
+    attendance = await punch(ctx, { staffId: staff.id, workDate: day, clockIn: new Date().toISOString(), clockOut: null })
   } catch (error) {
     rethrow(error)
   }
@@ -301,7 +324,13 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
         action: 'gate.open',
         entityType: 'gate_pass',
         entityId: id,
-        after: { personKind: 'staff', personName: staff.fullName, workDate: day },
+        after: {
+          personKind: 'staff',
+          personName: staff.fullName,
+          workDate: day,
+          offSchedule: attendance.offSchedule,
+          scheduledCode: attendance.scheduledCode,
+        },
       })
     })
   } catch (error) {
@@ -312,7 +341,10 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
     }
     rethrow(error)
   }
-  return loadGate(facilityId)
+  const warning = attendance.offSchedule
+    ? `${staff.fullName} entrou fora da escala (${offScheduleReason(attendance.scheduledCode)}) — aviso gerado para o RH.`
+    : null
+  return loadGate(facilityId, day, warning)
 }
 
 export async function openResidentGate(token: string | null, input: unknown): Promise<GateBoard> {

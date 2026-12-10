@@ -76,10 +76,21 @@ export const sendFamilyMessageSchema = z.strictObject({
   body: z.string().trim().min(1).max(1000),
 })
 
+export type ScheduleShiftCode = 'M' | 'T' | 'N' | 'D' | 'G' | 'DSR' | 'DSC' | 'FER' | 'AUS'
+
 export type DirectoryPerson = {
   id: string
   name: string
   detail: string
+}
+
+export type GateStaffMember = {
+  id: string
+  name: string
+  detail: string
+  roleLabel: string
+  scheduleCode: ScheduleShiftCode | null
+  scheduledToWork: boolean
 }
 
 export type GateLine = {
@@ -104,9 +115,10 @@ export type WaitingVisit = {
 export type GateBoard = {
   day: string
   passes: GateLine[]
-  staff: DirectoryPerson[]
+  staff: GateStaffMember[]
   residents: DirectoryPerson[]
   waiting: WaitingVisit[]
+  warning?: string | null
 }
 
 export type FamilyOption = {

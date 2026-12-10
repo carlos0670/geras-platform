@@ -7,15 +7,15 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge, type StatusTone } from '../../../ui/StatusBadge.tsx'
-import type { DirectoryPerson, GateBoard, GateLine, PersonKind, WaitingVisit } from '../schemas.ts'
+import type { DirectoryPerson, GateBoard, GateLine, GateStaffMember, ScheduleShiftCode, WaitingVisit } from '../schemas.ts'
 import { todayLisbon } from '../rules.ts'
 import { formatPtDateTime, formatPtTime, lisbonDayFromIso, longDayPt, shiftIsoDate } from './display-units.ts'
 import { FormStack } from './fields.tsx'
-import { kindLabel, personLabel } from './labels.ts'
+import { kindLabel, personLabel, scheduleLabel, scheduleShiftGroup } from './labels.ts'
 import { closeGateFn, loadGateFn, openResidentGateFn, openStaffGateFn, openVisitGateFn } from './rececao-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success' | 'warn'; text: string }
-type Lens = 'todos' | 'colaboradores' | 'utentes' | 'visitas'
+type ShiftFilter = 'todos' | 'M' | 'T' | 'N' | 'DG'
 type GateResult = { ok: true; board: GateBoard } | { ok: false; message: string }
 type Suggestion = {
   key: string
@@ -33,12 +33,25 @@ type OutPerson = {
   tone: 'danger' | 'warn'
   place: string | null
 }
+type StaffBoardRow = {
+  id: string
+  staffId: string | null
+  name: string
+  roleLabel: string
+  scheduleCode: ScheduleShiftCode | null
+  scheduledToWork: boolean
+  offScheduleEntry: boolean
+  pass: GateLine | null
+  openPass: GateLine | null
+  isOut: boolean
+}
 
-const LENSES: Array<{ id: Lens; label: string }> = [
-  { id: 'todos', label: 'Todos' },
-  { id: 'colaboradores', label: 'Colaboradores' },
-  { id: 'utentes', label: 'Utentes' },
-  { id: 'visitas', label: 'Visitas' },
+const SHIFT_FILTERS: Array<{ id: ShiftFilter; label: string }> = [
+  { id: 'todos', label: 'Todos os turnos' },
+  { id: 'M', label: 'Manhã' },
+  { id: 'T', label: 'Tarde' },
+  { id: 'N', label: 'Noite' },
+  { id: 'DG', label: 'Dia / Geral' },
 ]
 
 function plain(value: string): string {
@@ -49,13 +62,6 @@ function humanPlace(detail: string): string | null {
   if (!detail || detail === 'Sem quarto' || detail === 'Quarto') return null
   if (/[0-9a-f]{8}-[0-9a-f]{4}/i.test(detail)) return null
   return detail
-}
-
-function matchesLens(kind: PersonKind, lens: Lens): boolean {
-  if (lens === 'todos') return true
-  if (lens === 'colaboradores') return kind === 'staff'
-  if (lens === 'utentes') return kind === 'resident'
-  return kind === 'family' || kind === 'visitor'
 }
 
 function onSheet(pass: GateLine, day: string, today: string): boolean {
@@ -109,78 +115,29 @@ function stateOf(pass: GateLine, out: boolean): { label: string; tone: StatusTon
   return pass.closedAt ? { label: 'Saiu', tone: 'neutral' } : { label: 'No lar', tone: 'brand' }
 }
 
+function shiftTone(code: ScheduleShiftCode | null): StatusTone {
+  if (code === 'M') return 'success'
+  if (code === 'T') return 'warn'
+  if (code === 'N' || code === 'D' || code === 'G') return 'brand'
+  return 'neutral'
+}
+
+function shiftOrder(code: ScheduleShiftCode | null): number {
+  if (code === 'M') return 0
+  if (code === 'D') return 1
+  if (code === 'G') return 2
+  if (code === 'T') return 3
+  if (code === 'N') return 4
+  return 5
+}
+
 function nameClass(tone: 'danger' | 'warn' | null): string {
   if (tone === 'danger') return 'rounded-lg bg-danger-subtle px-2 py-0.5 font-medium text-danger'
   if (tone === 'warn') return 'rounded-lg bg-warn-subtle px-2 py-0.5 font-medium text-warn'
   return 'font-medium'
 }
 
-function suggestionsFor(board: GateBoard, lens: Lens, query: string): Suggestion[] {
-  const needle = plain(query)
-  if (!needle) return []
-  const items: Suggestion[] = []
-  const openResident = new Map(
-    board.passes
-      .filter((pass) => pass.personKind === 'resident' && pass.personId && pass.closedAt === null)
-      .map((pass) => [pass.personId as string, pass.id]),
-  )
-
-  if (lens === 'todos' || lens === 'colaboradores') {
-    for (const person of board.staff) {
-      if (!plain(person.name).includes(needle)) continue
-      const openId = board.passes.find((pass) => pass.personKind === 'staff' && pass.personId === person.id && pass.closedAt === null)?.id
-      items.push(
-        openId
-          ? { key: `sair-${person.id}`, title: person.name, meta: 'Colaborador', action: 'Sair', op: 'close', targetId: openId }
-          : { key: `entrar-${person.id}`, title: person.name, meta: 'Colaborador', action: 'Entrar', op: 'open-staff', targetId: person.id },
-      )
-    }
-  }
-
-  if (lens === 'todos' || lens === 'utentes') {
-    for (const person of board.residents) {
-      const place = humanPlace(person.detail)
-      const haystack = place ? `${person.name} ${place}` : person.name
-      if (!plain(haystack).includes(needle)) continue
-      const openId = openResident.get(person.id)
-      items.push({
-        key: openId ? `voltou-${person.id}` : `saiu-${person.id}`,
-        title: person.name,
-        meta: place ? `Utente · ${place}` : 'Utente',
-        action: openId ? 'Voltou' : 'Saiu',
-        op: openId ? 'close' : 'open-resident',
-        targetId: openId ?? person.id,
-      })
-    }
-  }
-
-  if (lens === 'todos' || lens === 'visitas') {
-    for (const visit of board.waiting) {
-      if (!plain(`${visit.visitorName} ${visit.residentName}`).includes(needle)) continue
-      const leaving = visit.kind === 'saida'
-      items.push({
-        key: `visita-${visit.id}`,
-        title: leaving ? visit.residentName : visit.visitorName,
-        meta: leaving ? `${kindLabel(visit.kind)} · ${visit.visitorName}` : `${kindLabel(visit.kind)} · ${visit.residentName}`,
-        action: leaving ? 'Saiu' : 'Entrar',
-        op: 'open-visit',
-        targetId: visit.id,
-      })
-    }
-    for (const pass of board.passes) {
-      if (pass.closedAt || (pass.personKind !== 'family' && pass.personKind !== 'visitor')) continue
-      if (!plain(pass.personName).includes(needle)) continue
-      items.push({
-        key: `fechar-${pass.id}`,
-        title: pass.personName,
-        meta: personLabel(pass.personKind),
-        action: 'Sair',
-        op: 'close',
-        targetId: pass.id,
-      })
-    }
-  }
-
+function sortSuggestions(needle: string, items: Suggestion[]): Suggestion[] {
   return items
     .sort((left, right) => {
       const leftStart = plain(left.title).startsWith(needle) ? 0 : 1
@@ -191,8 +148,264 @@ function suggestionsFor(board: GateBoard, lens: Lens, query: string): Suggestion
     .slice(0, 6)
 }
 
+function staffSuggestionsFor(board: GateBoard, query: string): Suggestion[] {
+  const needle = plain(query)
+  if (!needle) return []
+  const items: Suggestion[] = []
+  for (const person of board.staff) {
+    if (!plain(`${person.name} ${person.roleLabel} ${person.detail}`).includes(needle)) continue
+    const openId = board.passes.find((pass) => pass.personKind === 'staff' && pass.personId === person.id && pass.closedAt === null)?.id
+    const shiftText = person.scheduledToWork
+      ? `${person.roleLabel} · ${scheduleLabel(person.scheduleCode)}`
+      : `${person.roleLabel} · Fora da escala (${scheduleLabel(person.scheduleCode)})`
+    items.push(
+      openId
+        ? { key: `sair-${person.id}`, title: person.name, meta: shiftText, action: 'Sair', op: 'close', targetId: openId }
+        : { key: `entrar-${person.id}`, title: person.name, meta: shiftText, action: 'Entrar', op: 'open-staff', targetId: person.id },
+    )
+  }
+  return sortSuggestions(needle, items)
+}
+
+function residentSuggestionsFor(board: GateBoard, query: string): Suggestion[] {
+  const needle = plain(query)
+  if (!needle) return []
+  const openResident = new Map(
+    board.passes
+      .filter((pass) => pass.personKind === 'resident' && pass.personId && pass.closedAt === null)
+      .map((pass) => [pass.personId as string, pass.id]),
+  )
+  const items: Suggestion[] = []
+  for (const person of board.residents) {
+    const place = humanPlace(person.detail)
+    const haystack = place ? `${person.name} ${place}` : person.name
+    if (!plain(haystack).includes(needle)) continue
+    const openId = openResident.get(person.id)
+    items.push({
+      key: openId ? `voltou-${person.id}` : `saiu-${person.id}`,
+      title: person.name,
+      meta: place ? `Utente · ${place}` : 'Utente',
+      action: openId ? 'Voltou' : 'Saiu',
+      op: openId ? 'close' : 'open-resident',
+      targetId: openId ?? person.id,
+    })
+  }
+  return sortSuggestions(needle, items)
+}
+
+function visitSuggestionsFor(board: GateBoard, query: string): Suggestion[] {
+  const needle = plain(query)
+  if (!needle) return []
+  const items: Suggestion[] = []
+  for (const visit of board.waiting) {
+    if (!plain(`${visit.visitorName} ${visit.residentName}`).includes(needle)) continue
+    const leaving = visit.kind === 'saida'
+    items.push({
+      key: `visita-${visit.id}`,
+      title: leaving ? visit.residentName : visit.visitorName,
+      meta: leaving ? `${kindLabel(visit.kind)} · ${visit.visitorName}` : `${kindLabel(visit.kind)} · ${visit.residentName}`,
+      action: leaving ? 'Saiu' : 'Entrar',
+      op: 'open-visit',
+      targetId: visit.id,
+    })
+  }
+  for (const pass of board.passes) {
+    if (pass.closedAt || (pass.personKind !== 'family' && pass.personKind !== 'visitor')) continue
+    if (!plain(pass.personName).includes(needle)) continue
+    items.push({
+      key: `fechar-${pass.id}`,
+      title: pass.personName,
+      meta: personLabel(pass.personKind),
+      action: 'Sair',
+      op: 'close',
+      targetId: pass.id,
+    })
+  }
+  return sortSuggestions(needle, items)
+}
+
+function buildStaffRows(board: GateBoard, day: string, today: string, outById: Map<string, OutPerson>): StaffBoardRow[] {
+  const passesForDay = board.passes.filter((pass) => pass.personKind === 'staff' && onSheet(pass, day, today))
+  const byStaff = new Map<string, GateLine[]>()
+  const orphans: GateLine[] = []
+  for (const pass of passesForDay) {
+    if (!pass.personId) {
+      orphans.push(pass)
+      continue
+    }
+    const list = byStaff.get(pass.personId) ?? []
+    list.push(pass)
+    byStaff.set(pass.personId, list)
+  }
+
+  const rows: StaffBoardRow[] = []
+  const seenStaff = new Set<string>()
+  for (const member of board.staff) {
+    const memberPasses = (byStaff.get(member.id) ?? []).slice().sort((left, right) => (left.openedAt < right.openedAt ? 1 : -1))
+    if (!member.scheduledToWork && memberPasses.length === 0) continue
+    seenStaff.add(member.id)
+    const openPass = memberPasses.find((pass) => pass.closedAt === null) ?? null
+    const displayPass = openPass ?? memberPasses[0] ?? null
+    const offScheduleEntry = !member.scheduledToWork && memberPasses.length > 0
+    rows.push({
+      id: member.id,
+      staffId: member.id,
+      name: member.name,
+      roleLabel: member.roleLabel,
+      scheduleCode: member.scheduleCode,
+      scheduledToWork: member.scheduledToWork,
+      offScheduleEntry,
+      pass: displayPass,
+      openPass,
+      isOut: displayPass ? outById.has(displayPass.id) : false,
+    })
+  }
+
+  for (const [staffId, memberPasses] of byStaff.entries()) {
+    if (seenStaff.has(staffId)) continue
+    const sorted = memberPasses.slice().sort((left, right) => (left.openedAt < right.openedAt ? 1 : -1))
+    const openPass = sorted.find((pass) => pass.closedAt === null) ?? null
+    const displayPass = openPass ?? sorted[0] ?? null
+    if (!displayPass) continue
+    rows.push({
+      id: staffId,
+      staffId,
+      name: displayPass.personName,
+      roleLabel: 'Colaborador',
+      scheduleCode: null,
+      scheduledToWork: false,
+      offScheduleEntry: true,
+      pass: displayPass,
+      openPass,
+      isOut: outById.has(displayPass.id),
+    })
+  }
+
+  for (const pass of orphans) {
+    rows.push({
+      id: pass.id,
+      staffId: null,
+      name: pass.personName,
+      roleLabel: 'Colaborador',
+      scheduleCode: null,
+      scheduledToWork: false,
+      offScheduleEntry: true,
+      pass,
+      openPass: pass.closedAt === null ? pass : null,
+      isOut: outById.has(pass.id),
+    })
+  }
+
+  return rows.sort((left, right) => {
+    const rank = (row: StaffBoardRow) => {
+      if (row.offScheduleEntry && row.openPass) return 0
+      if (row.openPass) return 1
+      if (!row.pass) return 2
+      if (row.isOut) return 3
+      return 4
+    }
+    const rLeft = rank(left)
+    const rRight = rank(right)
+    if (rLeft !== rRight) return rLeft - rRight
+    const sLeft = shiftOrder(left.scheduleCode)
+    const sRight = shiftOrder(right.scheduleCode)
+    if (sLeft !== sRight) return sLeft - sRight
+    return left.name.localeCompare(right.name, 'pt')
+  })
+}
+
 function plannedExits(waiting: WaitingVisit[], day: string): WaitingVisit[] {
   return waiting.filter((visit) => visit.kind === 'saida' && lisbonDayFromIso(visit.scheduledAt) === day)
+}
+
+function plannedArrivals(waiting: WaitingVisit[], day: string): WaitingVisit[] {
+  return waiting.filter((visit) => visit.kind !== 'saida' && lisbonDayFromIso(visit.scheduledAt) === day)
+}
+
+function SectionSearch({
+  inputId,
+  listboxId,
+  label,
+  placeholder,
+  query,
+  note,
+  open,
+  pending,
+  suggestions,
+  onQueryChange,
+  onNoteChange,
+  onFocus,
+  onClose,
+  onCommit,
+}: {
+  inputId: string
+  listboxId: string
+  label: string
+  placeholder: string
+  query: string
+  note: string
+  open: boolean
+  pending: boolean
+  suggestions: Suggestion[]
+  onQueryChange: (value: string) => void
+  onNoteChange: (value: string) => void
+  onFocus: () => void
+  onClose: () => void
+  onCommit: (item: Suggestion) => void
+}) {
+  return (
+    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="relative">
+        <Field
+          id={inputId}
+          label={label}
+          size="sm"
+          value={query}
+          placeholder={placeholder}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={open && suggestions.length > 0}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          onChange={(event) => onQueryChange(event.target.value)}
+          onFocus={onFocus}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') onClose()
+            if (event.key === 'Enter' && suggestions.length === 1) {
+              event.preventDefault()
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              const match = suggestions[0]
+              if (match) onCommit(match)
+            }
+          }}
+        />
+        {open && query.trim() && suggestions.length === 0 ? <p className="mt-1 text-sm text-mist">Sem correspondência.</p> : null}
+        {open && suggestions.length > 0 ? (
+          <ul id={listboxId} role="listbox" className="absolute top-full z-30 mt-1 w-full overflow-hidden rounded-lg border border-line bg-sand">
+            {suggestions.map((item) => (
+              <li key={item.key} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  className="w-full px-3 py-2 text-left text-sm hover:bg-sand-muted"
+                  disabled={pending}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => onCommit(item)}
+                >
+                  <span className="font-medium">{item.title}</span>
+                  <span className="text-mist">
+                    {' '}
+                    · {item.meta} · {item.action}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <Field label="Observação" size="sm" value={note} maxLength={300} onChange={(event) => onNoteChange(event.target.value)} />
+    </div>
+  )
 }
 
 export function PortariaPanel() {
@@ -206,10 +419,16 @@ export function PortariaPanel() {
   const [board, setBoard] = useState<GateBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
-  const [lens, setLens] = useState<Lens>('todos')
-  const [query, setQuery] = useState('')
-  const [note, setNote] = useState('')
-  const [suggestOpen, setSuggestOpen] = useState(false)
+  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>('todos')
+  const [staffQuery, setStaffQuery] = useState('')
+  const [staffNote, setStaffNote] = useState('')
+  const [staffSuggestOpen, setStaffSuggestOpen] = useState(false)
+  const [residentQuery, setResidentQuery] = useState('')
+  const [residentNote, setResidentNote] = useState('')
+  const [residentSuggestOpen, setResidentSuggestOpen] = useState(false)
+  const [visitQuery, setVisitQuery] = useState('')
+  const [visitNote, setVisitNote] = useState('')
+  const [visitSuggestOpen, setVisitSuggestOpen] = useState(false)
   const [focusId, setFocusId] = useState<string | null>(null)
   const busy = useRef(false)
 
@@ -229,28 +448,42 @@ export function PortariaPanel() {
   }, [day, load])
 
   function goTo(next: string) {
-    setQuery('')
-    setSuggestOpen(false)
+    setStaffQuery('')
+    setResidentQuery('')
+    setVisitQuery('')
+    setStaffSuggestOpen(false)
+    setResidentSuggestOpen(false)
+    setVisitSuggestOpen(false)
     setFocusId(null)
     setDay(next)
   }
 
-  function commit(op: Suggestion['op'], targetId: string, success: string) {
+  function commit(op: Suggestion['op'], targetId: string, success: string, rawNote = '') {
     if (busy.current) return
     busy.current = true
     setPending(true)
     setNotice(null)
-    const noteText = note.trim()
+    const noteText = rawNote.trim()
     const apply = (result: GateResult) => {
       if (!result.ok) {
         setNotice({ tone: 'danger', text: result.message })
         return
       }
-      setQuery('')
-      setNote('')
-      setSuggestOpen(false)
+      setStaffQuery('')
+      setStaffNote('')
+      setResidentQuery('')
+      setResidentNote('')
+      setVisitQuery('')
+      setVisitNote('')
+      setStaffSuggestOpen(false)
+      setResidentSuggestOpen(false)
+      setVisitSuggestOpen(false)
       setFocusId(null)
-      setNotice({ tone: 'success', text: success })
+      setNotice(
+        result.board.warning
+          ? { tone: 'warn', text: result.board.warning }
+          : { tone: 'success', text: success },
+      )
       if (result.board.day === day) {
         setBoard(result.board)
         return
@@ -282,10 +515,20 @@ export function PortariaPanel() {
   const outs = board ? peopleOut(board.passes, board.residents, day, today) : []
   const outById = new Map(outs.map((person) => [person.passId, person]))
   const planned = board ? plannedExits(board.waiting, day) : []
-  const suggestions = board && day === today ? suggestionsFor(board, lens, query) : []
-  const rows = board
+  const arrivals = board ? plannedArrivals(board.waiting, day) : []
+
+  const allStaffRows = board ? buildStaffRows(board, day, today, outById) : []
+  const staffRows =
+    shiftFilter === 'todos'
+      ? allStaffRows
+      : allStaffRows.filter((row) => scheduleShiftGroup(row.scheduleCode) === shiftFilter || row.offScheduleEntry)
+  const scheduledCount = allStaffRows.filter((row) => row.scheduledToWork).length
+  const insideStaffCount = allStaffRows.filter((row) => row.openPass !== null).length
+  const offScheduleCount = allStaffRows.filter((row) => row.offScheduleEntry).length
+
+  const residentRows = board
     ? board.passes
-        .filter((pass) => onSheet(pass, day, today) && matchesLens(pass.personKind, lens))
+        .filter((pass) => pass.personKind === 'resident' && onSheet(pass, day, today))
         .slice()
         .sort((left, right) => {
           const leftOut = outById.has(left.id) ? 0 : 1
@@ -294,35 +537,134 @@ export function PortariaPanel() {
           return left.openedAt < right.openedAt ? 1 : -1
         })
     : []
+  const residentsOutCount = residentRows.filter((pass) => pass.closedAt === null).length
+
+  const visitRows = board
+    ? board.passes
+        .filter((pass) => (pass.personKind === 'family' || pass.personKind === 'visitor') && onSheet(pass, day, today))
+        .slice()
+        .sort((left, right) => {
+          const leftOpen = left.closedAt === null ? 0 : 1
+          const rightOpen = right.closedAt === null ? 0 : 1
+          if (leftOpen !== rightOpen) return leftOpen - rightOpen
+          return left.openedAt < right.openedAt ? 1 : -1
+        })
+    : []
+  const visitsInsideCount = visitRows.filter((pass) => pass.closedAt === null).length
+
+  const staffSuggestions = board && day === today ? staffSuggestionsFor(board, staffQuery) : []
+  const residentSuggestions = board && day === today ? residentSuggestionsFor(board, residentQuery) : []
+  const visitSuggestions = board && day === today ? visitSuggestionsFor(board, visitQuery) : []
+
   const focused = board && focusId ? (board.passes.find((pass) => pass.id === focusId) ?? null) : null
   const focusedOut = focused ? outById.get(focused.id) : undefined
+  const alertTone = outs.some((person) => person.tone === 'danger') ? 'danger' : 'warn'
 
-  const columns: Array<DataTableColumn<GateLine>> = [
+  const staffColumns: Array<DataTableColumn<StaffBoardRow>> = [
     {
       key: 'nome',
-      header: 'Nome',
+      header: 'Colaborador',
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span className={nameClass(row.isOut ? 'warn' : null)}>{row.name}</span>
+          <span className="text-xs text-mist">{row.roleLabel}</span>
+          {row.pass?.note ? <span className="text-xs text-mist">{row.pass.note}</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: 'escala',
+      header: 'Escala',
+      cell: (row) =>
+        row.offScheduleEntry ? (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <StatusBadge tone="warn">Fora da escala</StatusBadge>
+            <span className="text-xs text-mist">{scheduleLabel(row.scheduleCode)}</span>
+          </span>
+        ) : (
+          <StatusBadge tone={shiftTone(row.scheduleCode)}>{scheduleLabel(row.scheduleCode)}</StatusBadge>
+        ),
+    },
+    {
+      key: 'abertura',
+      header: 'Entrada',
+      numeric: true,
+      cell: (row) => <span className="whitespace-nowrap">{row.pass ? formatPtDateTime(row.pass.openedAt) : '—'}</span>,
+    },
+    {
+      key: 'fecho',
+      header: 'Saída',
+      numeric: true,
+      cell: (row) => <span className="whitespace-nowrap">{row.pass?.closedAt ? formatPtDateTime(row.pass.closedAt) : '—'}</span>,
+    },
+    {
+      key: 'estado',
+      header: 'Estado',
       cell: (row) => {
-        const mark = outById.get(row.id)
-        const place = row.personKind === 'resident' && row.personId ? humanPlace(board?.residents.find((person) => person.id === row.personId)?.detail ?? '') : null
+        if (!row.pass) return <StatusBadge tone="neutral">Aguardando</StatusBadge>
+        const state = stateOf(row.pass, row.isOut)
         return (
-          <span className="flex flex-col">
-            <span className={nameClass(mark?.tone ?? null)}>{row.personName}</span>
-            {place ? <span className="text-mist">{place}</span> : null}
-            {row.note ? <span className="text-mist">{row.note}</span> : null}
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+            {row.isOut ? <span className="tabular-nums">saiu às {formatPtTime(row.pass.closedAt ?? row.pass.openedAt)}</span> : null}
           </span>
         )
       },
     },
-    { key: 'tipo', header: 'Tipo', cell: (row) => personLabel(row.personKind) },
+    {
+      key: 'acoes',
+      header: '',
+      cell: (row) => {
+        if (day !== today) return null
+        if (row.openPass) {
+          return (
+            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => commit('close', row.openPass!.id, 'Passagem fechada.')}>
+              Fechar
+            </Btn>
+          )
+        }
+        if (row.staffId) {
+          return (
+            <Btn
+              size="sm"
+              tone={row.scheduledToWork ? 'primary' : 'neutral'}
+              disabled={pending}
+              onClick={() => commit('open-staff', row.staffId!, 'Passagem aberta.', staffNote)}
+            >
+              Entrar
+            </Btn>
+          )
+        }
+        return null
+      },
+    },
+  ]
+
+  const residentColumns: Array<DataTableColumn<GateLine>> = [
+    {
+      key: 'nome',
+      header: 'Utente',
+      cell: (row) => {
+        const mark = outById.get(row.id)
+        const place = row.personId ? humanPlace(board?.residents.find((person) => person.id === row.personId)?.detail ?? '') : null
+        return (
+          <span className="flex flex-col">
+            <span className={nameClass(mark?.tone ?? null)}>{row.personName}</span>
+            {place ? <span className="text-xs text-mist">{place}</span> : null}
+            {row.note ? <span className="text-xs text-mist">{row.note}</span> : null}
+          </span>
+        )
+      },
+    },
     {
       key: 'abertura',
-      header: 'Abertura',
+      header: 'Saída',
       numeric: true,
       cell: (row) => <span className="whitespace-nowrap">{formatPtDateTime(row.openedAt)}</span>,
     },
     {
       key: 'fecho',
-      header: 'Fecho',
+      header: 'Regresso',
       numeric: true,
       cell: (row) => <span className="whitespace-nowrap">{row.closedAt ? formatPtDateTime(row.closedAt) : '—'}</span>,
     },
@@ -346,16 +688,58 @@ export function PortariaPanel() {
       cell: (row) =>
         row.closedAt || day !== today ? null : (
           <Btn size="sm" tone="neutral" disabled={pending} onClick={() => commit('close', row.id, 'Passagem fechada.')}>
-            {row.personKind === 'resident' ? 'Voltou' : 'Fechar'}
+            Voltou
           </Btn>
         ),
     },
   ]
 
-  const alertTone = outs.some((person) => person.tone === 'danger') ? 'danger' : 'warn'
+  const visitColumns: Array<DataTableColumn<GateLine>> = [
+    {
+      key: 'nome',
+      header: 'Nome',
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span className="font-medium">{row.personName}</span>
+          {row.note ? <span className="text-xs text-mist">{row.note}</span> : null}
+        </span>
+      ),
+    },
+    { key: 'tipo', header: 'Tipo', cell: (row) => personLabel(row.personKind) },
+    {
+      key: 'abertura',
+      header: 'Entrada',
+      numeric: true,
+      cell: (row) => <span className="whitespace-nowrap">{formatPtDateTime(row.openedAt)}</span>,
+    },
+    {
+      key: 'fecho',
+      header: 'Saída',
+      numeric: true,
+      cell: (row) => <span className="whitespace-nowrap">{row.closedAt ? formatPtDateTime(row.closedAt) : '—'}</span>,
+    },
+    {
+      key: 'estado',
+      header: 'Estado',
+      cell: (row) => {
+        const state = stateOf(row, false)
+        return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+      },
+    },
+    {
+      key: 'acoes',
+      header: '',
+      cell: (row) =>
+        row.closedAt || day !== today ? null : (
+          <Btn size="sm" tone="neutral" disabled={pending} onClick={() => commit('close', row.id, 'Passagem fechada.')}>
+            Fechar
+          </Btn>
+        ),
+    },
+  ]
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    <div className="mt-6 flex flex-col gap-5">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Btn size="sm" tone="neutral" aria-label="Dia anterior" onClick={() => goTo(shiftIsoDate(day, -1))}>
@@ -382,13 +766,7 @@ export function PortariaPanel() {
           </Btn>
         ) : null}
       </div>
-      <div role="group" aria-label="Filtrar a folha" className="flex flex-wrap gap-2">
-        {LENSES.map((item) => (
-          <Btn key={item.id} size="sm" tone={lens === item.id ? 'primary' : 'neutral'} aria-pressed={lens === item.id} onClick={() => setLens(item.id)}>
-            {item.label}
-          </Btn>
-        ))}
-      </div>
+
       {outs.length > 0 ? (
         <Notice tone={alertTone}>
           <p className="font-medium">Fora agora</p>
@@ -412,7 +790,8 @@ export function PortariaPanel() {
           </ul>
         </Notice>
       ) : null}
-      {planned.length > 0 && lens !== 'colaboradores' ? (
+
+      {planned.length > 0 ? (
         <Notice tone="warn">
           <p className="font-medium">{planned.length === 1 ? 'Saída prevista' : `${planned.length} saídas previstas`}</p>
           <ul className="mt-2 flex flex-col gap-1">
@@ -426,64 +805,174 @@ export function PortariaPanel() {
           </ul>
         </Notice>
       ) : null}
-      {day === today && ready && board ? (
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
-          <div className="relative">
-            <Field
-              id="portaria-pesquisa"
-              label="Pesquisar"
-              size="sm"
-              value={query}
-              placeholder="Nome"
-              autoComplete="off"
-              role="combobox"
-              aria-expanded={suggestOpen && suggestions.length > 0}
-              aria-controls="portaria-sugestoes"
-              aria-autocomplete="list"
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setSuggestOpen(true)
-              }}
-              onFocus={() => setSuggestOpen(true)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') setSuggestOpen(false)
-                if (event.key === 'Enter' && suggestions.length === 1) {
-                  event.preventDefault()
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                  const match = suggestions[0]
-                  if (match) commit(match.op, match.targetId, match.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.')
-                }
-              }}
-            />
-            {suggestOpen && query.trim() && suggestions.length === 0 ? <p className="mt-1 text-sm text-mist">Sem correspondência.</p> : null}
-            {suggestOpen && suggestions.length > 0 ? (
-              <ul id="portaria-sugestoes" role="listbox" className="absolute top-full z-30 mt-1 w-full overflow-hidden rounded-lg border border-line bg-sand">
-                {suggestions.map((item) => (
-                  <li key={item.key} role="presentation">
-                    <button
-                      type="button"
-                      role="option"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-sand-muted"
-                      disabled={pending}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => commit(item.op, item.targetId, item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.')}
-                    >
-                      <span className="font-medium">{item.title}</span>
-                      <span className="text-mist">
-                        {' '}
-                        · {item.meta} · {item.action}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-          <Field label="Observação" size="sm" value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
-        </div>
-      ) : null}
+
       {day !== today ? <p className="text-sm text-mist">Para abrir ou fechar pelo nome, volte a hoje.</p> : null}
-      {ready ? <DataTable columns={columns} rows={rows} density="compact" /> : <p className="text-mist">A carregar a portaria.</p>}
+
+      {ready && board ? (
+        <div className="flex flex-col gap-6">
+          <section aria-labelledby="portaria-colaboradores" className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="portaria-colaboradores" className="text-base font-semibold text-ink">
+                  Colaboradores — Escala do dia
+                </h3>
+                <p className="text-xs text-mist">
+                  <span className="tabular-nums">{scheduledCount}</span> escalados ·{' '}
+                  <span className="tabular-nums">{insideStaffCount}</span> dentro
+                  {offScheduleCount > 0 ? (
+                    <>
+                      {' '}
+                      · <span className="font-medium text-warn tabular-nums">{offScheduleCount} fora da escala</span>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+              <div role="group" aria-label="Filtrar turno dos colaboradores" className="flex flex-wrap gap-1.5">
+                {SHIFT_FILTERS.map((item) => (
+                  <Btn
+                    key={item.id}
+                    size="sm"
+                    tone={shiftFilter === item.id ? 'primary' : 'neutral'}
+                    aria-pressed={shiftFilter === item.id}
+                    onClick={() => setShiftFilter(item.id)}
+                  >
+                    {item.label}
+                  </Btn>
+                ))}
+              </div>
+            </div>
+            {day === today ? (
+              <SectionSearch
+                inputId="portaria-pesquisa-colaborador"
+                listboxId="portaria-sugestoes-colaborador"
+                label="Pesquisar colaborador (inclui fora da escala)"
+                placeholder="Nome do colaborador"
+                query={staffQuery}
+                note={staffNote}
+                open={staffSuggestOpen}
+                pending={pending}
+                suggestions={staffSuggestions}
+                onQueryChange={(value) => {
+                  setStaffQuery(value)
+                  setStaffSuggestOpen(true)
+                }}
+                onNoteChange={setStaffNote}
+                onFocus={() => setStaffSuggestOpen(true)}
+                onClose={() => setStaffSuggestOpen(false)}
+                onCommit={(item) => commit(item.op, item.targetId, item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.', staffNote)}
+              />
+            ) : null}
+            {staffRows.length > 0 ? (
+              <DataTable columns={staffColumns} rows={staffRows} density="compact" />
+            ) : (
+              <p className="text-sm text-mist">Nenhum colaborador escalado ou com registo neste dia.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="portaria-utentes" className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="portaria-utentes" className="text-base font-semibold text-ink">
+                  Utentes
+                </h3>
+                <p className="text-xs text-mist">
+                  <span className="tabular-nums">{residentsOutCount}</span> fora agora ·{' '}
+                  <span className="tabular-nums">{residentRows.length}</span> movimentos no dia
+                </p>
+              </div>
+            </div>
+            {day === today ? (
+              <SectionSearch
+                inputId="portaria-pesquisa-utente"
+                listboxId="portaria-sugestoes-utente"
+                label="Pesquisar utente"
+                placeholder="Nome ou quarto do utente"
+                query={residentQuery}
+                note={residentNote}
+                open={residentSuggestOpen}
+                pending={pending}
+                suggestions={residentSuggestions}
+                onQueryChange={(value) => {
+                  setResidentQuery(value)
+                  setResidentSuggestOpen(true)
+                }}
+                onNoteChange={setResidentNote}
+                onFocus={() => setResidentSuggestOpen(true)}
+                onClose={() => setResidentSuggestOpen(false)}
+                onCommit={(item) => commit(item.op, item.targetId, item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.', residentNote)}
+              />
+            ) : null}
+            {residentRows.length > 0 ? (
+              <DataTable columns={residentColumns} rows={residentRows} density="compact" />
+            ) : (
+              <p className="text-sm text-mist">Sem saídas ou regressos de utentes neste dia.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="portaria-visitas" className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="portaria-visitas" className="text-base font-semibold text-ink">
+                  Visitas e Familiares
+                </h3>
+                <p className="text-xs text-mist">
+                  <span className="tabular-nums">{arrivals.length}</span> aprovadas a aguardar ·{' '}
+                  <span className="tabular-nums">{visitsInsideCount}</span> no lar
+                </p>
+              </div>
+            </div>
+            {day === today ? (
+              <SectionSearch
+                inputId="portaria-pesquisa-visita"
+                listboxId="portaria-sugestoes-visita"
+                label="Pesquisar visita ou familiar"
+                placeholder="Nome da visita, familiar ou utente"
+                query={visitQuery}
+                note={visitNote}
+                open={visitSuggestOpen}
+                pending={pending}
+                suggestions={visitSuggestions}
+                onQueryChange={(value) => {
+                  setVisitQuery(value)
+                  setVisitSuggestOpen(true)
+                }}
+                onNoteChange={setVisitNote}
+                onFocus={() => setVisitSuggestOpen(true)}
+                onClose={() => setVisitSuggestOpen(false)}
+                onCommit={(item) => commit(item.op, item.targetId, item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.', visitNote)}
+              />
+            ) : null}
+            {arrivals.length > 0 ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-line bg-sand-muted p-3">
+                <p className="text-xs font-medium text-mist">Visitas aprovadas para {day === today ? 'hoje' : 'este dia'}</p>
+                <ul className="flex flex-col gap-2">
+                  {arrivals.map((visit) => (
+                    <li key={visit.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>
+                        <strong className="font-medium">{visit.visitorName}</strong> · {visit.residentName} ·{' '}
+                        <span className="tabular-nums">{formatPtTime(visit.scheduledAt)}</span>
+                      </span>
+                      {day === today ? (
+                        <Btn size="sm" disabled={pending} onClick={() => commit('open-visit', visit.id, 'Passagem aberta.', visitNote)}>
+                          Entrar
+                        </Btn>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {visitRows.length > 0 ? (
+              <DataTable columns={visitColumns} rows={visitRows} density="compact" />
+            ) : (
+              <p className="text-sm text-mist">Sem entradas de visitas ou familiares neste dia.</p>
+            )}
+          </section>
+        </div>
+      ) : (
+        <p className="text-mist">A carregar a portaria.</p>
+      )}
+
       <Sheet open={focusedOut !== undefined && focused !== null} title="Fora agora" side="right" onClose={() => setFocusId(null)}>
         {focused && focusedOut ? (
           <FormStack>
