@@ -69,7 +69,8 @@
         "ADR-0002",
         "ADR-0003",
         "ADR-0005",
-        "ADR-0007"
+        "ADR-0007",
+        "ADR-0011"
       ],
       "tabelas": [
         "facilities",

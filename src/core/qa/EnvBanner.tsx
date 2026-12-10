@@ -48,7 +48,10 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
           Ativo: <strong className="font-semibold">{staff.fullName}</strong> ({staff.badgeCode})
         </span>
         {error ? (
-          <span role="alert" className="font-medium text-danger">
+          <span
+            role="alert"
+            className="rounded border border-danger/30 bg-danger-subtle px-2 py-0.5 font-medium text-danger"
+          >
             {error}
           </span>
         ) : null}
@@ -68,8 +71,8 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
               setError(null)
               void impersonate({ data: { staffId: targetId } })
                 .then(async (res) => {
-                  if (!res.ok) {
-                    setError(res.message || 'Falha ao alternar utilizador.')
+                  if (!res || !res.ok) {
+                    setError(res?.message || 'Falha ao alternar utilizador.')
                     return
                   }
                   await router.invalidate()
@@ -95,8 +98,8 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
               setError(null)
               void restore()
                 .then(async (res) => {
-                  if (!res.ok) {
-                    setError(res.message || 'Falha ao restaurar conta.')
+                  if (!res || !res.ok) {
+                    setError(res?.message || 'Falha ao restaurar conta.')
                     return
                   }
                   await router.invalidate()

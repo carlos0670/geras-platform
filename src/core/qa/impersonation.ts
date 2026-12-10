@@ -95,6 +95,28 @@ export async function listQaStaffForFacility(facilityId: string): Promise<QaStaf
   }))
 }
 
+async function revokeAndAuditRestore(input: {
+  facilityId: string
+  current: SessionRecord
+  origin: SessionRecord
+}): Promise<void> {
+  await revokeSession(input.current)
+  await withTransaction(async (tx) => {
+    await writeAudit(tx, {
+      facilityId: input.facilityId,
+      actorStaffId: input.origin.staffId,
+      action: 'qa.impersonate.stop',
+      entityType: 'staff_sessions',
+      entityId: input.origin.id,
+      reason: 'Regresso à conta original (QA)',
+      after: {
+        restoredStaffId: input.origin.staffId,
+        fromStaffId: input.current.staffId,
+      },
+    })
+  })
+}
+
 export async function switchQaStaffSession(input: {
   currentToken: string | null
   originToken: string | null
@@ -105,6 +127,7 @@ export async function switchQaStaffSession(input: {
   originTokenToKeep: string | null
   targetStaffId: string
   appEnv: ReturnType<typeof loadEnv>['appEnv']
+  noop: boolean
 }> {
   const env = assertQaEnabled(input.compiled)
   const current = await readSession(input.currentToken)
@@ -126,31 +149,36 @@ export async function switchQaStaffSession(input: {
   }
 
   const target = await readActiveStaffBasic(facilityId, input.targetStaffId)
-  if (!target) throw new HttpError(400, 'colaborador não encontrado')
+  // ADR-0002: colaborador inexistente, inativo ou de outro lar falha sempre fechado.
+  if (!target) throw new HttpError(403, 'colaborador não encontrado ou inativo')
 
   if (target.id === originSession.staffId) {
     if (current.id !== originSession.id) {
-      await revokeSession(current)
-      await withTransaction(async (tx) => {
-        await writeAudit(tx, {
-          facilityId,
-          actorStaffId: originSession.staffId,
-          action: 'qa.impersonate.stop',
-          entityType: 'staff_sessions',
-          entityId: originSession.id,
-          reason: 'Regresso à conta original (QA)',
-          after: {
-            restoredStaffId: originSession.staffId,
-            fromStaffId: current.staffId,
-          },
-        })
-      })
+      await revokeAndAuditRestore({ facilityId, current, origin: originSession })
+      return {
+        nextSessionToken: originTokenToKeep,
+        originTokenToKeep: null,
+        targetStaffId: target.id,
+        appEnv: env.appEnv,
+        noop: false,
+      }
     }
     return {
       nextSessionToken: originTokenToKeep,
       originTokenToKeep: null,
       targetStaffId: target.id,
       appEnv: env.appEnv,
+      noop: true,
+    }
+  }
+
+  if (target.id === current.staffId && current.id !== originSession.id) {
+    return {
+      nextSessionToken: input.currentToken as string,
+      originTokenToKeep,
+      targetStaffId: target.id,
+      appEnv: env.appEnv,
+      noop: true,
     }
   }
 
@@ -186,6 +214,7 @@ export async function switchQaStaffSession(input: {
     originTokenToKeep,
     targetStaffId: target.id,
     appEnv: env.appEnv,
+    noop: false,
   }
 }
 
@@ -209,23 +238,8 @@ export async function restoreQaOriginSession(input: {
   if (!originalActor) throw new HttpError(401, 'sessão inválida')
 
   if (current.id !== origin.id) {
-    await revokeSession(current)
+    await revokeAndAuditRestore({ facilityId, current, origin })
   }
-
-  await withTransaction(async (tx) => {
-    await writeAudit(tx, {
-      facilityId,
-      actorStaffId: origin.staffId,
-      action: 'qa.impersonate.stop',
-      entityType: 'staff_sessions',
-      entityId: origin.id,
-      reason: 'Regresso à conta original (QA)',
-      after: {
-        restoredStaffId: origin.staffId,
-        fromStaffId: current.staffId,
-      },
-    })
-  })
 
   return {
     restoredToken: input.originToken,
@@ -272,11 +286,16 @@ export const impersonateStaffFn = createServerFn({ method: 'POST' })
   .validator(impersonateInput)
   .handler(async ({ data }) => {
     try {
+      const currentToken = getCookie(SESSION_COOKIE) ?? null
+      const originToken = getCookie(QA_ORIGIN_COOKIE) ?? null
       const result = await switchQaStaffSession({
-        currentToken: getCookie(SESSION_COOKIE) ?? null,
-        originToken: getCookie(QA_ORIGIN_COOKIE) ?? null,
+        currentToken,
+        originToken,
         targetStaffId: data.staffId,
       })
+      if (result.noop && !originToken) {
+        return { ok: true as const }
+      }
       const nextCookie = sessionCookie(result.nextSessionToken, result.appEnv)
       if (result.originTokenToKeep === null) {
         deleteCookie(QA_ORIGIN_COOKIE, {
@@ -284,6 +303,7 @@ export const impersonateStaffFn = createServerFn({ method: 'POST' })
           sameSite: 'lax',
           path: nextCookie.path,
           secure: nextCookie.secure,
+          maxAge: 0,
         })
       } else {
         const originCookie = sessionCookie(result.originTokenToKeep, result.appEnv)
@@ -294,12 +314,14 @@ export const impersonateStaffFn = createServerFn({ method: 'POST' })
           secure: originCookie.secure,
         })
       }
-      setCookie(nextCookie.name, nextCookie.value, {
-        httpOnly: nextCookie.httpOnly,
-        sameSite: nextCookie.sameSite,
-        path: nextCookie.path,
-        secure: nextCookie.secure,
-      })
+      if (!result.noop) {
+        setCookie(nextCookie.name, nextCookie.value, {
+          httpOnly: nextCookie.httpOnly,
+          sameSite: nextCookie.sameSite,
+          path: nextCookie.path,
+          secure: nextCookie.secure,
+        })
+      }
       return { ok: true as const }
     } catch (error) {
       if (error instanceof HttpError) {
@@ -328,6 +350,7 @@ export const restoreOriginalStaffFn = createServerFn({ method: 'POST' }).handler
       sameSite: 'lax',
       path: restoredCookie.path,
       secure: restoredCookie.secure,
+      maxAge: 0,
     })
     return { ok: true as const }
   } catch (error) {
