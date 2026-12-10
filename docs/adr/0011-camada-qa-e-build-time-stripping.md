@@ -14,11 +14,11 @@ Ao mesmo tempo, nenhum código de troca de utilizador ou faixa de QA pode existi
 ## Decisão
 1. **Camada isolada em `src/core/qa/`:** não é criado módulo novo em `src/modules/`; toda a interface e lógica de QA vivem em `src/core/qa/`.
 2. **Tripla proteção obrigatória (*fail-closed*):**
-   - **Remoção em tempo de build (*build-time stripping*):** `vite.config.ts` define a constante estática `__BUILD_QA_LAYER__` a partir de `BUILD_QA_LAYER === 'true'` (`false` por omissão). `npm run build` compila com `false` e elimina fisicamente os imports e strings de `src/core/qa/` por *dead-code elimination*; apenas `npm run build:test` ativa `BUILD_QA_LAYER=true`.
+   - **Remoção em tempo de build (*build-time stripping*):** `vite.config.ts` define a constante estática `__BUILD_QA_LAYER__` a partir de `BUILD_QA_LAYER === 'true'` (`false` por omissão) e aborta se `APP_ENV=production` com `BUILD_QA_LAYER=true`. `npm run build` força `BUILD_QA_LAYER=false` (eliminando fisicamente `src/core/qa/` e qualquer referência à cookie de QA por *dead-code elimination*); apenas `npm run build:test` ativa `BUILD_QA_LAYER=true`.
    - **Trava de arranque em `src/config/env.ts`:** `APP_ENV=production` com `ENABLE_DEV_AUTH=true` continua a abortar o carregamento do ambiente.
    - **Isolamento de seed e servidor:** `scripts/seed-demo.ts` aborta imediatamente se `APP_ENV === 'production'`. As operações em `src/core/qa/impersonation.ts` exigem `__BUILD_QA_LAYER__ === true`, `APP_ENV !== 'production'`, `ENABLE_DEV_AUTH === true` e sessão `work` válida, devolvendo `403` em qualquer falha.
 3. **Sessões reais e auditoria sem alterar `docs/SCHEMA.sql`:**
-   - Alternar para outro colaborador (`staff.active = true` na mesma `facility_id`) cria uma sessão real em `staff_sessions` (testando as permissões reais da base), guarda o token original na cookie `HttpOnly` `geras_qa_origin` para restaurar a conta original ao sair, e regista entrada/saída em `audit_log`.
+   - Alternar para outro colaborador (`staff.active = true` na mesma `facility_id`) cria uma sessão real em `staff_sessions` (testando as permissões reais da base), guarda o token original na cookie `HttpOnly` `geras_qa_origin` para restaurar a conta original ao sair (ou ao escolher a conta original / terminar sessão, que revoga e apaga também `geras_qa_origin`), e regista entrada/saída em `audit_log`.
    - A faixa (`EnvBanner`) e a marca d'água (`EnvWatermark`) usam apenas tokens de `src/ui/tokens.css` e ficam ocultas na impressão (`print:hidden`).
 
 ## Alternativas Rejeitadas

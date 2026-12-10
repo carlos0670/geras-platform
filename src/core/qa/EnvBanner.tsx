@@ -17,6 +17,7 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
   const restore = useServerFn(restoreOriginalStaffFn)
   const [qa, setQa] = useState<QaState | null>(null)
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -46,6 +47,11 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
         <span className="text-ink">
           Ativo: <strong className="font-semibold">{staff.fullName}</strong> ({staff.badgeCode})
         </span>
+        {error ? (
+          <span role="alert" className="font-medium text-danger">
+            {error}
+          </span>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-ink">
@@ -59,11 +65,16 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
               const targetId = event.target.value
               if (!targetId || targetId === staff.id) return
               setPending(true)
+              setError(null)
               void impersonate({ data: { staffId: targetId } })
                 .then(async (res) => {
-                  if (!res.ok) return
+                  if (!res.ok) {
+                    setError(res.message || 'Falha ao alternar utilizador.')
+                    return
+                  }
                   await router.invalidate()
                 })
+                .catch(() => setError('Falha ao alternar utilizador.'))
                 .finally(() => setPending(false))
             }}
           >
@@ -81,11 +92,16 @@ export default function EnvBanner({ staff }: { staff: WorkStaff }) {
             disabled={pending}
             onClick={() => {
               setPending(true)
+              setError(null)
               void restore()
                 .then(async (res) => {
-                  if (!res.ok) return
+                  if (!res.ok) {
+                    setError(res.message || 'Falha ao restaurar conta.')
+                    return
+                  }
                   await router.invalidate()
                 })
+                .catch(() => setError('Falha ao restaurar conta.'))
                 .finally(() => setPending(false))
             }}
           >

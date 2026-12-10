@@ -102,7 +102,7 @@ export async function switchQaStaffSession(input: {
   compiled?: boolean
 }): Promise<{
   nextSessionToken: string
-  originTokenToKeep: string
+  originTokenToKeep: string | null
   targetStaffId: string
   appEnv: ReturnType<typeof loadEnv>['appEnv']
 }> {
@@ -127,6 +127,32 @@ export async function switchQaStaffSession(input: {
 
   const target = await readActiveStaffBasic(facilityId, input.targetStaffId)
   if (!target) throw new HttpError(400, 'colaborador não encontrado')
+
+  if (target.id === originSession.staffId) {
+    if (current.id !== originSession.id) {
+      await revokeSession(current)
+      await withTransaction(async (tx) => {
+        await writeAudit(tx, {
+          facilityId,
+          actorStaffId: originSession.staffId,
+          action: 'qa.impersonate.stop',
+          entityType: 'staff_sessions',
+          entityId: originSession.id,
+          reason: 'Regresso à conta original (QA)',
+          after: {
+            restoredStaffId: originSession.staffId,
+            fromStaffId: current.staffId,
+          },
+        })
+      })
+    }
+    return {
+      nextSessionToken: originTokenToKeep,
+      originTokenToKeep: null,
+      targetStaffId: target.id,
+      appEnv: env.appEnv,
+    }
+  }
 
   // ADR-0011: sessão real em staff_sessions sem exigir password_hash em QA.
   const created = await createSession({
@@ -251,14 +277,23 @@ export const impersonateStaffFn = createServerFn({ method: 'POST' })
         originToken: getCookie(QA_ORIGIN_COOKIE) ?? null,
         targetStaffId: data.staffId,
       })
-      const originCookie = sessionCookie(result.originTokenToKeep, result.appEnv)
-      setCookie(QA_ORIGIN_COOKIE, originCookie.value, {
-        httpOnly: originCookie.httpOnly,
-        sameSite: originCookie.sameSite,
-        path: originCookie.path,
-        secure: originCookie.secure,
-      })
       const nextCookie = sessionCookie(result.nextSessionToken, result.appEnv)
+      if (result.originTokenToKeep === null) {
+        deleteCookie(QA_ORIGIN_COOKIE, {
+          httpOnly: true,
+          sameSite: 'lax',
+          path: nextCookie.path,
+          secure: nextCookie.secure,
+        })
+      } else {
+        const originCookie = sessionCookie(result.originTokenToKeep, result.appEnv)
+        setCookie(QA_ORIGIN_COOKIE, originCookie.value, {
+          httpOnly: originCookie.httpOnly,
+          sameSite: originCookie.sameSite,
+          path: originCookie.path,
+          secure: originCookie.secure,
+        })
+      }
       setCookie(nextCookie.name, nextCookie.value, {
         httpOnly: nextCookie.httpOnly,
         sameSite: nextCookie.sameSite,
