@@ -11,6 +11,9 @@ export default defineConfig(({ mode }) => {
   }
   loadEnv()
   return {
+    define: {
+      __BUILD_QA_LAYER__: JSON.stringify(process.env.BUILD_QA_LAYER === 'true'),
+    },
     server: {
       port: 3000,
     },
