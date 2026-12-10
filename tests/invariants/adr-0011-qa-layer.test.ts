@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { resetEnvCache } from '../../src/config/env.ts'
 import { HttpError } from '../../src/core/auth/http-error.ts'
-import { performWorkLogout } from '../../src/core/auth/login.ts'
+import { performWorkLogout } from '../../src/core/auth/logout.ts'
 import { createSession, readSession, SESSION_COOKIE } from '../../src/core/auth/session-middleware.ts'
 import { hashToken } from '../../src/core/auth/token.ts'
 import { loadWorkContext } from '../../src/core/auth/work-context.ts'
@@ -17,7 +17,7 @@ import {
   QA_ORIGIN_COOKIE,
   restoreQaOriginSession,
   switchQaStaffSession,
-} from '../../src/core/qa/impersonation.ts'
+} from '../../src/core/qa/service.ts'
 import { resolveQaBuildConfig } from '../../vite.config.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
@@ -416,6 +416,28 @@ test('ADR-0011: Ver como cria sessão real sem senha, respeita tenant, restaura 
   }
 })
 
+test('ADR-0011: build:test inclui camada QA na UI sem vazar pg, sessões nem env de servidor para dist/client', () => {
+  const build = spawnSync('npm', ['run', 'build:test'], {
+    env: { ...process.env, APP_ENV: 'development', ENABLE_DEV_AUTH: 'true' },
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  })
+  assert.equal(build.status, 0, build.stderr || build.stdout)
+
+  const clientFiles = walkFiles('dist/client').filter((file) => /\.(js|mjs|cjs)$/.test(file))
+  assert.ok(clientFiles.length > 0, 'dist/client deve conter bundles cliente')
+  let sawQaBanner = false
+  for (const file of clientFiles) {
+    const content = readFileSync(file, 'utf8')
+    if (content.includes('AMBIENTE DE TESTE')) sawQaBanner = true
+    assert.equal(content.includes('pg-pool'), false, `${file} vazou pg-pool para o cliente`)
+    assert.equal(content.includes('staff_sessions'), false, `${file} vazou staff_sessions para o cliente`)
+    assert.equal(content.includes('SECRETS_MASTER_KEY'), false, `${file} vazou SECRETS_MASTER_KEY para o cliente`)
+    assert.equal(content.includes('APP_ENV=production'), false, `${file} vazou validação env.ts para o cliente`)
+  }
+  assert.equal(sawQaBanner, true, 'dist/client de build:test deve conter a tarja QA')
+})
+
 test('ADR-0011: bundle de produção (npm run build) remove fisicamente src/core/qa mesmo com BUILD_QA_LAYER=true no caller env', () => {
   const build = spawnSync('npm', ['run', 'build'], {
     env: { ...process.env, BUILD_QA_LAYER: 'true' },
@@ -433,6 +455,15 @@ test('ADR-0011: bundle de produção (npm run build) remove fisicamente src/core
     assert.equal(content.includes('geras_qa_origin'), false, `${file} ainda contém cookie de QA`)
     assert.equal(content.includes('impersonateStaff'), false, `${file} ainda contém impersonateStaff`)
     assert.equal(content.includes('loadQaState'), false, `${file} ainda contém loadQaState`)
+  }
+
+  const clientFiles = walkFiles('dist/client').filter((file) => /\.(js|mjs|cjs)$/.test(file))
+  for (const file of clientFiles) {
+    const content = readFileSync(file, 'utf8')
+    assert.equal(content.includes('pg-pool'), false, `${file} vazou pg-pool para o cliente`)
+    assert.equal(content.includes('staff_sessions'), false, `${file} vazou staff_sessions para o cliente`)
+    assert.equal(content.includes('SECRETS_MASTER_KEY'), false, `${file} vazou SECRETS_MASTER_KEY para o cliente`)
+    assert.equal(content.includes('APP_ENV=production'), false, `${file} vazou validação env.ts para o cliente`)
   }
 })
 
