@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
@@ -127,6 +128,9 @@ export function ScalePanel({
   const [staffId, setStaffId] = useState('')
   const [colleagueId, setColleagueId] = useState('')
   const [workDate, setWorkDate] = useState(`${initial.year}-${String(initial.month).padStart(2, '0')}-01`)
+  const tabsStripRef = useRef<HTMLDivElement | null>(null)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
 
   function refresh(nextYear: number, nextMonth: number) {
     void load({ data: { year: nextYear, month: nextMonth } }).then((result) => {
@@ -224,6 +228,35 @@ export function ScalePanel({
   const nonEmptyTabs = tabs.filter((tab) => peopleIn(tab).length > 0)
   const aggregateTabs = nonEmptyTabs.filter((tab) => printTabIds.includes(tab.id))
 
+  function syncTabScroll() {
+    const el = tabsStripRef.current
+    if (!el) {
+      setCanScrollLeft(false)
+      setCanScrollRight(false)
+      return
+    }
+    setCanScrollLeft(el.scrollLeft > 2)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2)
+  }
+
+  useEffect(() => {
+    syncTabScroll()
+    const el = tabsStripRef.current
+    if (!el) return
+    const onScroll = () => syncTabScroll()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => syncTabScroll()) : null
+    observer?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      observer?.disconnect()
+    }
+  }, [tabs.length])
+
+  function scrollTabs(direction: -1 | 1) {
+    tabsStripRef.current?.scrollBy({ left: direction * 260, behavior: 'smooth' })
+  }
+
   function layerOf(workDate: string): ScaleLayer {
     return scaleEditLayer({
       workDate,
@@ -261,16 +294,8 @@ export function ScalePanel({
   const draftName = board?.staff.find((person) => person.id === draft?.staffId)?.fullName ?? ''
 
   return (
-    <div className="mt-6 flex max-w-full flex-col gap-4">
+    <div className="mt-6 flex max-w-full flex-col gap-4 print:mt-0 print:gap-0">
       <ScalePrintStyle />
-      <PrintMasthead home={board?.home ?? null} />
-      <p className="hidden text-base font-semibold text-pine capitalize print:block">
-        {printMode === 'aggregate'
-          ? `${monthLabel(year, month)} — Escala agregada`
-          : activeTab
-            ? `${monthLabel(year, month)} — ${activeTab.label}`
-            : monthLabel(year, month)}
-      </p>
       {notice ? (
         <div data-print-hide>
           <Notice tone={notice.tone}>{notice.text}</Notice>
@@ -330,211 +355,259 @@ export function ScalePanel({
         <p className="text-mist">A carregar a escala.</p>
       )}
       {board ? (
-        <div className="flex flex-wrap gap-1.5" data-print-hide>
-          {(Object.keys(CELL_LABEL) as CellCode[]).map((code) => (
-            <span key={code} className={`rounded-md px-2 py-1 text-xs ${CELL_TONE[code]}`}>
-              {code} {CELL_LABEL[code]}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      {board ? (
         <>
-          <div className="flex flex-wrap gap-2" data-print-hide>
-            {tabs.map((tab) => {
-              const selected = tab.id === activeTab?.id
-              const count = peopleIn(tab).length
-              const tone = selected
-                ? 'border-pine bg-pine-subtle text-pine font-medium'
-                : 'border-line bg-sand text-ink hover:bg-sand-muted'
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={selected}
-                  className={`rounded-lg border px-3 py-1.5 text-sm tabular-nums ${tone}`}
-                  onClick={() => setTabId(tab.id)}
-                >
-                  {tab.label} ({count})
-                </button>
-              )
-            })}
-          </div>
-          {people.length === 0 ? (
-            <div className={printMode === 'aggregate' ? 'print:hidden' : undefined}>
-              <Notice tone="warn">Sem colaboradores ativos neste turno ou função.</Notice>
-            </div>
-          ) : (
-            <div
-              className={`max-w-full overflow-x-auto rounded-xl border border-line bg-sand print:overflow-visible print:border-0 ${printMode === 'aggregate' ? 'print:hidden' : ''}`}
+          <div className="flex items-center gap-1.5" data-print-hide>
+            <button
+              type="button"
+              aria-label="Funções anteriores"
+              disabled={!canScrollLeft}
+              onClick={() => scrollTabs(-1)}
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <table
-                key={activeTab?.id ?? 'escala'}
-                className="w-full table-fixed border-separate border-spacing-0 text-xs"
-                style={{ minWidth: `calc(10rem + ${days.length} * 1.95rem)` }}
-              >
-                <thead>
-                  <tr className="text-mist">
-                    <th className="sticky left-0 z-20 w-40 border-b border-line bg-sand px-2 text-left font-semibold">Colaborador</th>
-                    {days.map((day) => {
-                      const dow = weekdayIndex(day)
-                      const weekend = dow === 0 || dow === 6
-                      return (
-                        <th
-                          key={day}
-                          className={`border-b border-line px-0 py-1.5 text-center text-xs leading-none font-semibold tabular-nums ${weekend ? 'bg-sand-muted text-ink' : ''}`}
-                        >
-                          <span className="block uppercase">{WEEK[dow]}</span>
-                          {Number(day.slice(8, 10))}
-                        </th>
-                      )
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {people.map((person) => (
-                    <tr key={person.id} className="h-9">
-                      <th className="sticky left-0 z-10 h-9 w-40 overflow-hidden border-b border-line bg-sand px-2 text-left text-sm font-medium text-ellipsis whitespace-nowrap text-ink">
-                        {person.fullName}
-                      </th>
-                      {days.map((day) => {
-                        const cell = cells.get(`${person.id}|${day}`)
-                        const code = cell?.cellCode ?? null
-                        const layer = layerOf(day)
-                        const locked = code === 'FER' || code === 'AUS' || !manage || layer === 'closed' || (layer === 'rectify' && !editPast)
-                        const allowed = new Set<string>(manualCellCodes(person.defaultShift))
-                        const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
-                        const mark = code === 'FER' || code === 'AUS' ? CELL_LABEL[code] : layer === 'closed' ? 'Folha fechada' : cell?.rectified ? 'Retificado' : undefined
-                        return (
-                          <td
-                            key={day}
-                            title={mark}
-                            className={`relative h-9 overflow-hidden border-b border-line p-0 text-center align-middle ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
-                          >
-                            {locked ? (
-                              <span className="font-medium tabular-nums">{code ?? '—'}</span>
-                            ) : (
-                              <>
-                                <span className="hidden font-medium print:inline">{code ?? ''}</span>
-                                <select
-                                  aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
-                                  className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent px-0 text-center text-xs font-medium text-current print:hidden"
-                                  value={code ?? ''}
-                                  disabled={pending}
-                                  onChange={(event) => {
-                                    const next = event.target.value as CellCode
-                                    if (!next) return
-                                    choose(person.id, day, next)
-                                  }}
-                                >
-                                  {code ? null : <option value="">—</option>}
-                                  {code && !allowed.has(code) ? <option value={code}>{code}</option> : null}
-                                  {manualCellCodes(person.defaultShift).map((item) => (
-                                    <option key={item} value={item}>
-                                      {item}
-                                    </option>
-                                  ))}
-                                </select>
-                              </>
-                            )}
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-                {footCodes.length > 0 ? (
-                  <tfoot>
-                    {footCodes.map((code) => (
-                      <tr key={code} className="h-9 text-pine">
-                        <th className="sticky left-0 z-10 h-9 w-40 border-t border-pine bg-sand px-2 text-left font-semibold">
-                          {CELL_LABEL[code]}
-                        </th>
+              <ChevronLeft className="size-4" aria-hidden="true" />
+            </button>
+            <div
+              ref={tabsStripRef}
+              role="group"
+              aria-label="Funções da escala"
+              className="scale-tabs-scroller flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 whitespace-nowrap"
+            >
+              {tabs.map((tab) => {
+                const selected = tab.id === activeTab?.id
+                const count = peopleIn(tab).length
+                const tone = selected
+                  ? 'border-pine bg-pine-subtle text-pine after:absolute after:inset-x-2 after:bottom-0 after:border-b-2 after:border-pine'
+                  : 'border-line bg-sand text-ink hover:bg-sand-muted'
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`relative shrink-0 snap-start cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap tabular-nums ${tone}`}
+                    onClick={(event) => {
+                      setTabId(tab.id)
+                      event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                    }}
+                  >
+                    {tab.label} ({count})
+                  </button>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              aria-label="Próximas funções"
+              disabled={!canScrollRight}
+              onClick={() => scrollTabs(1)}
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronRight className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="rounded-xl border border-line bg-paper p-3 md:p-4 print:border-0 print:bg-transparent print:p-0">
+            <div className="scale-a4-sheet mx-auto flex w-full max-w-[297mm] min-h-[160mm] flex-col gap-3 rounded-lg border border-line bg-sand p-4 shadow-sm print:m-0 print:max-w-none print:min-h-0 print:gap-1 print:rounded-none print:border-0 print:p-0 print:shadow-none">
+              <PrintMasthead home={board.home ?? null} compact />
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2 print:border-b-0 print:pb-0">
+                <p className="text-sm font-semibold text-pine first-letter:uppercase print:text-xs">
+                  {printMode === 'aggregate'
+                    ? `${monthLabel(year, month)} — Escala agregada`
+                    : activeTab
+                      ? `${monthLabel(year, month)} — ${activeTab.label}`
+                      : monthLabel(year, month)}
+                </p>
+                <span className="text-xs text-mist print:hidden" data-print-hide>
+                  Folha A4 horizontal · {days.length} dias
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 print:mb-1 print:gap-1" aria-label="Legenda dos códigos da escala">
+                {(Object.keys(CELL_LABEL) as CellCode[]).map((code) => (
+                  <span
+                    key={code}
+                    className={`rounded-md border border-line px-2 py-0.5 text-xs print:rounded-sm print:px-1.5 print:py-0 print:text-[7.5px] print:leading-snug ${CELL_TONE[code]}`}
+                  >
+                    <strong className="font-semibold">{code}</strong> {CELL_LABEL[code]}
+                  </span>
+                ))}
+              </div>
+              {people.length === 0 ? (
+                <div className={printMode === 'aggregate' ? 'print:hidden' : undefined}>
+                  <Notice tone="warn">Sem colaboradores ativos neste turno ou função.</Notice>
+                </div>
+              ) : (
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={activeTab ? `Escala ${activeTab.label}` : 'Escala mensal'}
+                  className={`max-w-full overflow-x-auto rounded-lg border border-line bg-sand print:overflow-visible print:rounded-none print:border-line ${printMode === 'aggregate' ? 'print:hidden' : ''}`}
+                >
+                  <table
+                    key={activeTab?.id ?? 'escala'}
+                    className="w-full min-w-[740px] table-fixed border-separate border-spacing-0 text-xs print:min-w-0"
+                  >
+                    <thead>
+                      <tr className="text-mist">
+                        <th className="scale-col-name sticky left-0 z-20 w-36 border-r border-b border-line bg-sand px-2 py-1 text-left font-semibold">Colaborador</th>
                         {days.map((day) => {
-                          const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
+                          const dow = weekdayIndex(day)
+                          const weekend = dow === 0 || dow === 6
                           return (
-                            <td key={day} className="h-9 border-t border-pine text-center font-semibold tabular-nums">
-                              {total}
-                            </td>
+                            <th
+                              key={day}
+                              className={`border-r border-b border-line/60 last:border-r-0 px-0 py-1 text-center text-[10px] leading-tight font-semibold tabular-nums ${weekend ? 'bg-sand-muted text-ink' : ''}`}
+                            >
+                              <span className="block uppercase">{WEEK[dow]}</span>
+                              {Number(day.slice(8, 10))}
+                            </th>
                           )
                         })}
                       </tr>
-                    ))}
-                  </tfoot>
-                ) : null}
-              </table>
-            </div>
-          )}
-          {printMode === 'aggregate' && aggregateTabs.length > 0 ? (
-            <div className="hidden print:flex print:flex-col print:gap-5">
-              {aggregateTabs.map((tab) => {
-                const tabPeople = peopleIn(tab)
-                const tabFoot = activeFootCodes(tabPeople, days, cells)
-                return (
-                  <section key={tab.id} className="scale-print-block flex flex-col gap-1.5">
-                    <h3 className="text-sm font-semibold text-pine">
-                      {tab.label} ({tabPeople.length})
-                    </h3>
-                    <table className="w-full table-fixed border-separate border-spacing-0 border border-line text-xs">
-                      <thead>
-                        <tr className="text-mist">
-                          <th className="w-40 border-b border-line bg-sand px-2 py-1 text-left font-semibold">Colaborador</th>
-                          {days.map((day) => (
-                            <th key={day} className="border-b border-line px-0 py-1 text-center text-xs leading-none font-semibold tabular-nums">
-                              <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
-                              {Number(day.slice(8, 10))}
-                            </th>
-                          ))}
+                    </thead>
+                    <tbody>
+                      {people.map((person) => (
+                        <tr key={person.id} className="h-8">
+                          <th className="scale-col-name sticky left-0 z-10 h-8 w-36 overflow-hidden border-r border-b border-line bg-sand px-2 text-left text-xs font-medium text-ellipsis whitespace-nowrap text-ink">
+                            {person.fullName}
+                          </th>
+                          {days.map((day) => {
+                            const cell = cells.get(`${person.id}|${day}`)
+                            const code = cell?.cellCode ?? null
+                            const layer = layerOf(day)
+                            const locked = code === 'FER' || code === 'AUS' || !manage || layer === 'closed' || (layer === 'rectify' && !editPast)
+                            const allowed = new Set<string>(manualCellCodes(person.defaultShift))
+                            const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                            const mark = code === 'FER' || code === 'AUS' ? CELL_LABEL[code] : layer === 'closed' ? 'Folha fechada' : cell?.rectified ? 'Retificado' : undefined
+                            return (
+                              <td
+                                key={day}
+                                title={mark}
+                                className={`relative h-8 overflow-hidden border-r border-b border-line/60 last:border-r-0 p-0 text-center align-middle text-[10px] xl:text-xs ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
+                              >
+                                {locked ? (
+                                  <span className="font-medium tracking-tighter tabular-nums">{code ?? '—'}</span>
+                                ) : (
+                                  <>
+                                    <span className="hidden font-medium tracking-tighter tabular-nums print:inline">{code ?? ''}</span>
+                                    <select
+                                      aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
+                                      className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent px-0 text-center text-[10px] font-medium tracking-tighter text-current xl:text-xs print:hidden"
+                                      value={code ?? ''}
+                                      disabled={pending}
+                                      onChange={(event) => {
+                                        const next = event.target.value as CellCode
+                                        if (!next) return
+                                        choose(person.id, day, next)
+                                      }}
+                                    >
+                                      {code ? null : <option value="">—</option>}
+                                      {code && !allowed.has(code) ? <option value={code}>{code}</option> : null}
+                                      {manualCellCodes(person.defaultShift).map((item) => (
+                                        <option key={item} value={item}>
+                                          {item}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </>
+                                )}
+                              </td>
+                            )
+                          })}
                         </tr>
-                      </thead>
-                      <tbody>
-                        {tabPeople.map((person) => (
-                          <tr key={person.id} className="h-7">
-                            <th className="w-40 overflow-hidden border-b border-line bg-sand px-2 text-left font-medium text-ellipsis whitespace-nowrap text-ink">
-                              {person.fullName}
+                      ))}
+                    </tbody>
+                    {footCodes.length > 0 ? (
+                      <tfoot>
+                        {footCodes.map((code) => (
+                          <tr key={code} className="h-8 text-pine">
+                            <th className="scale-col-name sticky left-0 z-10 h-8 w-36 border-r border-t border-pine bg-sand px-2 text-left text-xs font-semibold">
+                              {CELL_LABEL[code]}
                             </th>
                             {days.map((day) => {
-                              const cell = cells.get(`${person.id}|${day}`)
-                              const code = cell?.cellCode ?? null
-                              const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                              const total = people.reduce((count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0), 0)
                               return (
-                                <td key={day} className={`h-7 border-b border-line p-0 text-center align-middle font-medium tabular-nums ${tone}`}>
-                                  {code ?? ''}
+                                <td key={day} className="h-8 border-r border-t border-pine border-r-line/60 last:border-r-0 text-center text-[10px] font-semibold tabular-nums xl:text-xs">
+                                  {total}
                                 </td>
                               )
                             })}
                           </tr>
                         ))}
-                      </tbody>
-                      {tabFoot.length > 0 ? (
-                        <tfoot>
-                          {tabFoot.map((code) => (
-                            <tr key={code} className="h-7 text-pine">
-                              <th className="w-40 border-t border-pine bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
-                              {days.map((day) => {
-                                const total = tabPeople.reduce(
-                                  (count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0),
-                                  0,
-                                )
-                                return (
-                                  <td key={day} className="h-7 border-t border-pine text-center font-semibold tabular-nums">
-                                    {total}
-                                  </td>
-                                )
-                              })}
+                      </tfoot>
+                    ) : null}
+                  </table>
+                </div>
+              )}
+              {printMode === 'aggregate' && aggregateTabs.length > 0 ? (
+                <div className="hidden print:flex print:flex-col print:gap-4">
+                  {aggregateTabs.map((tab) => {
+                    const tabPeople = peopleIn(tab)
+                    const tabFoot = activeFootCodes(tabPeople, days, cells)
+                    return (
+                      <section key={tab.id} className="scale-print-block flex flex-col gap-1">
+                        <h3 className="text-xs font-semibold text-pine">
+                          {tab.label} ({tabPeople.length})
+                        </h3>
+                        <table className="w-full table-fixed border-separate border-spacing-0 border border-line text-xs">
+                          <thead>
+                            <tr className="text-mist">
+                              <th className="scale-col-name w-36 border-r border-b border-line bg-sand px-2 py-1 text-left font-semibold">Colaborador</th>
+                              {days.map((day) => (
+                                <th key={day} className="border-r border-b border-line/60 last:border-r-0 px-0 py-1 text-center text-[10px] leading-tight font-semibold tabular-nums">
+                                  <span className="block uppercase">{WEEK[weekdayIndex(day)]}</span>
+                                  {Number(day.slice(8, 10))}
+                                </th>
+                              ))}
                             </tr>
-                          ))}
-                        </tfoot>
-                      ) : null}
-                    </table>
-                  </section>
-                )
-              })}
+                          </thead>
+                          <tbody>
+                            {tabPeople.map((person) => (
+                              <tr key={person.id} className="h-7">
+                                <th className="scale-col-name w-36 overflow-hidden border-r border-b border-line bg-sand px-2 text-left font-medium text-ellipsis whitespace-nowrap text-ink">
+                                  {person.fullName}
+                                </th>
+                                {days.map((day) => {
+                                  const cell = cells.get(`${person.id}|${day}`)
+                                  const code = cell?.cellCode ?? null
+                                  const tone = code ? CELL_TONE[code] : 'bg-sand text-mist'
+                                  return (
+                                    <td key={day} className={`h-7 border-r border-b border-line/60 last:border-r-0 p-0 text-center align-middle font-medium tracking-tighter tabular-nums ${tone}`}>
+                                      {code ?? ''}
+                                    </td>
+                                  )
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                          {tabFoot.length > 0 ? (
+                            <tfoot>
+                              {tabFoot.map((code) => (
+                                <tr key={code} className="h-7 text-pine">
+                                  <th className="scale-col-name w-36 border-r border-t border-pine bg-sand px-2 text-left font-semibold">{CELL_LABEL[code]}</th>
+                                  {days.map((day) => {
+                                    const total = tabPeople.reduce(
+                                      (count, person) => count + (cells.get(`${person.id}|${day}`)?.cellCode === code ? 1 : 0),
+                                      0,
+                                    )
+                                    return (
+                                      <td key={day} className="h-7 border-r border-t border-pine border-r-line/60 last:border-r-0 text-center font-semibold tabular-nums">
+                                        {total}
+                                      </td>
+                                    )
+                                  })}
+                                </tr>
+                              ))}
+                            </tfoot>
+                          ) : null}
+                        </table>
+                      </section>
+                    )
+                  })}
+                </div>
+              ) : null}
+              <PrintSignatures compact />
             </div>
-          ) : null}
+          </div>
         </>
       ) : null}
-      <PrintSignatures />
       {board && board.swaps.length > 0 ? (
         <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Trocas</h3>

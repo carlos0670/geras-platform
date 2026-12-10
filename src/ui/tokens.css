@@ -83,3 +83,69 @@
     overscroll-behavior: contain;
   }
 }
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scale-tabs-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes scale-tabs-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+.scale-tabs-scroller {
+  --fade-size: 2rem;
+  --scrollbar-thumb: var(--color-mist);
+  --scrollbar-track: var(--color-paper);
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: var(--fade-size);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports (animation-timeline: scroll()) {
+  .scale-tabs-scroller {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent 100%
+    );
+    animation: scale-tabs-fade-start linear both, scale-tabs-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .scale-tabs-scroller {
+    scrollbar-width: auto;
+  }
+  .scale-tabs-scroller::-webkit-scrollbar {
+    height: 6px;
+  }
+  .scale-tabs-scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .scale-tabs-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 9999px;
+  }
+}
