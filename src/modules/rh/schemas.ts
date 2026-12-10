@@ -372,9 +372,16 @@ export type AttendanceBoard = {
   home: HomeHeading | null
 }
 
+export type DayScaleEntry = {
+  staffId: string
+  cellCode: CellCode
+}
+
 export type TenantAttendanceResult = {
   attendanceId: string
   overtimeMinutes: number
+  scheduledCode: CellCode | null
+  offSchedule: boolean
 }
 
 export const checkPinSchema = z.strictObject({

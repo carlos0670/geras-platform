@@ -65,7 +65,7 @@ export function Sheet({
   const panel =
     side === 'right'
       ? 'fixed inset-y-0 right-0 left-auto h-dvh w-full max-w-lg rounded-l-2xl bg-sand text-ink'
-      : 'fixed inset-y-0 left-0 right-auto h-dvh w-64 rounded-r-2xl bg-pine text-sand'
+      : 'fixed inset-y-0 left-0 right-auto h-dvh w-64 max-w-none rounded-r-2xl bg-pine text-sand'
   const heading = side === 'right' ? 'text-base text-ink' : 'text-base text-sand'
 
   return (
@@ -76,7 +76,7 @@ export function Sheet({
         if (open) onClose()
       }}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className={`m-0 max-h-none max-w-none flex-col border-0 p-0 open:flex ${panel}`}
+      className={`m-0 max-h-none flex-col border-0 p-0 open:flex ${panel}`}
     >
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <h2 id={titleId} className={heading}>

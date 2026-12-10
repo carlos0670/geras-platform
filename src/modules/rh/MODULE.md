@@ -20,7 +20,8 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 
 ## 4. Contrato Público (`service.ts`)
 - `listStaffForTenant` — colaboradores do lar, sem vencimento; o chamador valida `rh.*`
-- `recordAttendanceForTenant` — ponto de portaria ou quiosque; o chamador valida a permissão
+- `readDayScaleForTenant` — turnos planeados do dia (`scale_cells`) por colaborador no lar; consumido pela portaria
+- `recordAttendanceForTenant` — ponto de portaria ou quiosque; sinaliza entrada fora da escala quando não há turno trabalhável (`M/T/N/D/G`) e grava auditoria `attendance.off_schedule`
 - `listPdaCaregivers` / `checkPdaPin` — lista e PIN do quiosque, bloqueio no colaborador; o chamador já autenticou o aparelho
 - `readOwnDesk` / `setOwnPdaPin` / `requestOwnVacation` / `submitOwnAbsence` — página pessoal do próprio colaborador
 - `listStaff` / `saveStaff` / `deactivateStaff` — fichas da sessão

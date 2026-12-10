@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { HttpError } from '../../src/core/auth/http-error.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
+import { hashToken } from '../../src/core/auth/token.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import {
   approveVisit,
@@ -20,10 +21,12 @@ import {
   requestVisit,
   sendFamilyMessage,
 } from '../../src/modules/rececao/service.ts'
+import { readAttendance } from '../../src/modules/rh/service.ts'
 import { assertVisitTransition, lisbonWallToUtc, parseLisbonLocal, todayLisbon } from '../../src/modules/rececao/rules.ts'
 import { firstAccessiblePath } from '../../src/ui/nav.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
+const ADMIN_ID = '00000000-0000-4000-8000-000000000020'
 const OTHER_ID = '00000000-0000-4000-8000-0000000000d2'
 
 function source(path: string): string {
@@ -48,6 +51,7 @@ test('ADR-0003: receção valida permissão, tenant e fronteira antes da escrita
   assert.match(service, /listResidentsForTenant/)
   assert.match(service, /readResidentFileForTenant/)
   assert.match(service, /listStaffForTenant/)
+  assert.match(service, /readDayScaleForTenant/)
   assert.match(service, /recordAttendanceForTenant/)
   assert.equal(/clinica\/repo|rh\/repo|gestao\/repo/.test(service), false)
   assert.equal(service.includes('readRhConfig'), false)
@@ -132,6 +136,7 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     noneRole: '',
     porter: '',
     colleague: '',
+    scheduledColleague: '',
     viewer: '',
     outsider: '',
     resident: '',
@@ -139,6 +144,8 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     silent: '',
     foreignResident: '',
   }
+  const today = todayLisbon()
+  let adminSessionToken = ''
 
   try {
     await pool.query(`DELETE FROM whatsapp_outbox WHERE facility_id = $1 AND phone_to = '910000111'`, [FACILITY_ID])
@@ -196,6 +203,16 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
       [FACILITY_ID, ids.role, `CL${probe}`, `Colega ${probe}`],
     )
     ids.colleague = colleague.rows[0]!.id
+    const scheduledColleague = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-05') RETURNING id`,
+      [FACILITY_ID, ids.role, `ES${probe}`, `Escalado ${probe}`],
+    )
+    ids.scheduledColleague = scheduledColleague.rows[0]!.id
+    await pool.query(
+      `INSERT INTO scale_cells (facility_id, staff_id, work_date, cell_code, is_rectified, updated_by)
+       VALUES ($1, $2, $3::date, 'M', FALSE, $4)`,
+      [FACILITY_ID, ids.scheduledColleague, today, ADMIN_ID],
+    )
     const viewer = await pool.query<{ id: string }>(
       `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-05') RETURNING id`,
       [FACILITY_ID, ids.viewRole, `VW${probe}`, `Consulta ${probe}`],
@@ -226,6 +243,8 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     const porterSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.porter, area: 'work' })
     const viewerSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.viewer, area: 'work' })
     const outsiderSession = await createSession({ facilityId: FACILITY_ID, staffId: ids.outsider, area: 'work' })
+    const adminSession = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+    adminSessionToken = adminSession.token
 
     await assert.rejects(() => readGate(null), rejected(401))
     await assert.rejects(() => readGate(outsiderSession.token), rejected(403))
@@ -323,10 +342,44 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     assert.ok(residentPass)
     await closeGate(porterSession.token, { passId: residentPass.id })
 
+    const beforeGate = await readGate(porterSession.token, today)
+    assert.equal(beforeGate.staff.find((item) => item.id === ids.scheduledColleague)?.scheduledToWork, true)
+    assert.equal(beforeGate.staff.find((item) => item.id === ids.scheduledColleague)?.scheduleCode, 'M')
+    assert.equal(beforeGate.staff.find((item) => item.id === ids.colleague)?.scheduledToWork, false)
+
+    const scheduledPunched = await openStaffGate(porterSession.token, { staffId: ids.scheduledColleague, note: '' })
+    assert.equal(scheduledPunched.warning, null)
+
     const punched = await openStaffGate(porterSession.token, { staffId: ids.colleague, note: '' })
     const staffPass = punched.passes.find((item) => item.personName === `Colega ${probe}` && !item.closedAt)
     assert.ok(staffPass)
-    assert.deepEqual(Object.keys(punched.staff[0] ?? {}).sort(), ['detail', 'id', 'name'])
+    assert.deepEqual(Object.keys(punched.staff[0] ?? {}).sort(), ['detail', 'id', 'name', 'roleLabel', 'scheduleCode', 'scheduledToWork'])
+    assert.match(punched.warning ?? '', /fora da escala/i)
+    assert.match(punched.warning ?? '', /RH/)
+
+    const rhBoard = await readAttendance(adminSessionToken, { refYear: null, refMonth: null })
+    assert.equal(
+      rhBoard.divergences.some(
+        (row) => row.staffId === ids.colleague && row.workDate === today && row.detail.startsWith('Entrada fora da escala'),
+      ),
+      true,
+    )
+    assert.equal(
+      rhBoard.divergences.some(
+        (row) =>
+          row.staffId === ids.scheduledColleague &&
+          row.workDate === today &&
+          row.detail.startsWith('Entrada fora da escala'),
+      ),
+      false,
+    )
+    const offScheduleAudit = await pool.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM audit_log
+       WHERE facility_id = $1 AND action = 'attendance.off_schedule' AND after_json->>'staffId' = $2`,
+      [FACILITY_ID, ids.colleague],
+    )
+    assert.equal(offScheduleAudit.rows[0]!.n, '1')
+
     const openAttendance = await pool.query<{ source: string; clock_out: Date | null }>(
       `SELECT source, clock_out FROM attendance_records WHERE facility_id = $1 AND staff_id = $2`,
       [FACILITY_ID, ids.colleague],
@@ -393,10 +446,18 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     assert.equal(gate.residents.some((item) => item.name === `Alheio ${probe}`), false)
     assert.equal(gate.staff.some((item) => item.name === `Colega ${probe}`), true)
   } finally {
-    const staffIds = [ids.porter, ids.colleague, ids.viewer, ids.outsider].filter(Boolean)
+    if (adminSessionToken) {
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND token_hash = $2`, [
+        FACILITY_ID,
+        hashToken(adminSessionToken),
+      ])
+    }
+    const staffIds = [ids.porter, ids.colleague, ids.scheduledColleague, ids.viewer, ids.outsider].filter(Boolean)
     if (staffIds.length > 0) {
       await pool.query(`DELETE FROM overtime_requests WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
       await pool.query(`DELETE FROM attendance_records WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM scale_revisions WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
       await pool.query(`DELETE FROM gate_passes WHERE facility_id = $1 AND recorded_by = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
     }
     if (ids.resident) {

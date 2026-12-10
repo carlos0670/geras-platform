@@ -7,7 +7,7 @@ Portaria, visitas e canal familiar. Não altera a ficha clínica, a folha de pon
 
 A visita percorre pedido, aprovado ou recusado, entrada e saída. A portaria abre a passagem de uma visita aprovada e, ao fechar, passa a visita a saída. A entrada sem marcação e a saída de utente nascem já em entrada, com a passagem no mesmo passo. O colaborador que entra ou sai pela portaria fica no ponto com origem `portaria`, pela função pública do RH. A mensagem familiar fica no canal; no WhatsApp entra também na caixa de saída.
 
-No ecrã escolhe-se o dia, para trás e para a frente. O filtro separa todos, colaboradores, utentes e visitas. Quem está fora fica em destaque, com a hora de saída e um aviso. A pesquisa sugere o nome e abre ou fecha a passagem num clique.
+No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três secções simultâneas **Colaboradores — Escala do dia** (puxando a escala do dia do RH via `rh.readDayScaleForTenant`), **Utentes** e **Visitas e Familiares**. Quem entra fora da escala gera aviso imediato na Portaria e alerta prioritário no Ponto do RH. Quem está fora fica em destaque, com a hora de saída e um aviso. A pesquisa de cada secção sugere o nome e abre ou fecha a passagem num clique.
 
 ## 2. ADRs que Governam este Módulo
 - `ADR-0002`
@@ -26,7 +26,8 @@ No ecrã escolhe-se o dia, para trás e para a frente. O filtro separa todos, co
 ## 5. Dependências de Outros Módulos (somente via `service.ts`)
 - `clinica.listResidentsForTenant` / `clinica.readResidentFileForTenant` — utentes e familiares do lar, sem permissão de clínica na chamada
 - `rh.listStaffForTenant` — colaboradores ativos, sem vencimento e sem `rh.staff.view`
-- `rh.recordAttendanceForTenant` — ponto de entrada e saída com origem `portaria`, depois de `rececao.portaria.manage`
+- `rh.readDayScaleForTenant` — escala diária dos colaboradores (`scale_cells`) do lar
+- `rh.recordAttendanceForTenant` — ponto de entrada e saída com origem `portaria` e sinalização automática de entrada fora da escala, depois de `rececao.portaria.manage`
 
 ## 6. Permissões Atómicas Utilizadas
 `rececao.portaria.manage`, `rececao.visit.view`, `rececao.visit.manage`, `rececao.family.communicate`.
@@ -37,6 +38,7 @@ No ecrã escolhe-se o dia, para trás e para a frente. O filtro separa todos, co
 - Não há SQL às tabelas da clínica, do RH ou da gestão. A portaria não usa leituras `read*(token)` que exigem `config.*`.
 - Pedido segue para aprovado, recusado ou cancelado. Aprovado segue para entrada ou cancelado. Entrada segue para saída.
 - Fechar a passagem do colaborador fecha o ponto. O RH exige pelo menos um minuto entre entrada e saída; se o ponto falha, a passagem reabre.
+- Entrar sem turno trabalhável na escala do dia grava evento auditado (`attendance.off_schedule`) e gera aviso imediato na Portaria e no Ponto do RH.
 - A mensagem de WhatsApp grava o canal e a caixa de saída na mesma transação. Sem telefone, recusa.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
 - Prova: `tests/invariants/adr-0003-rececao.test.ts`.

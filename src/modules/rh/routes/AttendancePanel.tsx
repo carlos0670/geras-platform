@@ -242,22 +242,47 @@ export function AttendancePanel({
         </div>
       ) : null}
       {board && board.divergences.length > 0 ? (
-        <div data-print-hide>
-        <Notice tone="warn">
-          {board.divergences.slice(0, 6).map((item) => (
-            <span key={`${item.workDate}-${item.staffName}-${item.detail}`} className="mr-3">
-              {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
-              {manage && item.detail === 'Sem pica (divergência)' ? (
-                <Btn size="sm" tone="neutral" disabled={pending} onClick={() => {
-                  setPending(true)
-                  void confirmMissed({ data: { staffId: item.staffId, workDate: item.workDate } })
-                    .then((result) => apply(result, 'Falta confirmada.'))
-                    .finally(() => setPending(false))
-                }}>Confirmar falta</Btn>
-              ) : null}
-            </span>
-          ))}
-        </Notice>
+        <div className="flex flex-col gap-3" data-print-hide>
+          {(() => {
+            const offScheduleAlerts = board.divergences.filter((item) => item.detail.startsWith('Entrada fora da escala'))
+            const otherDivergences = board.divergences.filter((item) => !item.detail.startsWith('Entrada fora da escala'))
+            return (
+              <>
+                {offScheduleAlerts.length > 0 ? (
+                  <Notice tone="danger">
+                    <p className="font-semibold">Avisos de entrada fora da escala</p>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {offScheduleAlerts.map((item) => (
+                        <li key={`${item.workDate}-${item.staffId}-${item.detail}`} className="flex flex-wrap items-center gap-2">
+                          <StatusBadge tone="danger">Fora da escala</StatusBadge>
+                          <span>
+                            {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Notice>
+                ) : null}
+                {otherDivergences.length > 0 ? (
+                  <Notice tone="warn">
+                    {otherDivergences.slice(0, 6).map((item) => (
+                      <span key={`${item.workDate}-${item.staffName}-${item.detail}`} className="mr-3">
+                        {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
+                        {manage && item.detail === 'Sem pica (divergência)' ? (
+                          <Btn size="sm" tone="neutral" disabled={pending} onClick={() => {
+                            setPending(true)
+                            void confirmMissed({ data: { staffId: item.staffId, workDate: item.workDate } })
+                              .then((result) => apply(result, 'Falta confirmada.'))
+                              .finally(() => setPending(false))
+                          }}>Confirmar falta</Btn>
+                        ) : null}
+                      </span>
+                    ))}
+                  </Notice>
+                ) : null}
+              </>
+            )
+          })()}
         </div>
       ) : null}
       {board ? (

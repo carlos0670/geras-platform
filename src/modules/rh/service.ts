@@ -157,6 +157,7 @@ import {
   type ClosingStatus,
   type ClosingView,
   type ContractType,
+  type DayScaleEntry,
   type DivergenceView,
   type HomeHeading,
   type OwnDesk,
@@ -281,6 +282,19 @@ async function loadStaff(facilityId: string, salaryVisible: boolean): Promise<St
 
 export async function listStaffForTenant(ctx: TenantContext): Promise<StaffBoard> {
   return loadStaff(requireFacilityId(ctx), false)
+}
+
+export async function readDayScaleForTenant(ctx: TenantContext, workDate: string): Promise<DayScaleEntry[]> {
+  // ADR-0002: leitura diária da escala isolada pelo lar do contexto.
+  const facilityId = requireFacilityId(ctx)
+  const day = assertIsoDate(workDate)
+  const cells = await listCellsBetween(facilityId, day, day)
+  const entries: DayScaleEntry[] = []
+  for (const row of cells) {
+    const code = enumValue(cellCodeSchema, row.cell_code)
+    if (code) entries.push({ staffId: row.staff_id, cellCode: code })
+  }
+  return entries
 }
 
 export async function listStaff(token: string | null): Promise<StaffBoard> {
@@ -1133,6 +1147,14 @@ function businessInPeriod(start: string, end: string, periodStart: string, perio
   })
 }
 
+function offScheduleLabel(cellCode: string | null): string {
+  if (cellCode === null) return 'Entrada fora da escala (Sem escala)'
+  if (cellCode === 'DSR' || cellCode === 'DSC') return 'Entrada fora da escala (Folga)'
+  if (cellCode === 'FER') return 'Entrada fora da escala (Férias)'
+  if (cellCode === 'AUS') return 'Entrada fora da escala (Ausência)'
+  return 'Entrada fora da escala'
+}
+
 function divergencesOf(
   attendance: AttendanceRow[],
   overtime: OvertimeRow[],
@@ -1141,6 +1163,23 @@ function divergencesOf(
   today: string,
 ): DivergenceView[] {
   const found: DivergenceView[] = []
+  const cellByStaffDate = new Map(cells.map((cell) => [`${cell.staff_id}:${cell.work_date}`, cell.cell_code]))
+  const offScheduleSeen = new Set<string>()
+  for (const row of attendance) {
+    const key = `${row.staff_id}:${row.work_date}`
+    const code = cellByStaffDate.get(key) ?? null
+    if (!code || !WORK_CODES.has(code)) {
+      if (!offScheduleSeen.has(key)) {
+        offScheduleSeen.add(key)
+        found.push({
+          staffId: row.staff_id,
+          staffName: row.staff_name,
+          workDate: row.work_date,
+          detail: offScheduleLabel(code),
+        })
+      }
+    }
+  }
   for (const row of attendance) {
     if (!row.clock_out) found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Ponto em aberto' })
   }
@@ -1773,6 +1812,9 @@ export async function recordAttendanceForTenant(
           editedBy: null,
         })
       }
+      const cell = await lockCell(tx, facilityId, data.staffId, data.workDate)
+      const scheduledCode = enumValue(cellCodeSchema, cell?.cell_code ?? null)
+      const offSchedule = !scheduledCode || !WORK_CODES.has(scheduledCode)
       const overtimeMinutes = finalIn
         ? await syncOvertime(tx, facilityId, ctx.actorStaffId, reference, {
             id: attendanceId,
@@ -1789,9 +1831,26 @@ export async function recordAttendanceForTenant(
         action: 'attendance.external',
         entityType: 'attendance_record',
         entityId: attendanceId,
-        after: { staffId: data.staffId, workDate: data.workDate, source: data.source, overtimeMinutes },
+        after: { staffId: data.staffId, workDate: data.workDate, source: data.source, overtimeMinutes, scheduledCode, offSchedule },
       })
-      return { attendanceId, overtimeMinutes }
+      if (clockIn && offSchedule) {
+        await writeAudit(tx, {
+          facilityId,
+          actorStaffId: ctx.actorStaffId,
+          action: 'attendance.off_schedule',
+          entityType: 'attendance_record',
+          entityId: attendanceId,
+          reason: offScheduleLabel(scheduledCode),
+          after: {
+            staffId: data.staffId,
+            staffName: staff.full_name,
+            workDate: data.workDate,
+            source: data.source,
+            scheduledCode,
+          },
+        })
+      }
+      return { attendanceId, overtimeMinutes, scheduledCode, offSchedule }
     })
   } catch (error) {
     rethrow(error)
@@ -2154,4 +2213,4 @@ export async function requestOwnVacation(ctx: TenantContext & { staffId: string 
   return ownDesk(facilityId, ctx.staffId, year, month)
 }
 
-export type { AttendanceBoard, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }
+export type { AttendanceBoard, DayScaleEntry, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }
