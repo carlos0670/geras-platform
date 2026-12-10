@@ -449,6 +449,7 @@ export function PortariaPanel() {
                 if (event.key === 'Escape') setSuggestOpen(false)
                 if (event.key === 'Enter' && suggestions.length === 1) {
                   event.preventDefault()
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
                   const match = suggestions[0]
                   if (match) commit(match.op, match.targetId, match.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.')
                 }

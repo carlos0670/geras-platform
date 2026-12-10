@@ -5,6 +5,7 @@ import { AppShell } from '../ui/AppShell.tsx'
 import { Notice } from '../ui/Notice.tsx'
 
 export const Route = createFileRoute('/pda')({
+  head: () => ({ meta: [{ title: 'Modo PDA · G.E.R.A.S.' }] }),
   beforeLoad: async () => {
     const gate = await loadFieldRouteFn()
     if (gate.access === 'anonymous') throw redirect({ to: '/pda-kiosk' })

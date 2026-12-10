@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 export function Sheet({
@@ -14,38 +14,79 @@ export function Sheet({
   children: ReactNode
   side?: 'left' | 'right'
 }) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
 
-  if (!open) return null
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) {
+      dialog.showModal()
+    } else if (!open && dialog.open) {
+      dialog.close()
+    }
+  }, [open])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog || typeof HTMLDialogElement === 'undefined') return
+    if ('closedBy' in HTMLDialogElement.prototype) return
+
+    // Progressive fallback for browsers without native closedby="any" (e.g. Safari)
+    const outside = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect()
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      )
+    }
+
+    let pressedOutside = false
+    const onPointerDown = (event: PointerEvent) => {
+      pressedOutside = outside(event)
+    }
+    const onPointerUp = (event: PointerEvent) => {
+      if (pressedOutside && outside(event) && dialog.open) {
+        dialog.close()
+      }
+      pressedOutside = false
+    }
+
+    dialog.addEventListener('pointerdown', onPointerDown)
+    dialog.addEventListener('pointerup', onPointerUp)
+    return () => {
+      dialog.removeEventListener('pointerdown', onPointerDown)
+      dialog.removeEventListener('pointerup', onPointerUp)
+    }
+  }, [])
+
   const panel =
     side === 'right'
-      ? 'absolute inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col rounded-l-2xl bg-sand text-ink'
-      : 'absolute inset-y-0 left-0 z-50 flex w-64 flex-col rounded-r-2xl bg-pine text-sand'
+      ? 'fixed inset-y-0 right-0 left-auto h-dvh w-full max-w-lg rounded-l-2xl bg-sand text-ink'
+      : 'fixed inset-y-0 left-0 right-auto h-dvh w-64 rounded-r-2xl bg-pine text-sand'
   const heading = side === 'right' ? 'text-base text-ink' : 'text-base text-sand'
+
   return (
-    <div className="fixed inset-0 z-40 bg-ink/60" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={panel}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex h-14 shrink-0 items-center justify-between px-4">
-          <h2 className={heading}>{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-2">
-            <X className="size-5" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (open) onClose()
+      }}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      className={`m-0 max-h-none max-w-none flex-col border-0 p-0 open:flex ${panel}`}
+    >
+      <div className="flex h-14 shrink-0 items-center justify-between px-4">
+        <h2 id={titleId} className={heading}>
+          {title}
+        </h2>
+        <button type="button" onClick={onClose} aria-label="Fechar" className="cursor-pointer rounded-lg p-2">
+          <X className="size-5" />
+        </button>
       </div>
-    </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{open ? children : null}</div>
+    </dialog>
   )
 }

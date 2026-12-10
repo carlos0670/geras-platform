@@ -44,32 +44,42 @@ export function PdaKioskPage() {
   async function linkDevice() {
     setPending(true)
     setNotice(null)
-    const result = await pair({ data: { deviceCode } })
-    setPending(false)
-    if (!result.ok) {
-      setNotice(result.message)
-      return
+    try {
+      const result = await pair({ data: { deviceCode } })
+      if (!result.ok) {
+        setNotice(result.message)
+        return
+      }
+      setPaired(true)
+      setDeviceLabel(result.board.deviceLabel)
+      setCaregivers(result.board.caregivers)
+      setDeviceCode('')
+    } catch {
+      setNotice('Sem ligação ao servidor. Tente novamente.')
+    } finally {
+      setPending(false)
     }
-    setPaired(true)
-    setDeviceLabel(result.board.deviceLabel)
-    setCaregivers(result.board.caregivers)
-    setDeviceCode('')
   }
 
   async function confirmPin() {
     if (!selected || pin.length !== 4) return
     setPending(true)
     setNotice(null)
-    const result = await enter({ data: { staffId: selected.id, pin } })
-    setPending(false)
-    if (!result.ok) {
-      setNotice(result.message)
-      setPin('')
-      const refreshed = await load()
-      if (refreshed.ok && refreshed.paired && refreshed.board) setCaregivers(refreshed.board.caregivers)
-      return
+    try {
+      const result = await enter({ data: { staffId: selected.id, pin } })
+      if (!result.ok) {
+        setNotice(result.message)
+        setPin('')
+        const refreshed = await load()
+        if (refreshed.ok && refreshed.paired && refreshed.board) setCaregivers(refreshed.board.caregivers)
+        return
+      }
+      await router.navigate({ to: '/pda' })
+    } catch {
+      setNotice('Sem ligação ao servidor. Tente novamente.')
+    } finally {
+      setPending(false)
     }
-    await router.navigate({ to: '/pda' })
   }
 
   return (

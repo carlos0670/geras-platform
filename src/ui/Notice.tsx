@@ -7,8 +7,13 @@ const tones = {
 } as const
 
 export function Notice({ tone = 'danger', children }: { tone?: keyof typeof tones; children: ReactNode }) {
+  const polite = tone === 'success'
   return (
-    <div role="alert" className={`rounded-xl px-4 py-3 text-sm ${tones[tone]}`}>
+    <div
+      role={polite ? 'status' : 'alert'}
+      aria-live={polite ? 'polite' : 'assertive'}
+      className={`rounded-xl px-4 py-3 text-sm ${tones[tone]}`}
+    >
       {children}
     </div>
   )

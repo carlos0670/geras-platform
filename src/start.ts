@@ -3,10 +3,24 @@ import {
   createMiddleware,
   createStart,
 } from '@tanstack/react-start'
+import { setResponseHeader } from '@tanstack/react-start/server'
 import { loadEnv } from './config/env.ts'
 
 const requireEnv = createMiddleware().server(async ({ next }) => {
   loadEnv()
+  return next()
+})
+
+const securityHeaders = createMiddleware().server(async ({ next }) => {
+  const env = loadEnv()
+  setResponseHeader('x-content-type-options', 'nosniff')
+  setResponseHeader('x-frame-options', 'DENY')
+  setResponseHeader('referrer-policy', 'strict-origin-when-cross-origin')
+  setResponseHeader('permissions-policy', 'geolocation=(), microphone=(), camera=(self)')
+  setResponseHeader('content-security-policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
+  if (env.appEnv === 'production') {
+    setResponseHeader('strict-transport-security', 'max-age=300; includeSubDomains')
+  }
   return next()
 })
 
@@ -16,5 +30,5 @@ const csrfMiddleware = createCsrfMiddleware({
 })
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requireEnv, csrfMiddleware],
+  requestMiddleware: [requireEnv, securityHeaders, csrfMiddleware],
 }))

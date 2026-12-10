@@ -4,6 +4,7 @@ import { PessoalPage } from '../modules/pda/routes/PessoalPage.tsx'
 import { AppShell } from '../ui/AppShell.tsx'
 
 export const Route = createFileRoute('/pessoal')({
+  head: () => ({ meta: [{ title: 'Página Pessoal · G.E.R.A.S.' }] }),
   beforeLoad: async () => {
     const gate = await loadPersonalRouteFn()
     if (gate.access === 'anonymous') throw redirect({ to: '/login' })

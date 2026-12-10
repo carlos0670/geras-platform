@@ -10,6 +10,7 @@ import { Notice } from '../ui/Notice.tsx'
 import { PineLogo } from '../ui/PineLogo.tsx'
 
 export const Route = createFileRoute('/login')({
+  head: () => ({ meta: [{ title: 'Entrar · G.E.R.A.S.' }] }),
   beforeLoad: async () => {
     const context = await getWorkContext()
     const destination = context.authenticated ? firstAccessiblePath(context.permissions) : null

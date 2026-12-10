@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { ClipboardPlus, Wrench } from 'lucide-react'
 import type { CareKind } from '../../clinica/schemas.ts'
@@ -35,85 +35,142 @@ export function PdaPage() {
   const [noticeTone, setNoticeTone] = useState<'success' | 'warn' | 'danger'>('success')
   const [pending, setPending] = useState(false)
   const [lastCare, setLastCare] = useState<PendingCare | null>(null)
+  const [queuedCount, setQueuedCount] = useState(0)
   const noticeRef = useRef<HTMLDivElement>(null)
+  const syncingRef = useRef(false)
 
   useEffect(() => {
     if (!notice) return
     noticeRef.current?.scrollIntoView({ block: 'start' })
   }, [notice, noticeTone])
 
-  async function sendCare(item: PendingCare, repeat: boolean) {
-    setPending(true)
-    setNotice(null)
+  const refreshQueueCount = useCallback(async () => {
     try {
-      await enqueueCare(item)
+      const queued = await listPendingCare()
+      setQueuedCount(queued.length)
+      return queued
     } catch {
-      // A fila local é um apoio. O envio segue mesmo assim.
+      return []
     }
-    const result = await record({
-      data: {
-        residentId: item.residentId,
-        kind: item.kind as CareKind,
-        summary: item.summary,
-        clientEventUuid: item.clientEventUuid,
-        occurredAt: item.occurredAt,
-        tempTenths: item.tempTenths,
-      },
-    })
-    setPending(false)
-    if (!result.ok) {
-      setNoticeTone('danger')
-      setNotice(result.message)
-      return
-    }
+  }, [])
+
+  const sendCare = useCallback(
+    async (item: PendingCare, repeat: boolean): Promise<boolean> => {
+      setPending(true)
+      setNotice(null)
+      try {
+        await enqueueCare(item)
+      } catch {
+        // A fila local é um apoio. O envio segue mesmo assim.
+      }
+      try {
+        const result = await record({
+          data: {
+            residentId: item.residentId,
+            kind: item.kind as CareKind,
+            summary: item.summary,
+            clientEventUuid: item.clientEventUuid,
+            occurredAt: item.occurredAt,
+            tempTenths: item.tempTenths,
+          },
+        })
+        if (!result.ok) {
+          setNoticeTone('danger')
+          setNotice(result.message)
+          try {
+            await removePendingCare(item.clientEventUuid)
+          } catch {
+            // Mantém a fila coerente sem travar o utilizador.
+          }
+          await refreshQueueCount()
+          return false
+        }
+        try {
+          await removePendingCare(item.clientEventUuid)
+        } catch {
+          // O servidor já deduplica pelo identificador do registo.
+        }
+        await refreshQueueCount()
+        setLastCare(item)
+        setNoticeTone(result.duplicate ? 'warn' : 'success')
+        if (result.duplicate) {
+          setNotice('Este registo já estava guardado.')
+          return true
+        }
+        setNotice(result.alertOpened ? 'Registo guardado. Foi aberto um alerta.' : 'Registo guardado.')
+        if (!repeat) {
+          setSummary('')
+          setTemperature('')
+        }
+        return true
+      } catch {
+        await refreshQueueCount()
+        setLastCare(item)
+        setNoticeTone('warn')
+        setNotice('Sem ligação: cuidado guardado na fila local. Será enviado automaticamente quando a rede voltar.')
+        if (!repeat) {
+          setSummary('')
+          setTemperature('')
+        }
+        return false
+      } finally {
+        setPending(false)
+      }
+    },
+    [record, refreshQueueCount],
+  )
+
+  const syncQueuedCare = useCallback(async () => {
+    if (syncingRef.current) return
+    syncingRef.current = true
     try {
-      await removePendingCare(item.clientEventUuid)
-    } catch {
-      // O servidor já deduplica pelo identificador do registo.
+      const queued = await refreshQueueCount()
+      for (const item of queued) {
+        const sent = await sendCare(item, true)
+        if (!sent) break
+      }
+    } finally {
+      syncingRef.current = false
     }
-    setLastCare(item)
-    setNoticeTone(result.duplicate ? 'warn' : 'success')
-    if (result.duplicate) {
-      setNotice('Este registo já estava guardado.')
-      return
-    }
-    setNotice(result.alertOpened ? 'Registo guardado. Foi aberto um alerta.' : 'Registo guardado.')
-    if (!repeat) {
-      setSummary('')
-      setTemperature('')
-    }
-  }
+  }, [refreshQueueCount, sendCare])
 
   useEffect(() => {
     let active = true
-    void load().then(async (result) => {
-      if (!active) return
-      if (!result.ok) {
-        setNoticeTone('danger')
-        setNotice(result.message)
-        return
-      }
-      setBoard(result.board)
-      const resident = result.board.residents[0]
-      if (resident) setResidentId(resident.id)
-      const floor = result.board.floors[0]
-      if (floor) setFloorId(floor.id)
-      try {
-        const queued = await listPendingCare()
-        for (const item of queued) {
-          if (!active) return
-          await sendCare(item, true)
+    void load()
+      .then(async (result) => {
+        if (!active) return
+        if (!result.ok) {
+          setNoticeTone('danger')
+          setNotice(result.message)
+          return
         }
-      } catch {
-        // Sem fila local, o ecrã continua a aceitar o registo.
-      }
-    })
+        setBoard(result.board)
+        const resident = result.board.residents[0]
+        if (resident) setResidentId(resident.id)
+        const floor = result.board.floors[0]
+        if (floor) setFloorId(floor.id)
+        await syncQueuedCare()
+      })
+      .catch(() => {
+        if (!active) return
+        void refreshQueueCount()
+        setNoticeTone('warn')
+        setNotice('Sem ligação ao servidor. Os cuidados continuam a ser guardados na fila local.')
+      })
     return () => {
       active = false
     }
     // O envio da fila corre uma vez ao abrir o ecrã.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load])
+
+  useEffect(() => {
+    const handleOnline = () => {
+      void syncQueuedCare()
+    }
+    window.addEventListener('online', handleOnline)
+    return () => window.removeEventListener('online', handleOnline)
+  }, [syncQueuedCare])
 
   async function submitCare() {
     if (!residentId || summary.trim().length === 0) return
@@ -138,26 +195,32 @@ export function PdaPage() {
     if (!floorId || title.trim().length === 0) return
     setPending(true)
     setNotice(null)
-    const result = await report({
-      data: {
-        title: title.trim(),
-        description: description.trim(),
-        priority,
-        floorId,
-        roomId: null,
-        equipmentId: null,
-      },
-    })
-    setPending(false)
-    if (!result.ok) {
+    try {
+      const result = await report({
+        data: {
+          title: title.trim(),
+          description: description.trim(),
+          priority,
+          floorId,
+          roomId: null,
+          equipmentId: null,
+        },
+      })
+      if (!result.ok) {
+        setNoticeTone('danger')
+        setNotice(result.message)
+        return
+      }
+      setTitle('')
+      setDescription('')
+      setNoticeTone('success')
+      setNotice('Avaria registada.')
+    } catch {
       setNoticeTone('danger')
-      setNotice(result.message)
-      return
+      setNotice('Sem ligação ao servidor. Tente novamente.')
+    } finally {
+      setPending(false)
     }
-    setTitle('')
-    setDescription('')
-    setNoticeTone('success')
-    setNotice('Avaria registada.')
   }
 
   return (
@@ -171,12 +234,26 @@ export function PdaPage() {
           <Notice tone={noticeTone}>{notice}</Notice>
         </div>
       ) : null}
+      {queuedCount > 0 ? (
+        <Notice tone="warn">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="tabular-nums">
+              {queuedCount === 1
+                ? '1 cuidado em fila local à espera de envio.'
+                : `${queuedCount} cuidados em fila local à espera de envio.`}
+            </span>
+            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => void syncQueuedCare()}>
+              Tentar sincronizar
+            </Btn>
+          </div>
+        </Notice>
+      ) : null}
       <div role="tablist" aria-label="Modo PDA" className="flex flex-wrap gap-2">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'cuidado'}
-          className={`h-12 rounded-lg px-3 text-sm font-medium ${tab === 'cuidado' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+          className={`h-12 cursor-pointer rounded-lg px-3 text-sm font-medium ${tab === 'cuidado' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
           onClick={() => setTab('cuidado')}
         >
           Cuidado
@@ -186,7 +263,7 @@ export function PdaPage() {
             type="button"
             role="tab"
             aria-selected={tab === 'avaria'}
-            className={`h-12 rounded-lg px-3 text-sm font-medium ${tab === 'avaria' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            className={`h-12 cursor-pointer rounded-lg px-3 text-sm font-medium ${tab === 'avaria' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
             onClick={() => setTab('avaria')}
           >
             Avaria
