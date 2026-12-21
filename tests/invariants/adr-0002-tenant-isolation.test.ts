@@ -19,7 +19,7 @@ function walk(dir: string): string[] {
 test('ADR-0002: facility_id no schema e no helper', () => {
   // ADR-0002
   const tables = [...schema.matchAll(/CREATE TABLE (\w+) \(([\s\S]*?)\n\);/g)]
-  assert.equal(tables.length, 59)
+  assert.equal(tables.length, 65)
   for (const match of tables) {
     const name = match[1] ?? ''
     const body = match[2] ?? ''
@@ -45,22 +45,18 @@ test('ADR-0002: facility_id no schema e no helper', () => {
     assert.equal(/facilities[\s\S]{0,160}LIMIT\s+1|LIMIT\s+1[\s\S]{0,160}facilities/i.test(text), false, file)
   }
 
-  const additive = readFileSync(resolve('db/migrations/0002_stock_utentes_baixas.sql'), 'utf8')
-  const added = [...additive.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)]
-  assert.deepEqual(added.map((match) => match[1]), ['resident_inventory', 'resident_inventory_movements'])
-  for (const match of added) {
-    const body = match[2] ?? ''
-    assert.match(body, /facility_id\s+UUID NOT NULL/, `${match[1]} sem facility_id obrigatório`)
-  }
-
-  const ticketsMigration = readFileSync(resolve('db/migrations/0003_tickets.sql'), 'utf8')
-  const ticketTables = [...ticketsMigration.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)]
-  assert.deepEqual(
-    ticketTables.map((match) => match[1]),
-    ['ticket_templates', 'tickets', 'ticket_subtasks', 'ticket_comments'],
-  )
-  for (const match of ticketTables) {
-    const body = match[2] ?? ''
-    assert.match(body, /facility_id\s+UUID NOT NULL/, `${match[1]} sem facility_id obrigatório`)
+  const initial = readFileSync(resolve('db/migrations/0001_initial.sql'), 'utf8')
+  const requiredTables = [
+    'resident_inventory',
+    'resident_inventory_movements',
+    'ticket_templates',
+    'tickets',
+    'ticket_subtasks',
+    'ticket_comments',
+  ]
+  for (const name of requiredTables) {
+    const match = initial.match(new RegExp(`CREATE TABLE ${name} \\(([\\s\\S]*?)\\n\\);`))
+    assert.ok(match, `${name} ausente em 0001_initial.sql`)
+    assert.match(match[1] ?? '', /facility_id\s+UUID NOT NULL/, `${name} sem facility_id obrigatório`)
   }
 })

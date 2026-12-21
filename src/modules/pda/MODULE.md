@@ -8,9 +8,7 @@ Quiosque de campo e página pessoal. Não tem tabelas próprias.
 O quiosque lista os cuidadores ativos e só depois pede o PIN. Cinco falhas bloqueiam esse colaborador 15 minutos. O aparelho continua disponível. O relato de cuidado nasce com `client_event_uuid` e o servidor ignora o duplicado. A avaria abre uma ordem no piso escolhido. A página pessoal mostra o calendário do mês, o detalhe do dia, a escala, as férias, o ponto e o PIN. O colaborador submete baixa ou justificação, com foto ou PDF, e fica pendente de RH.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0006`
+- `ADR-0001` (§2 Isolamento, §3 RBAC, §8 Quiosque PDA Offline)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 - Nenhuma.

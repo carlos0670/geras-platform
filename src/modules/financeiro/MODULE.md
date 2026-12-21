@@ -8,12 +8,7 @@ Contratos, faturação, recebimentos, stock, compras e fluxo de caixa. Não edit
 A mensalidade do permanente sai da matriz quarto × tipo, com override manual motivado. Centro de dia e fim de semana usam a mensalidade indicada no contrato. Os extras do catálogo lançam-se na conta mesmo sem quarto. A fatura emitida, o pagamento e o movimento de stock não se apagam: a correção é nota de crédito, estorno ou acerto auditado. A compra aprovada, ao registar a fatura do fornecedor, dá entrada no stock, recalcula o custo médio e abre a conta a pagar na mesma transação.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0005`
-- `ADR-0006`
-- `ADR-0008`
-- `ADR-0010`
+- `ADR-0001` (§2 Isolamento, §3 RBAC, §6 Rigor Financeiro, §7 Stock/Farmácia, §8 Webhooks, §10 Regime de Estadia)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `contract_templates`, `resident_contracts`, `invoices`, `invoice_lines`, `resident_charges`, `payments`, `suppliers`, `supply_items`, `purchase_requests`, `purchase_request_items`, `supplier_bills`, `stock_movements`, `resident_inventory`, `resident_inventory_movements`.

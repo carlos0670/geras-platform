@@ -202,3 +202,10 @@ INSERT INTO staff (id, facility_id, role_id, badge_code, full_name, hired_on, ac
   ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000010', 'ADMIN', 'Administrador', DATE '2026-12-05', TRUE);
 INSERT INTO staff_logins (staff_id, facility_id, username, password_hash, work_access, personal_access) VALUES
   ('00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000001', 'admin', NULL, TRUE, TRUE);
+INSERT INTO ticket_templates (facility_id, code, name, description, default_sectors, default_order, is_avaria) VALUES
+  ('00000000-0000-4000-8000-000000000001', 'admissao', 'Admissão de Utente', 'Coordenação multi-setor para preparação de quarto, contrato, acolhimento clínico e equipa de turno.', '["rececao","financeiro","manutencao","enfermagem","cuidados"]'::jsonb, 10, FALSE),
+  ('00000000-0000-4000-8000-000000000001', 'mudanca_quarto', 'Mudança de Quarto', 'Transferência interna de quarto com preparação física, alinhamento de cuidados e revisão contratual.', '["direcao","enfermagem","cuidados","manutencao","rececao","financeiro"]'::jsonb, 20, FALSE),
+  ('00000000-0000-4000-8000-000000000001', 'alta', 'Alta / Saída', 'Encerramento coordenado de estadia, acerto financeiro, entrega de pertences e higienização do quarto.', '["direcao","enfermagem","cuidados","financeiro","rececao","manutencao"]'::jsonb, 30, FALSE),
+  ('00000000-0000-4000-8000-000000000001', 'vistoria', 'Vistoria', 'Verificação periódica ou extraordinária de instalações, conformidade clínica e operacional.', '["direcao","enfermagem","manutencao","cuidados","financeiro"]'::jsonb, 40, FALSE),
+  ('00000000-0000-4000-8000-000000000001', 'avaria', 'Avaria', 'Atalho integrado com Manutenção; cria ordem de manutenção e opcionalmente coordena outros setores.', '["manutencao"]'::jsonb, 50, TRUE)
+ON CONFLICT (facility_id, code) DO NOTHING;

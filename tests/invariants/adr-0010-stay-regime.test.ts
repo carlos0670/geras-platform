@@ -22,15 +22,15 @@ after(async () => {
 
 test('ADR-0010: centro de dia sem quarto, permanente com quarto e extras na conta', async () => {
   const panel = readFileSync('src/modules/clinica/routes/ResidentsPanel.tsx', 'utf8')
-  const migration = readFileSync('db/migrations/0005_stay_regime.sql', 'utf8')
+  const migration = readFileSync('db/migrations/0001_initial.sql', 'utf8')
   assert.match(panel, /Regime/)
   assert.match(panel, /Centro de Dia/)
   assert.match(panel, /Fim de semana/)
   assert.match(panel, /StatusBadge/)
-  assert.match(migration, /stay_regime TEXT NOT NULL DEFAULT 'permanente'/)
+  assert.match(migration, /stay_regime\s+TEXT NOT NULL DEFAULT 'permanente'/)
   assert.match(migration, /'permanente', 'centro_dia', 'fim_de_semana'/)
-  assert.match(readFileSync('scripts/migrate.ts', 'utf8'), /0005_stay_regime\.sql/)
-  assert.match(readFileSync('docs/adr/0010-centro-de-dia-e-regime-estadia.md', 'utf8'), /Alternativas Rejeitadas/)
+  assert.match(readFileSync('scripts/migrate.ts', 'utf8'), /0001_initial\.sql/)
+  assert.match(readFileSync('docs/adr/0001-arquitetura-consolidada.md', 'utf8'), /Alternativas Rejeitadas/)
 
   const pool = getPool()
   const probe = randomBytes(4).toString('hex')

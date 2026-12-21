@@ -10,9 +10,7 @@ A visita percorre pedido, aprovado ou recusado, entrada e saída. A portaria abr
 No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três secções simultâneas **Colaboradores — Escala do dia** (puxando a escala do dia do RH via `rh.readDayScaleForTenant`), **Utentes** e **Visitas e Familiares**. Quem entra fora da escala gera aviso imediato na Portaria e alerta prioritário no Ponto do RH. Quem está fora fica em destaque, com a hora de saída e um aviso. A pesquisa de cada secção sugere o nome e abre ou fecha a passagem num clique.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0006`
+- `ADR-0001` (§2 Isolamento, §3 RBAC, §8 Webhooks Queue-First)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `visits`, `gate_passes`, `family_messages`, `whatsapp_outbox`. `webhook_inbound_queue` continua deste módulo e ainda não tem handler HTTP.

@@ -146,6 +146,7 @@ CREATE TABLE staff (
   termination_reason  TEXT,
   active              BOOLEAN NOT NULL DEFAULT TRUE,
   default_shift       TEXT CHECK (default_shift IN ('M', 'T', 'N', 'D', 'G')),
+  daily_shift_minutes INTEGER NOT NULL DEFAULT 480 CONSTRAINT staff_daily_shift_minutes_check CHECK (daily_shift_minutes BETWEEN 60 AND 1440),
   work_days_mask      TEXT,                           -- ex: '1,2,3,4,5'
   vacation_left       INTEGER NOT NULL DEFAULT 0 CHECK (vacation_left BETWEEN 0 AND 30),
   vacation_previous   INTEGER NOT NULL DEFAULT 0 CHECK (vacation_previous BETWEEN 0 AND 30),
@@ -339,6 +340,7 @@ CREATE TABLE residents (
   room_id          UUID REFERENCES rooms(id),
   resident_type_id UUID REFERENCES resident_types(id),
   title            TEXT,                           -- Sr., Sra., D.
+  salutation       TEXT CONSTRAINT residents_salutation_check CHECK (salutation IS NULL OR salutation IN ('Sr.', 'Sra.', 'D.ª')),
   full_name        TEXT NOT NULL,
   birth_date       DATE,
   tax_id           TEXT,                           -- NIF
@@ -346,6 +348,7 @@ CREATE TABLE residents (
   id_document      TEXT,                           -- CC / BI
   admitted_on      DATE NOT NULL DEFAULT CURRENT_DATE,
   discharged_on    DATE,
+  stay_regime      TEXT NOT NULL DEFAULT 'permanente' CONSTRAINT residents_stay_regime_check CHECK (stay_regime IN ('permanente', 'centro_dia', 'fim_de_semana')),
   status           TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'internado', 'alta', 'obito')),
   watch_flag       BOOLEAN NOT NULL DEFAULT FALSE,
   notes            TEXT,
@@ -619,9 +622,13 @@ CREATE TABLE staff_absences (
   starts_on     DATE NOT NULL,
   ends_on       DATE NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('baixa_medica', 'falta_justificada', 'falta_injustificada', 'licenca')),
+  status        TEXT NOT NULL DEFAULT 'aprovada' CONSTRAINT staff_absences_status_check CHECK (status IN ('pendente', 'aprovada', 'recusada')),
   attachment_id UUID REFERENCES attachments(id),
   notes         TEXT,
   recorded_by   UUID NOT NULL REFERENCES staff(id),
+  decided_by    UUID REFERENCES staff(id),
+  decided_at    TIMESTAMPTZ,
+  decision_note TEXT,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (ends_on >= starts_on)
 );
@@ -634,7 +641,7 @@ CREATE TABLE attendance_records (
   clock_in           TIMESTAMPTZ NOT NULL,
   clock_out          TIMESTAMPTZ,
   break_minutes      INTEGER NOT NULL DEFAULT 0 CHECK (break_minutes >= 0),
-  source             TEXT NOT NULL CHECK (source IN ('ponto_kiosk', 'portaria', 'manual')),
+  source             TEXT NOT NULL CONSTRAINT attendance_records_source_check CHECK (source IN ('ponto_kiosk', 'portaria', 'enfermaria', 'manual')),
   original_clock_in  TIMESTAMPTZ, -- preservado quando há retificação manual
   original_clock_out TIMESTAMPTZ,
   edit_reason        TEXT,
@@ -848,6 +855,8 @@ CREATE TABLE supply_items (
   current_qty         NUMERIC(12,3) NOT NULL DEFAULT 0,
   min_qty             NUMERIC(12,3) NOT NULL DEFAULT 0,
   avg_unit_cost_cents BIGINT NOT NULL DEFAULT 0 CHECK (avg_unit_cost_cents >= 0),
+  usage_scope         TEXT NOT NULL DEFAULT 'interno' CONSTRAINT supply_items_usage_scope_check CHECK (usage_scope IN ('interno', 'utente', 'misto')),
+  default_charge_cents BIGINT CONSTRAINT supply_items_default_charge_cents_check CHECK (default_charge_cents IS NULL OR default_charge_cents >= 0),
   active              BOOLEAN NOT NULL DEFAULT TRUE,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (facility_id, name)
@@ -903,14 +912,131 @@ CREATE TABLE stock_movements (
   id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id          UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
   supply_item_id       UUID NOT NULL REFERENCES supply_items(id),
-  movement_type        TEXT NOT NULL CHECK (movement_type IN ('entrada_compra', 'saida_operacao', 'saida_manutencao', 'ajuste_inventario')),
+  movement_type        TEXT NOT NULL CONSTRAINT stock_movements_movement_type_check
+                       CHECK (movement_type IN ('entrada_compra', 'saida_operacao', 'saida_manutencao', 'saida_utente', 'ajuste_inventario')),
   quantity_delta       NUMERIC(12,3) NOT NULL, -- positivo entrada, negativo saída
   unit_cost_cents      BIGINT NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
   supplier_bill_id     UUID REFERENCES supplier_bills(id),
   maintenance_order_id UUID REFERENCES maintenance_orders(id),
   floor_id             UUID REFERENCES floors(id),
+  resident_id          UUID REFERENCES residents(id),
   reason               TEXT,
   recorded_by          UUID NOT NULL REFERENCES staff(id),
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_stock_movements_item ON stock_movements (facility_id, supply_item_id, created_at DESC);
+
+CREATE TABLE resident_inventory (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id  UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  resident_id  UUID NOT NULL REFERENCES residents(id),
+  item_name    TEXT NOT NULL,
+  item_kind    TEXT NOT NULL CHECK (item_kind IN ('medicacao', 'higiene', 'outros')),
+  ownership    TEXT NOT NULL CHECK (ownership IN ('familia', 'farmacia_utente', 'farmacia_lar')),
+  unit         TEXT NOT NULL DEFAULT 'un',
+  current_qty  NUMERIC(12,3) NOT NULL DEFAULT 0,
+  min_qty      NUMERIC(12,3) NOT NULL DEFAULT 0,
+  expiry_date  DATE,
+  notes        TEXT,
+  active       BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_resident_inventory_facility_resident
+  ON resident_inventory (facility_id, resident_id);
+
+CREATE TABLE resident_inventory_movements (
+  id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id            UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  resident_inventory_id  UUID NOT NULL REFERENCES resident_inventory(id),
+  movement_type          TEXT NOT NULL CHECK (movement_type IN ('entrada_familia', 'entrada_farmacia', 'consumo_utente', 'ajuste')),
+  quantity_delta         NUMERIC(12,3) NOT NULL,
+  billing_mode           TEXT NOT NULL CHECK (billing_mode IN ('sem_cobranca', 'reembolso_utente', 'fatura_lar')),
+  unit_cost_cents        BIGINT NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
+  supplier_bill_id       UUID REFERENCES supplier_bills(id),
+  resident_charge_id     UUID REFERENCES resident_charges(id),
+  attachment_id          UUID REFERENCES attachments(id),
+  reason                 TEXT,
+  recorded_by            UUID NOT NULL REFERENCES staff(id),
+  created_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_resident_inventory_movements_item
+  ON resident_inventory_movements (facility_id, resident_inventory_id, created_at DESC);
+
+-- ============================================================================
+-- 8. Tickets internos e coordenação multi-setor
+-- ============================================================================
+
+CREATE TABLE ticket_templates (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id     UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  code            TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  description     TEXT NOT NULL DEFAULT '',
+  default_sectors JSONB NOT NULL DEFAULT '[]'::jsonb,
+  default_order   INTEGER NOT NULL DEFAULT 100,
+  is_avaria       BOOLEAN NOT NULL DEFAULT FALSE,
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (facility_id, code)
+);
+
+CREATE TABLE tickets (
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id          UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  code                 TEXT NOT NULL,
+  template_id          UUID REFERENCES ticket_templates(id) ON DELETE SET NULL,
+  title                TEXT NOT NULL,
+  description          TEXT NOT NULL DEFAULT '',
+  status               TEXT NOT NULL DEFAULT 'aberto'
+                       CHECK (status IN ('aberto', 'em_curso', 'aguardando_info', 'aguardando_confirmacao', 'concluido', 'cancelado')),
+  closure_mode         TEXT NOT NULL CHECK (closure_mode IN ('internal', 'requester_confirmation')),
+  source               TEXT NOT NULL DEFAULT 'panel' CHECK (source IN ('panel', 'pda', 'system')),
+  resident_id          UUID REFERENCES residents(id) ON DELETE SET NULL,
+  resident_safe_label  TEXT,
+  room_code            TEXT,
+  maintenance_order_id UUID REFERENCES maintenance_orders(id) ON DELETE SET NULL,
+  requester_staff_id   UUID NOT NULL REFERENCES staff(id),
+  requester_sector     TEXT,
+  closed_by            UUID REFERENCES staff(id),
+  closed_at            TIMESTAMPTZ,
+  cancel_reason        TEXT,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (facility_id, code)
+);
+CREATE INDEX idx_tickets_facility_status_created
+  ON tickets (facility_id, status, created_at DESC);
+CREATE INDEX idx_tickets_facility_template_created
+  ON tickets (facility_id, template_id, created_at DESC);
+
+CREATE TABLE ticket_subtasks (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id         UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  ticket_id           UUID NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  sector              TEXT NOT NULL CHECK (sector IN ('rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados', 'direcao')),
+  title               TEXT NOT NULL,
+  sector_instructions TEXT NOT NULL DEFAULT '',
+  required            BOOLEAN NOT NULL DEFAULT TRUE,
+  status              TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'em_curso', 'concluida')),
+  completed_by        UUID REFERENCES staff(id),
+  completed_at        TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_ticket_subtasks_facility_sector_status
+  ON ticket_subtasks (facility_id, sector, status);
+
+CREATE TABLE ticket_comments (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id     UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  ticket_id       UUID NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  subtask_id      UUID REFERENCES ticket_subtasks(id) ON DELETE CASCADE,
+  visibility      TEXT NOT NULL DEFAULT 'general' CHECK (visibility IN ('general', 'sector_only')),
+  sector          TEXT CHECK (sector IS NULL OR sector IN ('rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados', 'direcao')),
+  author_staff_id UUID NOT NULL REFERENCES staff(id),
+  body            TEXT NOT NULL,
+  kind            TEXT NOT NULL DEFAULT 'comment' CHECK (kind IN ('comment', 'reopen', 'info_request', 'system')),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_ticket_comments_facility_ticket
+  ON ticket_comments (facility_id, ticket_id, created_at ASC);

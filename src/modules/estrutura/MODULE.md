@@ -8,10 +8,7 @@ Mapa de pisos e ocupação, equipamentos e ordens de manutenção. Não guarda d
 A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo é a soma dos insumos retirados do stock e da conta do prestador. O mapa mostra o estado do quarto, sem ficha clínica.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0001`
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0005`
+- `ADR-0001` (§1 Monólito Modular, §2 Isolamento, §3 RBAC, §6 Rigor Financeiro)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 - `equipment`

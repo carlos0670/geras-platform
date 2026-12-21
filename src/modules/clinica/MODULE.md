@@ -8,7 +8,7 @@ Utentes, familiares, medicação, sinais vitais, notas SOAP, alertas e passagem 
 A ficha guarda NIF, SNS, documento, tipo, regime de estadia, quarto e familiares, com um responsável financeiro quando há familiares. A enfermaria administra ou recusa medicação (ocorrência) e move a prescrição para `med_history`. Os sinais entram em inteiros; a temperatura fica em décimos e a UI mostra °C. Fora do limiar, ou com palavra crítica, abre-se um alerta. O SOAP formal vai de rascunho a assinada e depois validada; o simplificado publica. A nota assinada ou publicada só muda por adenda. A passagem de turno prepara o rascunho a partir das ocorrências e a aprovação fica imutável.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0010`
+- `ADR-0001` (§1 Monólito Modular, §2 Isolamento, §3 RBAC, §10 Regime de Estadia)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `residents`, `families`, `care_events`, `alerts`, `meds`, `med_history`, `clinical_notes`, `clinical_note_addenda`, `handovers`.

@@ -10,10 +10,7 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 `src/core/auth` continua a criar sessões e a gravar a senha. Este módulo cria o utilizador, revoga sessões ao desativar e recusa a autenticação de quem está inativo.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0004`
-- `ADR-0007`
+- `ADR-0001` (§2 Isolamento, §3 RBAC, §4 Transações, §5 RH, Ponto e Fecho)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `staff`, `staff_logins`, `staff_sessions`, `password_links`, `scale_months`, `scale_cells`, `scale_revisions`, `vacation_requests`, `shift_swaps`, `staff_absences`, `attendance_records`, `overtime_requests`, `timesheet_closings`, `timesheet_closing_lines`, `timesheet_adjustments`.
