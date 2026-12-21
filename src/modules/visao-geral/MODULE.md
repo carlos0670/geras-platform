@@ -8,7 +8,7 @@ Painel do turno: indicadores, alertas abertos, ocupação e movimentos do dia. N
 Os euros, a percentagem e a temperatura aparecem na UI. A base continua em cêntimos, pontos base e décimos. Datas em português. O ecrã não mostra nomes de permissões nem identificadores.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0001`, `ADR-0002`, `ADR-0003`
+- `ADR-0001` (§1 Monólito Modular, §2 Isolamento, §3 RBAC)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 Nenhuma.
@@ -35,4 +35,4 @@ Cada chamada só acontece se a sessão já tem a permissão que esse serviço ex
 - O login continua na primeira rota acessível. Quem tem `dashboard.view` entra aqui porque o item é o primeiro do menu. Quem não tem segue para a rota seguinte.
 - Não há SQL neste módulo. Não há leitura de `repo.ts` alheio.
 - Utente com saída aberta mostra Fora; ao fechar, Voltou. Colaborador e visita no lar mostram No lar; ao sair, Saiu.
-- Prova: `tests/invariants/adr-0003-visao-geral.test.ts`.
+- Prova: `tests/invariants/visao-geral.test.ts`.

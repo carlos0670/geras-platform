@@ -10,10 +10,7 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 `src/core/auth` continua a criar sessões e a gravar a senha. Este módulo cria o utilizador, revoga sessões ao desativar e recusa a autenticação de quem está inativo.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0002`
-- `ADR-0003`
-- `ADR-0004`
-- `ADR-0007`
+- `ADR-0001` (§2 Isolamento, §3 RBAC, §4 Transações, §5 RH, Ponto e Fecho)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `staff`, `staff_logins`, `staff_sessions`, `password_links`, `scale_months`, `scale_cells`, `scale_revisions`, `vacation_requests`, `shift_swaps`, `staff_absences`, `attendance_records`, `overtime_requests`, `timesheet_closings`, `timesheet_closing_lines`, `timesheet_adjustments`.
@@ -53,4 +50,4 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 - A grelha do mês fixa a coluna do colaborador, é apresentada numa folha A4 horizontal e tem uma linha por pessoa da aba ativa, na ordem do nome, sem linhas vazias nem pessoas de outras abas. Mostra os dias com o dia da semana e o total de cada turno só dessas pessoas. O menu de funções mantém-se numa única linha navegável acima da legenda. Os cuidadores (`pda.record.create` sem `clinica.nursing.view`) ficam em Cuidadores manhã, tarde e noite, e em Cuidadores rotativos quando o horário não é M, T ou N. As outras funções agrupam-se pelo cargo, ou pelo nome do perfil, em ordem alfabética. A edição manual segue o horário da ficha: manhã, tarde, noite ou dia só aceitam esse turno e os descansos; horário geral ou rotativo aceita todos os turnos de trabalho e os descansos. Férias e ausências não se alteram na grelha. Um dia passado pede motivo.
 - A impressão em A4 horizontal esconde a navegação e os botões, inclui o cabeçalho do lar, o mês, o nome da aba, a legenda e o bloco de assinaturas numa única folha por aba. A folha fechada imprime-se à parte.
 - O ponto de portaria, de enfermaria ou manual fica no lar do contexto. Turno sem picagem é «Sem pica (divergência)». Ausência aprovada passa a falta confirmada, baixa ou falta justificada e marca `AUS`. O fecho recusa baixa pendente. Quem revê a própria baixa recebe 403. Vencimento e custo ficam em cêntimos; a UI converte euros sem float.
-- Prova: `tests/invariants/adr-0003-rh.test.ts`.
+- Prova: `tests/invariants/rh.test.ts`.

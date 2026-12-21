@@ -1,6 +1,6 @@
 # Módulo Tickets (`src/modules/tickets/`)
 
-**ADR regente:** [ADR-0009](../../../docs/adr/0009-tickets-internos-e-coordenacao.md).
+**ADR regente:** [ADR-0001](../../../docs/adr/0001-arquitetura-consolidada.md) (§9 — Tickets Internos Multi-Setor).
 
 ## Responsabilidade
 Coordenação interna entre setores (Admissão de Utente, Mudança de Quarto, Alta/Saída, Vistoria e Avaria coordenada), com máquina de estado fechada, fecho duplo (`internal` vs. `requester_confirmation`), sub-tarefas por setor com isolamento de instruções sensíveis e ordenação de templates por uso nos últimos 90 dias.
@@ -17,7 +17,8 @@ Coordenação interna entre setores (Admissão de Utente, Mudança de Quarto, Al
 - `countOpenTickets(token)` — contagem de tickets abertos relevantes para o badge na barra lateral.
 
 ## Invariantes
-- Zero importações de `repo.ts` de outros módulos (ADR-0001).
-- Zero comparações de nomes de perfil ou cargo (ADR-0003); filas de setor derivadas apenas de permissões atómicas.
-- Todas as queries filtradas por `facility_id = $1` (ADR-0002).
+- Zero importações de `repo.ts` de outros módulos (ADR-0001 §1).
+- Zero comparações de nomes de perfil ou cargo (ADR-0001 §3); filas de setor derivadas apenas de permissões atómicas.
+- Todas as queries filtradas por `facility_id = $1` (ADR-0001 §2).
+- Prova: `tests/invariants/tickets.test.ts`.
 - Snapshot `resident_safe_label` (`Pronome + Último Nome`) sem NIF, SNS ou dados clínicos na descrição geral.

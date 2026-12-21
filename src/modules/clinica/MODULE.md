@@ -8,7 +8,7 @@ Utentes, familiares, medicação, sinais vitais, notas SOAP, alertas e passagem 
 A ficha guarda NIF, SNS, documento, tipo, regime de estadia, quarto e familiares, com um responsável financeiro quando há familiares. A enfermaria administra ou recusa medicação (ocorrência) e move a prescrição para `med_history`. Os sinais entram em inteiros; a temperatura fica em décimos e a UI mostra °C. Fora do limiar, ou com palavra crítica, abre-se um alerta. O SOAP formal vai de rascunho a assinada e depois validada; o simplificado publica. A nota assinada ou publicada só muda por adenda. A passagem de turno prepara o rascunho a partir das ocorrências e a aprovação fica imutável.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0010`
+- `ADR-0001` (§1 Monólito Modular, §2 Isolamento, §3 RBAC, §10 Regime de Estadia)
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 `residents`, `families`, `care_events`, `alerts`, `meds`, `med_history`, `clinical_notes`, `clinical_note_addenda`, `handovers`.
@@ -36,8 +36,8 @@ A ficha guarda NIF, SNS, documento, tipo, regime de estadia, quarto e familiares
 - A contagem por quarto não devolve nomes nem ficha. Alta e óbito ficam de fora.
 - Piso sem alojamento e quarto sem vaga recusam admissão. Familiares exigem um responsável financeiro.
 - O permanente exige quarto e ocupa vaga. Centro de dia e fim de semana podem ficar sem quarto e, nesse caso, não entram na ocupação. O quarto de apoio valida a lotação.
-- Prova do regime: `tests/invariants/adr-0010-stay-regime.test.ts`.
+- Prova do regime: `tests/invariants/stay-regime.test.ts`.
 - Medicação removida fica no histórico. Sinais e palavras críticas abrem alerta. A temperatura da UI converte-se para décimos sem float.
 - SOAP formal: rascunho, assinada, validada. Simplificado: rascunho, publicada. Depois disso, só adenda.
 - A passagem aprovada não volta a rascunho. A ocorrência de campo com o mesmo identificador não se duplica.
-- Prova: `tests/invariants/adr-0003-clinica.test.ts`.
+- Prova: `tests/invariants/clinica.test.ts`.
