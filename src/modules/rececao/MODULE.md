@@ -39,4 +39,4 @@ No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três s
 - Entrar sem turno trabalhável na escala do dia grava evento auditado (`attendance.off_schedule`) e gera aviso imediato na Portaria e no Ponto do RH.
 - A mensagem de WhatsApp grava o canal e a caixa de saída na mesma transação. Sem telefone, recusa.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
-- Prova: `tests/invariants/adr-0003-rececao.test.ts`.
+- Prova: `tests/invariants/rececao.test.ts`.

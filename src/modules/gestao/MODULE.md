@@ -45,4 +45,4 @@ A ficha (`config.facility.manage`) grava dados, quatro cores, logótipo, feriado
 - `payroll_cutoff_day` fica entre 1 e 31. Com corte 20, dezembro vai de 21/11 a 20/12. O destino das horas extra é `payment` ou `hour_bank`.
 - O último admin não perde `config.rbac.manage`. Um perfil de sistema não é removido. A aprovação de horas extra só muda na aba Clínica e RH.
 - Um aparelho `pending` pode ser autorizado ou recusado; um `authorized` pode ser revogado. A listagem não devolve o token. A integração nunca devolve a chave em claro.
-- Prova: `tests/invariants/adr-0003-facility-identity.test.ts`, `adr-0003-spaces.test.ts`, `adr-0003-access.test.ts`, `adr-0005-pricing.test.ts` e `adr-0007-clinical-rh.test.ts`.
+- Prova: `tests/invariants/facility-identity.test.ts`, `spaces.test.ts`, `access.test.ts`, `pricing.test.ts` e `clinical-rh.test.ts`.

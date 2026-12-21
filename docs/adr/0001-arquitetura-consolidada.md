@@ -26,17 +26,17 @@ O projeto foi revisto em fase de pré-produção (`0.1.0+`) para consolidar o sc
 
 | # | Decisão | Onde está no código | Verificação automática |
 | :--- | :--- | :--- | :--- |
-| 1 | Monólito Modular e Stack | `src/modules/*` (`service.ts` público, `repo.ts` privado), `package.json` | `npm run check:boundaries` · `tests/invariants/adr-0001-boundaries.test.ts` |
-| 2 | Isolamento Multi-Tenant (`facility_id`) | `src/core/db/`, todos os `repo.ts`, `docs/SCHEMA.sql` | `tests/invariants/adr-0002-tenant-isolation.test.ts` |
-| 3 | RBAC Único e Fail-Closed | `src/core/rbac/`, `src/core/auth/`, `docs/RBAC.md` | `npm run check:boundaries` · `tests/invariants/adr-0003-rbac.test.ts` · `adr-0003-*.test.ts` |
-| 4 | Validação Zod e Transações | `schemas.ts` e `service.ts` de cada módulo, `src/core/db/transaction.ts` | `tests/invariants/adr-0004-rh-transactions.test.ts` |
-| 5 | RH, Ponto e Fecho Configurável | `src/modules/rh/` (`daily_shift_minutes`, corte dia 20, extras, baixas) | `tests/invariants/adr-0003-rh.test.ts` · `adr-0007-clinical-rh.test.ts` · `adr-0007-timesheet-cutoff.test.ts` |
-| 6 | Rigor Financeiro e Adapters | `src/modules/financeiro/`, `src/core/crypto/`, `src/modules/estrutura/` | `tests/invariants/adr-0005-financial-immutability.test.ts` · `adr-0005-financeiro.test.ts` · `adr-0005-estrutura.test.ts` · `adr-0005-pricing.test.ts` |
-| 7 | Stock de Utentes e Farmácia | `src/modules/financeiro/` (`supply_items`, `resident_inventory`) | `tests/invariants/adr-0008-stock-utentes.test.ts` |
-| 8 | Quiosque PDA Offline e Webhooks | `src/modules/pda/`, `src/modules/rececao/` | `tests/invariants/adr-0006-pda-and-webhooks.test.ts` · `adr-0006-pda-kiosk.test.ts` |
-| 9 | Tickets Internos Multi-Setor | `src/modules/tickets/` | `tests/invariants/adr-0009-tickets.test.ts` |
-| 10 | Regime de Estadia (Centro de Dia) | `src/modules/clinica/`, `src/modules/financeiro/` (`residents.stay_regime`) | `tests/invariants/adr-0010-stay-regime.test.ts` |
-| 11 | Camada Isolada de QA (*Build-Time Strip*) | `src/core/qa/`, `vite.config.ts`, `Dockerfile` | `tests/invariants/adr-0011-qa-layer.test.ts` · `npm run build` |
+| 1 | Monólito Modular e Stack | `src/modules/*` (`service.ts` público, `repo.ts` privado), `package.json` | `npm run check:boundaries` · `tests/invariants/boundaries.test.ts` |
+| 2 | Isolamento Multi-Tenant (`facility_id`) | `src/core/db/`, todos os `repo.ts`, `docs/SCHEMA.sql` | `tests/invariants/tenant-isolation.test.ts` |
+| 3 | RBAC Único e Fail-Closed | `src/core/rbac/`, `src/core/auth/`, `docs/RBAC.md` | `npm run check:boundaries` · `tests/invariants/rbac.test.ts` · `access.test.ts` |
+| 4 | Validação Zod e Transações | `schemas.ts` e `service.ts` de cada módulo, `src/core/db/transaction.ts` | `tests/invariants/rh-transactions.test.ts` |
+| 5 | RH, Ponto e Fecho Configurável | `src/modules/rh/` (`daily_shift_minutes`, corte dia 20, extras, baixas) | `tests/invariants/rh.test.ts` · `clinical-rh.test.ts` · `timesheet-cutoff.test.ts` |
+| 6 | Rigor Financeiro e Adapters | `src/modules/financeiro/`, `src/core/crypto/`, `src/modules/estrutura/` | `tests/invariants/financial-immutability.test.ts` · `financeiro.test.ts` · `estrutura.test.ts` · `pricing.test.ts` |
+| 7 | Stock de Utentes e Farmácia | `src/modules/financeiro/` (`supply_items`, `resident_inventory`) | `tests/invariants/stock-utentes.test.ts` |
+| 8 | Quiosque PDA Offline e Webhooks | `src/modules/pda/`, `src/modules/rececao/` | `tests/invariants/pda-and-webhooks.test.ts` · `pda-kiosk.test.ts` |
+| 9 | Tickets Internos Multi-Setor | `src/modules/tickets/` | `tests/invariants/tickets.test.ts` |
+| 10 | Regime de Estadia (Centro de Dia) | `src/modules/clinica/`, `src/modules/financeiro/` (`residents.stay_regime`) | `tests/invariants/stay-regime.test.ts` |
+| 11 | Camada Isolada de QA (*Build-Time Strip*) | `src/core/qa/`, `vite.config.ts`, `Dockerfile` | `tests/invariants/qa-layer.test.ts` · `npm run build` |
 | 12 | Baseline Única de Schema | `docs/SCHEMA.sql` == `db/migrations/0001_initial.sql`, `db/seed/0001_minimo.sql` | `npm run check:boundaries` · `npm run migrate` |
 
 ## Alternativas Rejeitadas

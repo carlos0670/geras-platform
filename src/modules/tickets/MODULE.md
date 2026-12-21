@@ -20,5 +20,5 @@ Coordenação interna entre setores (Admissão de Utente, Mudança de Quarto, Al
 - Zero importações de `repo.ts` de outros módulos (ADR-0001 §1).
 - Zero comparações de nomes de perfil ou cargo (ADR-0001 §3); filas de setor derivadas apenas de permissões atómicas.
 - Todas as queries filtradas por `facility_id = $1` (ADR-0001 §2).
-- Prova: `tests/invariants/adr-0009-tickets.test.ts`.
+- Prova: `tests/invariants/tickets.test.ts`.
 - Snapshot `resident_safe_label` (`Pronome + Último Nome`) sem NIF, SNS ou dados clínicos na descrição geral.

@@ -35,4 +35,4 @@ A página pessoal exige sessão `work`, `personal` ou `pda` do próprio colabora
 - A página pessoal está em `src/ui/nav.ts` com `routed: true`, depois dos módulos operacionais.
 - Cada escrita de campo valida uma permissão atómica antes de chamar o serviço do outro módulo. O `facility_id` sai da sessão ou do aparelho autorizado.
 - O PIN não se compara com a lista inteira. O bloqueio grava-se no colaborador. A temperatura entra em décimos e o ecrã mostra °C. Datas em português. Sem nomes de permissões nem identificadores visíveis.
-- Prova: `tests/invariants/adr-0006-pda-kiosk.test.ts`.
+- Prova: `tests/invariants/pda-kiosk.test.ts`.

@@ -36,8 +36,8 @@ A ficha guarda NIF, SNS, documento, tipo, regime de estadia, quarto e familiares
 - A contagem por quarto não devolve nomes nem ficha. Alta e óbito ficam de fora.
 - Piso sem alojamento e quarto sem vaga recusam admissão. Familiares exigem um responsável financeiro.
 - O permanente exige quarto e ocupa vaga. Centro de dia e fim de semana podem ficar sem quarto e, nesse caso, não entram na ocupação. O quarto de apoio valida a lotação.
-- Prova do regime: `tests/invariants/adr-0010-stay-regime.test.ts`.
+- Prova do regime: `tests/invariants/stay-regime.test.ts`.
 - Medicação removida fica no histórico. Sinais e palavras críticas abrem alerta. A temperatura da UI converte-se para décimos sem float.
 - SOAP formal: rascunho, assinada, validada. Simplificado: rascunho, publicada. Depois disso, só adenda.
 - A passagem aprovada não volta a rascunho. A ocorrência de campo com o mesmo identificador não se duplica.
-- Prova: `tests/invariants/adr-0003-clinica.test.ts`.
+- Prova: `tests/invariants/clinica.test.ts`.

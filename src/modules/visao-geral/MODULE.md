@@ -35,4 +35,4 @@ Cada chamada só acontece se a sessão já tem a permissão que esse serviço ex
 - O login continua na primeira rota acessível. Quem tem `dashboard.view` entra aqui porque o item é o primeiro do menu. Quem não tem segue para a rota seguinte.
 - Não há SQL neste módulo. Não há leitura de `repo.ts` alheio.
 - Utente com saída aberta mostra Fora; ao fechar, Voltou. Colaborador e visita no lar mostram No lar; ao sair, Saiu.
-- Prova: `tests/invariants/adr-0003-visao-geral.test.ts`.
+- Prova: `tests/invariants/visao-geral.test.ts`.
