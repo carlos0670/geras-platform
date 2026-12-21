@@ -60,14 +60,19 @@ export function checkBoundaries(): string[] {
     const text = readFileSync(file, 'utf8')
     const sourceModule = moduleName(file)
     if (sourceModule) {
-        const specs = text.matchAll(/import(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g)
-        for (const match of specs) {
-          const spec = match[1] ?? ''
-          if (!/repo(?:\.ts)?$/.test(spec)) continue
-        const resolved = spec.startsWith('.') ? resolve(dirname(file), spec) : spec
-        const target = resolved.match(/modules\/([^/]+)\/repo(?:\.ts)?$/)?.[1]
-        if (target && target !== sourceModule) {
-          problems.push(`${rel(file)} importa repo.ts de ${target}`)
+      const specs = text.matchAll(/(?:import|export)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g)
+      for (const match of specs) {
+        const spec = match[1] ?? ''
+        const resolved = (spec.startsWith('.') ? resolve(dirname(file), spec) : spec).replaceAll('\\', '/')
+        const repoTarget = /repo(?:\.ts)?$/.test(spec)
+          ? resolved.match(/modules\/([^/]+)\/repo(?:\.ts)?$/)?.[1]
+          : undefined
+        if (repoTarget && repoTarget !== sourceModule) {
+          problems.push(`${rel(file)} importa repo.ts de ${repoTarget}`)
+        }
+        const routeTarget = resolved.match(/modules\/([^/]+)\/routes(?:\/|$)/)?.[1]
+        if (routeTarget && routeTarget !== sourceModule) {
+          problems.push(`${rel(file)} importa routes/ de ${routeTarget}`)
         }
       }
     }

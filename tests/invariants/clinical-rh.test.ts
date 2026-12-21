@@ -19,7 +19,7 @@ import {
   saveClinicalSettings,
   saveRhConfig,
 } from '../../src/modules/gestao/service.ts'
-import { dayAttendanceState } from '../../src/modules/rh/rules.ts'
+import { addIsoDays, computePayrollWindow, dayAttendanceState, payrollRefForDate, todayLisbon } from '../../src/modules/rh/rules.ts'
 import { closeTimesheet, confirmMissedShift, editScaleCell, readAttendance, reviewAbsence, saveStaff, submitOwnAbsence } from '../../src/modules/rh/service.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
@@ -442,6 +442,24 @@ test('ADR-0002: SOAP, limiares, corte e aprovadores ficam no lar da sessão', as
 test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', async () => {
   const pool = getPool()
   const probe = randomBytes(3).toString('hex')
+  const today = todayLisbon()
+  const pastDay = addIsoDays(today, -3)
+  const pastRef = payrollRefForDate(pastDay, 20)
+  let futureRef = payrollRefForDate(addIsoDays(today, 1), 20)
+  let futureWin = computePayrollWindow(futureRef.refYear, futureRef.refMonth, 20)
+  let futureDay1 = addIsoDays(today, 1)
+  let futureDay2 = addIsoDays(today, 2)
+  let futureDay3 = addIsoDays(today, 3)
+  if (futureDay3 > futureWin.periodEnd) {
+    futureRef = futureRef.refMonth === 12
+      ? { refYear: futureRef.refYear + 1, refMonth: 1 }
+      : { refYear: futureRef.refYear, refMonth: futureRef.refMonth + 1 }
+    futureWin = computePayrollWindow(futureRef.refYear, futureRef.refMonth, 20)
+    futureDay1 = futureWin.periodStart
+    futureDay2 = addIsoDays(futureWin.periodStart, 1)
+    futureDay3 = addIsoDays(futureWin.periodStart, 2)
+  }
+  const ym = (iso: string) => ({ year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) })
   const admin = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
   const hired = await saveStaff(admin.token, {
     id: null,
@@ -454,7 +472,7 @@ test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', asy
     email: '',
     jobTitle: 'Cuidadora',
     contractType: 'sem_termo',
-    hiredOn: '2026-01-02',
+    hiredOn: addIsoDays(today, -60),
     defaultShift: 'M',
     vacationLeft: 22,
     vacationPrevious: 0,
@@ -463,22 +481,23 @@ test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', asy
   })
   const person = hired.staff.find((row) => row.badgeCode === `BX-${probe}`)
   assert.ok(person)
-  await editScaleCell(admin.token, { year: 2026, month: 12, staffId: person.id, workDate: '2026-12-01', cellCode: 'M', reason: 'escala passada' })
-  await editScaleCell(admin.token, { year: 2026, month: 12, staffId: person.id, workDate: '2026-12-18', cellCode: 'M', reason: '' })
-  await editScaleCell(admin.token, { year: 2026, month: 12, staffId: person.id, workDate: '2026-12-19', cellCode: 'M', reason: '' })
+  await editScaleCell(admin.token, { ...ym(pastDay), staffId: person.id, workDate: pastDay, cellCode: 'M', reason: 'escala passada' })
+  await editScaleCell(admin.token, { ...ym(futureDay1), staffId: person.id, workDate: futureDay1, cellCode: 'M', reason: '' })
+  await editScaleCell(admin.token, { ...ym(futureDay2), staffId: person.id, workDate: futureDay2, cellCode: 'M', reason: '' })
   assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false }), 'Sem pica (divergência)')
-  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: '2026-12-18', today: '2026-12-10' }), 'Agendado')
-  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: '2026-12-10', today: '2026-12-10' }), 'Turno de hoje')
-  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: '2026-12-09', today: '2026-12-10' }), 'Sem pica (divergência)')
+  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: futureDay1, today }), 'Agendado')
+  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: today, today }), 'Turno de hoje')
+  assert.equal(dayAttendanceState({ cellCode: 'M', hasClosedPunch: false, absence: null, extraPending: false, workDate: pastDay, today }), 'Sem pica (divergência)')
   assert.equal(dayAttendanceState({ cellCode: 'AUS', hasClosedPunch: false, absence: { status: 'aprovada', kind: 'falta_injustificada' }, extraPending: false }), 'Falta confirmada')
-  const before = await readAttendance(admin.token, { refYear: 2026, refMonth: 12 })
-  assert.ok(before.divergences.some((row) => row.staffId === person.id && row.workDate === '2026-12-01' && row.detail === 'Sem pica (divergência)'))
-  assert.equal(before.divergences.some((row) => row.staffId === person.id && row.workDate === '2026-12-18' && row.detail === 'Sem pica (divergência)'), false)
+  const beforePast = await readAttendance(admin.token, pastRef)
+  assert.ok(beforePast.divergences.some((row) => row.staffId === person.id && row.workDate === pastDay && row.detail === 'Sem pica (divergência)'))
+  const beforeFuture = await readAttendance(admin.token, futureRef)
+  assert.equal(beforeFuture.divergences.some((row) => row.staffId === person.id && row.workDate === futureDay1 && row.detail === 'Sem pica (divergência)'), false)
   await submitOwnAbsence(
     { facilityId: FACILITY_ID, staffId: person.id },
-    { startsOn: '2026-12-19', endsOn: '2026-12-19', kind: 'baixa_medica', notes: 'gripe' },
+    { startsOn: futureDay2, endsOn: futureDay2, kind: 'baixa_medica', notes: 'gripe' },
   )
-  await assert.rejects(() => closeTimesheet(admin.token, { refYear: 2026, refMonth: 12 }), (error: unknown) => error instanceof HttpError && error.message === 'existem baixas por aprovar')
+  await assert.rejects(() => closeTimesheet(admin.token, futureRef), (error: unknown) => error instanceof HttpError && error.message === 'existem baixas por aprovar')
   const pending = await pool.query<{ id: string }>(
     `SELECT id FROM staff_absences WHERE facility_id = $1 AND staff_id = $2 AND status = 'pendente'`,
     [FACILITY_ID, person.id],
@@ -488,21 +507,21 @@ test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', asy
   await reviewAbsence(admin.token, {
     absenceId,
     decision: 'aprovada',
-    startsOn: '2026-12-19',
-    endsOn: '2026-12-20',
+    startsOn: futureDay2,
+    endsOn: futureDay3,
     kind: 'baixa_medica',
     notes: 'gripe corrigida',
     decisionNote: 'comprovativo visto',
   })
   const cell = await pool.query<{ cell_code: string }>(
-    `SELECT cell_code FROM scale_cells WHERE facility_id = $1 AND staff_id = $2 AND work_date = '2026-12-19'`,
-    [FACILITY_ID, person.id],
+    `SELECT cell_code FROM scale_cells WHERE facility_id = $1 AND staff_id = $2 AND work_date = $3::date`,
+    [FACILITY_ID, person.id, futureDay2],
   )
   assert.equal(cell.rows[0]?.cell_code, 'AUS')
-  await confirmMissedShift(admin.token, { staffId: person.id, workDate: '2026-12-01' })
-  const after = await readAttendance(admin.token, { refYear: 2026, refMonth: 12 })
-  assert.equal(after.divergences.some((row) => row.staffId === person.id && row.workDate === '2026-12-01' && row.detail === 'Sem pica (divergência)'), false)
-  assert.equal(after.absences.find((row) => row.staffId === person.id && row.startsOn === '2026-12-01')?.kind, 'falta_injustificada')
+  await confirmMissedShift(admin.token, { staffId: person.id, workDate: pastDay })
+  const afterPast = await readAttendance(admin.token, pastRef)
+  assert.equal(afterPast.divergences.some((row) => row.staffId === person.id && row.workDate === pastDay && row.detail === 'Sem pica (divergência)'), false)
+  assert.equal(afterPast.absences.find((row) => row.staffId === person.id && row.startsOn === pastDay)?.kind, 'falta_injustificada')
   await pool.query(`DELETE FROM staff_absences WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
   await pool.query(`DELETE FROM scale_revisions WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])
   await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, person.id])

@@ -2,14 +2,14 @@
 
 - **Estado:** Aceite
 - **Data:** 2026-12-21
-- **Âmbito:** Todo o repositório (`core`, `ui`, `config`, `db`, e os 8 módulos em `src/modules/`)
+- **Âmbito:** Todo o repositório (`core`, `ui`, `config`, `db`, e os 9 módulos em `src/modules/`: `visao-geral`, `gestao`, `estrutura`, `clinica`, `pda`, `rececao`, `rh`, `financeiro` e `tickets`)
 
 ## Contexto
 O projeto foi revisto em fase de pré-produção (`0.1.0+`) para consolidar o schema de base de dados, a documentação e as decisões de arquitetura num ponto de partida único e limpo, sem remendos históricos nem migrações intermédias. A partir da primeira versão de produção (`1.0.0`), toda evolução de schema volta a ser feita por migrações estritamente aditivas e novas decisões criam `ADR-0002`, `ADR-0003`, etc. (nunca apagando ADRs após `1.0.0`).
 
 ## Decisões Consolidadas
 
-1. **Monólito Modular e Stack:** React 19, TanStack Start/Router, Tailwind CSS 4, PostgreSQL (`pg`), Zod e TypeScript strict. O acesso a dados vive em `repo.ts` privado a cada módulo; comunicação entre módulos ocorre exclusivamente via `service.ts` ou `types.ts` públicos. Nenhuma dependência externa ou ORM sem ADR próprio.
+1. **Monólito Modular e Stack:** React 19, TanStack Start/Router, Tailwind CSS 4, PostgreSQL (`pg`), Zod e TypeScript strict. O acesso a dados (`repo.ts`) e as vistas/server functions (`routes/`) são privados a cada módulo; a comunicação entre módulos ocorre exclusivamente via `service.ts`, `types.ts`, `schemas.ts` ou `rules.ts` públicos. Nenhuma dependência externa ou ORM sem ADR próprio.
 2. **Isolamento Multi-Tenant (`facility_id`):** Todas as tabelas de negócio têm `facility_id UUID NOT NULL` e toda query SQL filtra por `facility_id = $1` obtido da sessão validada ou do aparelho autorizado. Proibido `SELECT ... LIMIT 1` em `facilities`. Em produção, cada lar opera na sua própria instalação/base de dados.
 3. **RBAC Único e Fail-Closed:** Permissões atómicas (`dominio.recurso.acao`) são a única fonte de verdade no servidor e na UI. Proibido comparar `user.role ===` ou `staff.job_function ===`. Falha de sessão, área, tenant ou permissão devolve sempre `401`/`403`. A UI nunca exibe botões que resultem em `403`.
 4. **Validação Zod e Transações:** Toda entrada HTTP ou Server Function passa por schema Zod. Operações com múltiplos efeitos (férias, remarcação futura, trocas de turno, revisão retroativa da escala em 3 camadas, aprovação de compra/entrada de stock, emissão de fatura, fecho mensal de ponto) correm dentro de transação SQL (`BEGIN ... COMMIT`).
@@ -26,7 +26,7 @@ O projeto foi revisto em fase de pré-produção (`0.1.0+`) para consolidar o sc
 
 | # | Decisão | Onde está no código | Verificação automática |
 | :--- | :--- | :--- | :--- |
-| 1 | Monólito Modular e Stack | `src/modules/*` (`service.ts` público, `repo.ts` privado), `package.json` | `npm run check:boundaries` · `tests/invariants/boundaries.test.ts` |
+| 1 | Monólito Modular e Stack | `src/modules/*` (`service.ts`/`types.ts`/`schemas.ts`/`rules.ts` públicos; `repo.ts` e `routes/` privados), `package.json` | `npm run check:boundaries` · `tests/invariants/boundaries.test.ts` |
 | 2 | Isolamento Multi-Tenant (`facility_id`) | `src/core/db/`, todos os `repo.ts`, `docs/SCHEMA.sql` | `tests/invariants/tenant-isolation.test.ts` |
 | 3 | RBAC Único e Fail-Closed | `src/core/rbac/`, `src/core/auth/`, `docs/RBAC.md` | `npm run check:boundaries` · `tests/invariants/rbac.test.ts` · `access.test.ts` |
 | 4 | Validação Zod e Transações | `schemas.ts` e `service.ts` de cada módulo, `src/core/db/transaction.ts` | `tests/invariants/rh-transactions.test.ts` |

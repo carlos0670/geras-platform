@@ -6,10 +6,8 @@
 Descreva em 2–3 frases o que este domínio resolve e o que explicitamente **não** lhe pertence.
 
 ## 2. ADRs que Governam este Módulo
-- `ADR-0001` (fronteiras)
-- `ADR-0002` (`facility_id`)
-- `ADR-0003` (permissões atómicas)
-- *(adicionar ADRs específicos do domínio)*
+- `ADR-0001` (§1, §2, §3)
+- *(indicar secções adicionais de `ADR-0001` aplicáveis ao domínio)*
 
 ## 3. Tabelas Próprias (Escrita exclusiva deste módulo)
 - `tabela_a`
@@ -19,7 +17,7 @@ Descreva em 2–3 frases o que este domínio resolve e o que explicitamente **n�
 Funções que outros módulos podem importar:
 - `funcaoPublicaA(ctx, input)` — descrição curta
 
-## 5. Dependências de Outros Módulos (somente via `service.ts`)
+## 5. Dependências de Outros Módulos (somente via `service.ts`, `types.ts`, `schemas.ts` ou `rules.ts` públicos)
 - `outro_modulo.service.funcaoX` — motivo
 
 ## 6. Permissões Atómicas Utilizadas
@@ -27,5 +25,5 @@ Funções que outros módulos podem importar:
 - `dominio.recurso.write`
 
 ## 7. Regras de Negócio & Testes de Invariante
-- Regra crítica 1 → `tests/invariants/adr-00XX-*.test.ts`
-- Regra crítica 2 → `tests/invariants/adr-00XX-*.test.ts`
+- Regra crítica 1 → `tests/invariants/<dominio>.test.ts`
+- Regra crítica 2 → `tests/invariants/<dominio>.test.ts`

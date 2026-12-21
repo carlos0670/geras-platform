@@ -2,7 +2,7 @@
 
 Sistema de gestão de residência sénior (monolito modular com isolamento por lar, RBAC atómico *fail-closed* e Design System Pinheiro Manso).
 
-A constituição do repositório está em [`AGENTS.md`](AGENTS.md), os ADRs em [`docs/adr/INDEX.md`](docs/adr/INDEX.md) e a matriz de permissões em [`docs/RBAC.md`](docs/RBAC.md).
+A constituição do repositório está em [`AGENTS.md`](AGENTS.md), as decisões fundacionais em [`docs/adr/0001-arquitetura-consolidada.md`](docs/adr/0001-arquitetura-consolidada.md) e a matriz de permissões em [`docs/RBAC.md`](docs/RBAC.md).
 
 ## Requisitos
 
@@ -19,15 +19,17 @@ docker compose up -d
 
 > Se já tiveres outro PostgreSQL local a usar a porta `5432`, para esse serviço/contentor antes de correr `docker compose up -d`.
 
-Na **primeira vez** (com a base ainda vazia):
+Para simular todos os 9 módulos num **único comando** (aplica automaticamente `db/migrations/0001_initial.sql` e `db/seed/0001_minimo.sql` se a base estiver vazia):
 
 ```bash
-docker compose exec app npm run migrate
 docker compose exec app npm run seed:demo
-docker compose exec -T db psql -U geras -d geras < db/migrations/0003_tickets.sql
 ```
 
-*(O terceiro comando é idempotente e garante os 5 templates iniciais de Tickets quando `migrate` correu antes do `seed` inicial.)*
+Para limpar e recriar a simulação do zero a qualquer momento (estritamente fora de produção):
+
+```bash
+docker compose exec app npm run seed:demo -- --reset
+```
 
 - Endereço: `http://localhost:3000`
 - Login de demonstração: utilizador `admin` / senha `Admin!2026` (PINs PDA `CM01`: `1357`, `CT01`: `2468`)
@@ -41,16 +43,28 @@ Com o PostgreSQL a correr e um ficheiro `.env` configurado a partir de [`.env.ex
 ```bash
 npm install
 
-# Apenas na primeira vez com a base vazia:
-npm run migrate
+# Simulação completa num único comando (aplica schema + seed mínimo se a base estiver vazia):
 npm run seed:demo
-psql "$DATABASE_URL" -f db/migrations/0003_tickets.sql
+
+# Para limpar e recriar a simulação do zero (fora de produção):
+npm run seed:demo -- --reset
 
 # Abrir com a faixa de QA e seletor "Ver como"
 npm run dev:test
 ```
 
 Sem a camada de QA (desenvolvimento normal): `npm run dev`.
+
+## Produção / Base Limpa
+
+Para ambientes de **produção** ou para preparar uma base mínima limpa (incluindo antes de correr `npm test`), usa exclusivamente:
+
+```bash
+npm run migrate
+npm run seed
+```
+
+Nunca uses `npm run seed:demo` em produção — o script recusa executar quando `APP_ENV=production`.
 
 ## Builds, Produção e Docker
 

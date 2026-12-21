@@ -22,7 +22,7 @@ Qualquer agente ou desenvolvedor DEVE respeitar estas regras antes de editar qua
 ---
 
 ## 3. Regras Invioláveis (Travas de Arquitetura)
-1. **Fronteira de Módulos:** Um módulo em `src/modules/<A>/` NUNCA importa `repo.ts` de `src/modules/<B>/`. Comunicação entre módulos ocorre exclusivamente via `service.ts` ou `types.ts` públicos.
+1. **Fronteira de Módulos:** Um módulo em `src/modules/<A>/` NUNCA importa `repo.ts` nem qualquer ficheiro de `routes/` de `src/modules/<B>/`. Comunicação entre módulos ocorre exclusivamente via `service.ts`, `types.ts`, `schemas.ts` ou `rules.ts` públicos.
 2. **Isolamento Multi-Tenant:** TODA query SQL em tabelas de negócio DEVE filtrar por `facility_id = $1` obtido da sessão validada ou do aparelho autorizado. Nunca usar `SELECT ... LIMIT 1` em `facilities`.
 3. **RBAC Único e Fail-Closed:**
    - Proibido usar `if (user.role === '...')` ou `if (staff.job_function === '...')` em rotas, serviços ou UI.

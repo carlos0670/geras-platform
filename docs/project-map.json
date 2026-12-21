@@ -12,7 +12,7 @@
       "TypeScript"
     ],
     "data_criacao": "2026-12-05",
-    "resumo": "Arquitetura modular em 7 domínios com isolamento por facility_id, RBAC unificado por permissões atómicas, white-label Pinheiro Manso, RH com corte dia 20 e aprovação de horas extras, e Financeiro integrado a contratos, insumos e manutenção."
+    "resumo": "Arquitetura modular em 9 módulos (visao-geral, gestao, estrutura, clinica, pda, rececao, rh, financeiro e tickets) com isolamento por facility_id, RBAC unificado por permissões atómicas, white-label Pinheiro Manso, RH com corte dia 20 e aprovação de horas extras, e Financeiro integrado a contratos, insumos e manutenção."
   },
   "modulos": [
     {
@@ -22,9 +22,9 @@
       "implementacao": "Painel do turno. Agrega KPIs pelos service.ts de clínica, receção, instalações, RH, financeiro, gestão e PDA. Não tem tabelas nem SQL.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0001",
-        "ADR-0002",
-        "ADR-0003"
+        "ADR-0001 (§1)",
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)"
       ],
       "tabelas": [],
       "conecta_com": [
@@ -65,12 +65,12 @@
       "implementacao": "M1.6 com euros, IVA em percentagem, temperatura em °C, série de faturação e último admin com gestão de acessos",
       "tipo": "core",
       "adrs": [
-        "ADR-0001",
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0005",
-        "ADR-0007",
-        "ADR-0011"
+        "ADR-0001 (§1)",
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§5)",
+        "ADR-0001 (§6)",
+        "ADR-0001 (§11)"
       ],
       "tabelas": [
         "facilities",
@@ -99,10 +99,10 @@
       "implementacao": "Mapa de pisos e ocupação, ordens de manutenção e equipamentos. Lê pisos por readStructureReference e a ocupação por countActiveResidentsByRoom. Baixa stock com recordStockIssueForTenant e abre conta a pagar com openPayableForTenant.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0001",
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0005"
+        "ADR-0001 (§1)",
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§6)"
       ],
       "tabelas": [
         "equipment",
@@ -130,10 +130,10 @@
       "implementacao": "Utentes, enfermaria, alertas e passagem de turno. Lê modo SOAP, limiares, quartos e tipos por readClinicalReference. O regime permanente ocupa quarto; centro de dia e fim de semana podem ficar sem quarto.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0001",
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0010"
+        "ADR-0001 (§1)",
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§10)"
       ],
       "tabelas": [
         "residents",
@@ -160,10 +160,9 @@
       "implementacao": "Quiosque com escolha do cuidador antes do PIN, bloqueio por colaborador e relato idempotente. Página pessoal com calendário, baixa e PIN. Lê o aparelho por readAuthorizedKiosk.",
       "tipo": "dispositivo",
       "adrs": [
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0006",
-        "ADR-0008"
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§8)"
       ],
       "tabelas": [],
       "conecta_com": [
@@ -192,9 +191,9 @@
       "implementacao": "Portaria, visitas e canal familiar. Lê utentes por listResidentsForTenant e regista o ponto com recordAttendanceForTenant.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0006"
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§8)"
       ],
       "tabelas": [
         "visits",
@@ -221,11 +220,10 @@
       "implementacao": "Colaboradores, escala, férias, ponto e baixas. A revisão recusa a própria baixa. Lê corte, feriados e perfis por readRhReference. A escala separa cuidadores por turno e as restantes funções pelo cargo; cada aba tem uma linha por pessoa. A duração do turno entra no ponto, na hora extra e no fecho. Expõe recordAttendanceForTenant à receção.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0004",
-        "ADR-0007",
-        "ADR-0008"
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§4)",
+        "ADR-0001 (§5)"
       ],
       "tabelas": [
         "staff",
@@ -266,12 +264,12 @@
       "implementacao": "Contratos, faturação, stock, farmácia do utente, compras e caixa. O lançamento na conta e a fatura da farmácia do lar pedem a permissão própria antes da transação. Lê a série e a matriz por readFinanceReference e avisa por enqueueInvoiceNotice. Centro de dia e fim de semana contratam a mensalidade indicada e lançam extras sem quarto. Expõe baixa de stock e conta a pagar.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0005",
-        "ADR-0006",
-        "ADR-0008",
-        "ADR-0010"
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§6)",
+        "ADR-0001 (§7)",
+        "ADR-0001 (§8)",
+        "ADR-0001 (§10)"
       ],
       "tabelas": [
         "contract_templates",
@@ -311,11 +309,11 @@
       "implementacao": "Coordenação multi-setor com fecho duplo (internal vs. requester_confirmation), isolamento de indicações privadas por setor, snapshot seguro do utente (Pronome + Último Nome) e templates ordenados por uso nos últimos 90 dias.",
       "tipo": "modulo",
       "adrs": [
-        "ADR-0001",
-        "ADR-0002",
-        "ADR-0003",
-        "ADR-0004",
-        "ADR-0009"
+        "ADR-0001 (§1)",
+        "ADR-0001 (§2)",
+        "ADR-0001 (§3)",
+        "ADR-0001 (§4)",
+        "ADR-0001 (§9)"
       ],
       "tabelas": [
         "ticket_templates",

@@ -1,6 +1,6 @@
 # Matriz RBAC — Permissões Atómicas (G.E.R.A.S.)
 
-Regida pelo **ADR-0003**: a permissão atómica (`dominio.recurso.acao`) é a **única fonte de verdade** tanto na interface quanto no servidor. Os 8 perfis abaixo são *templates* iniciais atribuíveis e ajustáveis por lar em **Configuração do Lar → Acessos, PDA & Integrações**.
+Regida pelo **ADR-0001 (§3)**: a permissão atómica (`dominio.recurso.acao`) é a **única fonte de verdade** tanto na interface quanto no servidor. Os 8 perfis abaixo são *templates* iniciais atribuíveis e ajustáveis por lar em **Configuração do Lar → Acessos, PDA & Integrações**.
 
 ---
 

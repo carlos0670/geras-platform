@@ -13,7 +13,7 @@ Para as decisões fundacionais e alternativas rejeitadas, consulte [docs/adr/000
 - **Branding / White-Label:** Paleta padrão *Pinheiro Manso* em `src/ui/tokens.css` e `src/config/theme.config.ts`, sobrescritível por lar em **Configuração do Lar → Dados do Lar & Identidade**.
 - **Armazenamento (`StorageAdapter`):** Interface única (`put`, `get`, `delete`, `getSignedUrl`), com driver local (`STORAGE_DRIVER=local`) ou Cloudflare R2 / S3 via `.env`.
 - **Camada de QA (`src/core/qa/`):** Exclusiva de desenvolvimento/teste (`BUILD_QA_LAYER=true` + `ENABLE_DEV_AUTH=true`), removida fisicamente do build de produção (`BUILD_QA_LAYER=false`). Modo *"Ver como"* usa cookie `HttpOnly` `geras_qa_origin`, sem alterar tabelas de negócio.
-- **Agendador Interno (Scheduler):** Executa rotinas periódicas idempotentes (passagem de turno, relatórios familiares, faturação, atrasos, alertas de stock mínimo e fila de webhooks).
+- **Agendador Interno (Scheduler):** *(planeado)* — executará rotinas periódicas idempotentes (passagem de turno, relatórios familiares, faturação, atrasos, alertas de stock mínimo e fila de webhooks).
 
 ---
 
@@ -22,7 +22,7 @@ Para as decisões fundacionais e alternativas rejeitadas, consulte [docs/adr/000
 ```text
 src/
 ├── config/                # env.ts (Zod), theme.config.ts (white-label defaults)
-├── core/                  # db/, auth/, rbac/, middleware/, audit/, storage/, crypto/, scheduler/, qa/
+├── core/                  # audit/, auth/, crypto/, db/, qa/, rbac/, storage/
 ├── ui/                    # tokens.css, Btn, Field, DataTable, StatusBadge, Sheet, Notice, AppShell
 └── modules/
     ├── visao-geral/       # Painel do turno (KPIs, alertas abertos, ocupação, movimentos do dia)
@@ -38,11 +38,12 @@ src/
 
 Dentro de cada módulo em `src/modules/<dominio>/`:
 - `MODULE.md` — contrato local (tabelas, regras, rotas)
-- `schemas.ts` — schemas Zod e DTOs
-- `rules.ts` — funções puras de negócio (testáveis sem base de dados)
-- `repo.ts` — queries SQL filtradas por `facility_id` (privado ao módulo)
-- `service.ts` — casos de uso transacionais e API pública para outros módulos
-- `routes/` e `components/` — vistas e componentes do domínio
+- `schemas.ts` — schemas Zod e DTOs (público)
+- `rules.ts` — funções puras de negócio, testáveis sem base de dados (público)
+- `types.ts` — tipos públicos quando separados dos schemas (público)
+- `service.ts` — casos de uso transacionais e API pública para outros módulos (público)
+- `repo.ts` — queries SQL filtradas por `facility_id` (**privado ao módulo**)
+- `routes/` e `components/` — vistas, server functions e componentes do domínio (`routes/` **privado ao módulo**)
 
 ---
 
@@ -62,7 +63,7 @@ Dentro de cada módulo em `src/modules/<dominio>/`:
 **Acessos utilitários:**
 - **Rodapé da sidebar:** *"Abrir Modo PDA"* (`/pda`) — requer `pda.record.create`.
 - **Avatar no topo direito:** *"Página Pessoal"* (`/pessoal`) — calendário mensal colorido por turno, feriados, distinção de faltas, pedidos de férias, ponto próprio e definição do PIN do PDA.
-- **Ecrã de Login:** atalhos para **Modo Quiosque PDA** (`/pda-kiosk`) e **Terminal de Ponto** (`/ponto-kiosk`).
+- **Ecrã de Login:** atalho para **Modo Quiosque PDA** (`/pda-kiosk`); **Terminal de Ponto** (`/ponto-kiosk`) *(planeado)*.
 
 ---
 
