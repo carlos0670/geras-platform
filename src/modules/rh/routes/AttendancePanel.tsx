@@ -6,6 +6,9 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { MonthNav } from '../../../ui/MonthNav.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { AbsenceKind, AbsenceView, AdjustmentKind, AttendanceBoard, AttendanceView, ClosingLineView, OvertimeView } from '../schemas.ts'
 import { formatEuros, formatIsoDate, formatMinutes, formatPtDateTime, parseWhole } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
@@ -102,6 +105,9 @@ export function AttendancePanel({
   const [originalDate, setOriginalDate] = useState('')
   const [delta, setDelta] = useState('0')
   const [adjustKind, setAdjustKind] = useState<AdjustmentKind>('normal')
+  type AttendanceTab = 'pendencias' | 'registos' | 'extras' | 'ausencias' | 'fecho'
+  const [activeTab, setActiveTab] = useState<AttendanceTab>('pendencias')
+  const [recordSearch, setRecordSearch] = useState('')
 
   function openRectify(row: AttendanceView) {
     setRectifyTarget(row)
@@ -197,7 +203,7 @@ export function AttendancePanel({
   const extras: Array<DataTableColumn<OvertimeView>> = [
     { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
     { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-    { key: 'minutos', header: 'Minutos', align: 'right', numeric: true, cell: (row) => formatMinutes(row.detectedMinutes) },
+    { key: 'minutos', header: 'Duração', align: 'right', numeric: true, cell: (row) => formatMinutes(row.detectedMinutes) },
     {
       key: 'estado',
       header: 'Estado',
@@ -243,7 +249,6 @@ export function AttendancePanel({
     },
   ]
 
-  const monthValue = board ? `${board.refYear}-${String(board.refMonth).padStart(2, '0')}` : ''
 
   return (
     <div className="mt-6 flex max-w-full flex-col gap-4">
@@ -260,28 +265,34 @@ export function AttendancePanel({
         </div>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3" data-print-hide>
-        <label className="block text-sm text-ink">
-          <span className="mb-1.5 block font-medium">Folha</span>
-          <input
-            type="month"
-            className="h-10 rounded-lg border border-line bg-sand px-3 text-ink"
-            value={monthValue}
-            onChange={(event) => {
-              const [refYear, refMonth] = event.target.value.split('-').map(Number)
-              if (!refYear || !refMonth) return
+        {board ? (
+          <MonthNav
+            year={board.refYear}
+            month={board.refMonth}
+            disabled={pending}
+            onChange={(refYear, refMonth) => {
               setPending(true)
               void load({ data: { refYear, refMonth } })
                 .then((result) => {
-                  if (!result.ok) {
-                    setNotice({ tone: 'danger', text: result.message })
-                    return
-                  }
-                  setBoard(result.board)
+                  if (!result.ok) setNotice({ tone: 'danger', text: result.message })
+                  else setBoard(result.board)
+                })
+                .finally(() => setPending(false))
+            }}
+            onReset={() => {
+              const now = new Date()
+              const refYear = now.getFullYear()
+              const refMonth = now.getMonth() + 1
+              setPending(true)
+              void load({ data: { refYear, refMonth } })
+                .then((result) => {
+                  if (!result.ok) setNotice({ tone: 'danger', text: result.message })
+                  else setBoard(result.board)
                 })
                 .finally(() => setPending(false))
             }}
           />
-        </label>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {manage ? <Btn onClick={() => setOpen(true)}>Registar ponto</Btn> : null}
           {manage ? (
@@ -319,6 +330,28 @@ export function AttendancePanel({
       ) : (
         <p className="text-mist">A carregar o ponto.</p>
       )}
+      <div role="tablist" aria-label="Secções do ponto" className="flex flex-wrap gap-2" data-print-hide>
+        {([
+          ['pendencias', `Pendências (${pendingApprovals.length + (board?.absences.filter((row) => row.status === 'pendente').length ?? 0)})`],
+          ['registos', `Registos do mês (${board?.records.length ?? 0})`],
+          ['extras', `Horas extra (${board?.overtime.length ?? 0})`],
+          ['ausencias', `Ausências (${board?.absences.length ?? 0})`],
+          ['fecho', 'Fecho e acertos'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            className={`h-10 rounded-lg px-3 text-sm font-medium ${activeTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            onClick={() => setActiveTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'pendencias' ? (
+      <>
       {pendingApprovals.length > 0 ? (
         <section
           aria-labelledby="ponto-pendente-rh"
@@ -448,19 +481,37 @@ export function AttendancePanel({
           })()}
         </div>
       ) : null}
-      {board ? (
-        <div data-print-hide>
-          <DataTable columns={records} rows={board.records} density="compact" />
-        </div>
+      </>
       ) : null}
-      {board ? (
+      {activeTab === 'registos' ? (
+        <>
+          <div data-print-hide>
+            <SearchField value={recordSearch} onChange={setRecordSearch} placeholder="Pesquisar colaborador ou data" ariaLabel="Pesquisar registos do ponto" />
+          </div>
+          {board ? (
+            <div data-print-hide>
+              <DataTable
+                columns={records}
+                rows={board.records.filter((row) => {
+                  const needle = recordSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+                  return !needle || `${row.staffName} ${row.workDate} ${formatIsoDate(row.workDate)}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+                })}
+                density="compact"
+                loading={false}
+                pageSize={25}
+              />
+            </div>
+          ) : <p className="text-mist" data-print-hide>A carregar o ponto.</p>}
+        </>
+      ) : null}
+      {activeTab === 'extras' ? (board ? (
         <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Horas extra</h3>
           <Field label="Motivo da decisão" value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} />
-          <DataTable columns={extras} rows={board.overtime} density="compact" />
+          <DataTable columns={extras} rows={board.overtime} density="compact" loading={false} />
         </div>
-      ) : null}
-      {board && board.absences.length > 0 ? (
+      ) : <p className="text-mist" data-print-hide>A carregar horas extra.</p>) : null}
+      {activeTab === 'ausencias' ? (board && board.absences.length > 0 ? (
         <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Ausências</h3>
           <DataTable
@@ -474,8 +525,8 @@ export function AttendancePanel({
             rows={board.absences}
           />
         </div>
-      ) : null}
-      {board?.closing && board.closing.lines.length > 0 ? (
+      ) : <p className="text-mist" data-print-hide>A carregar ausências.</p>) : null}
+      {activeTab === 'fecho' ? (board?.closing && board.closing.lines.length > 0 ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg">Fecho</h3>
@@ -508,8 +559,8 @@ export function AttendancePanel({
             rows={board.closing.lines}
           />
         </div>
-      ) : null}
-      {board?.closing?.status === 'fechado' ? <PrintSignatures /> : null}
+      ) : null) : null}
+      {activeTab === 'fecho' && board?.closing?.status === 'fechado' ? <PrintSignatures /> : null}
       <Sheet open={open} title="Registar ponto" side="right" onClose={() => setOpen(false)}>
         {board ? (
           <form
@@ -539,14 +590,13 @@ export function AttendancePanel({
             }}
           >
             <FormStack>
-              <SelectField label="Colaborador" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                <option value="">Escolha o colaborador</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
+              <SearchableSelect
+                label="Colaborador"
+                value={staffId}
+                onChange={setStaffId}
+                placeholder="Escolha o colaborador"
+                options={board.staff.map((person) => ({ value: person.id, label: person.fullName }))}
+              />
               <Field label="Data" type="date" value={workDate} onChange={(event) => setWorkDate(event.target.value)} />
               <Field label="Entrada" type="time" value={clockInTime} onChange={(event) => setClockInTime(event.target.value)} />
               <Field label="Saída" type="time" value={clockOutTime} onChange={(event) => setClockOutTime(event.target.value)} />
@@ -577,14 +627,13 @@ export function AttendancePanel({
             }}
           >
             <FormStack>
-              <SelectField label="Colaborador" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                <option value="">Escolha o colaborador</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
+              <SearchableSelect
+                label="Colaborador"
+                value={staffId}
+                onChange={setStaffId}
+                placeholder="Escolha o colaborador"
+                options={board.staff.map((person) => ({ value: person.id, label: person.fullName }))}
+              />
               <SelectField label="Tipo" value={kind} onChange={(event) => setKind(event.target.value as AbsenceKind)}>
                 {(Object.keys(ABSENCE_LABEL) as AbsenceKind[]).map((item) => (
                   <option key={item} value={item}>
@@ -621,14 +670,13 @@ export function AttendancePanel({
             }}
           >
             <FormStack>
-              <SelectField label="Colaborador" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                <option value="">Escolha o colaborador</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
+              <SearchableSelect
+                label="Colaborador"
+                value={staffId}
+                onChange={setStaffId}
+                placeholder="Escolha o colaborador"
+                options={board.staff.map((person) => ({ value: person.id, label: person.fullName }))}
+              />
               <Field label="Data original" type="date" value={originalDate} onChange={(event) => setOriginalDate(event.target.value)} />
               <Field label="Minutos" value={delta} onChange={(event) => setDelta(event.target.value)} />
               <SelectField label="Tipo" value={adjustKind} onChange={(event) => setAdjustKind(event.target.value as AdjustmentKind)}>

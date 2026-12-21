@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Users } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { AttendancePanel } from './AttendancePanel.tsx'
@@ -13,9 +13,22 @@ const TABS = [
   { id: 'ponto', title: 'Ponto', permissions: ['rh.attendance.manage', 'rh.timesheet.close', 'rh.overtime.approve'] },
 ] as const
 
-export function RhPage({ permissions, staffId }: { permissions: readonly Permission[]; staffId: string }) {
+export function RhPage({
+  permissions,
+  staffId,
+  tab,
+  onTabChange,
+}: {
+  permissions: readonly Permission[]
+  staffId: string
+  tab?: 'colaboradores' | 'escala' | 'ferias' | 'ponto'
+  onTabChange?: (tab: 'colaboradores' | 'escala' | 'ferias' | 'ponto') => void
+}) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  useEffect(() => {
+    if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
+  }, [tab, permissions])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   if (!current) return null
   const can = (permission: Permission) => permissions.includes(permission)
@@ -38,7 +51,10 @@ export function RhPage({ permissions, staffId }: { permissions: readonly Permiss
               aria-selected={active}
               aria-controls={`rh-panel-${tab.id}`}
               className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
-              onClick={() => setSelected(tab.id)}
+              onClick={() => {
+                setSelected(tab.id)
+                onTabChange?.(tab.id)
+              }}
             >
               {tab.title}
             </button>

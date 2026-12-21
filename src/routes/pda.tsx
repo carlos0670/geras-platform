@@ -24,7 +24,9 @@ function PdaRoute() {
       permissions={gate.context.permissions}
       mode={gate.area === 'pda' ? 'pda' : 'work'}
     >
-      {gate.access === 'forbidden' ? <Notice>Acesso recusado.</Notice> : <PdaPage />}
+      {gate.access === 'forbidden' ? <Notice>Acesso recusado.</Notice> : (
+        <PdaPage canReturnToPanel={gate.area !== 'pda'} />
+      )}
     </AppShell>
   )
 }

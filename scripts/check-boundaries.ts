@@ -58,6 +58,16 @@ export function checkBoundaries(): string[] {
 
   for (const file of srcFiles) {
     const text = readFileSync(file, 'utf8')
+    if (/[/\\]src[/\\]ui[/\\]/.test(file) && !file.replaceAll('\\', '/').endsWith('/src/ui/AppShell.tsx')) {
+      const specs = text.matchAll(/(?:import|export)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g)
+      for (const match of specs) {
+        const spec = match[1] ?? ''
+        const resolved = (spec.startsWith('.') ? resolve(dirname(file), spec) : spec).replaceAll('\\', '/')
+        if (/\/src\/modules\//.test(resolved) || resolved.includes('/modules/')) {
+          problems.push(`${rel(file)} importa módulo ${spec} a partir de src/ui/`)
+        }
+      }
+    }
     const sourceModule = moduleName(file)
     if (sourceModule) {
       const specs = text.matchAll(/(?:import|export)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g)

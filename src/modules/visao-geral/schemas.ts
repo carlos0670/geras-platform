@@ -2,11 +2,11 @@ export const shiftCodes = ['M', 'T', 'N'] as const
 export type ShiftCode = (typeof shiftCodes)[number]
 
 export type Kpi =
-  | { label: string; kind: 'count'; value: number; detail: string | null }
-  | { label: string; kind: 'cents'; value: number; detail: string | null }
-  | { label: string; kind: 'bps'; value: number; detail: string | null }
-  | { label: string; kind: 'celsius'; tenths: number; detail: string | null }
-  | { label: string; kind: 'text'; value: string; detail: string | null }
+  | { label: string; kind: 'count'; value: number; detail: string | null; link?: { to: string; search?: Record<string, string> } }
+  | { label: string; kind: 'cents'; value: number; detail: string | null; link?: { to: string; search?: Record<string, string> } }
+  | { label: string; kind: 'bps'; value: number; detail: string | null; link?: { to: string; search?: Record<string, string> } }
+  | { label: string; kind: 'celsius'; tenths: number; detail: string | null; link?: { to: string; search?: Record<string, string> } }
+  | { label: string; kind: 'text'; value: string; detail: string | null; link?: { to: string; search?: Record<string, string> } }
 
 export type ShiftAlert = {
   level: 'aviso' | 'prioridade' | 'critico'

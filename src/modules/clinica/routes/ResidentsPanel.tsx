@@ -6,7 +6,8 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import { stayRegimes, type ResidentBoard, type ResidentFile, type ResidentStatus, type StayRegime } from '../schemas.ts'
+import { SearchField } from '../../../ui/SearchField.tsx'
+import { residentStatuses, stayRegimes, type ResidentBoard, type ResidentFile, type ResidentStatus, type StayRegime } from '../schemas.ts'
 import { todayLisbon } from '../rules.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { formatIsoDate } from './display-units.ts'
@@ -123,6 +124,9 @@ export function ResidentsPanel({
   const [familySeq, setFamilySeq] = useState(1)
   const [generateTicket, setGenerateTicket] = useState(true)
   const [showSectorNotes, setShowSectorNotes] = useState(false)
+  const [search, setSearch] = useState('')
+  const [regimeFilter, setRegimeFilter] = useState<'' | StayRegime>('')
+  const [statusFilter, setStatusFilter] = useState<'' | ResidentStatus>('')
   const [sectorNotes, setSectorNotes] = useState<{
     rececao: string
     financeiro: string
@@ -245,6 +249,14 @@ export function ResidentsPanel({
   ]
 
   const leaving = editor?.status === 'alta' || editor?.status === 'obito'
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const needle = normalize(search)
+  const filteredResidents = (board?.residents ?? []).filter((resident) => {
+    if (regimeFilter && resident.stayRegime !== regimeFilter) return false
+    if (statusFilter && resident.status !== statusFilter) return false
+    if (!needle) return true
+    return normalize(`${resident.fullName} ${resident.roomLabel} ${resident.financialResponsible ?? ''}`).includes(needle)
+  })
 
   return (
     <div className="mt-6 flex flex-col gap-4">
@@ -255,7 +267,24 @@ export function ResidentsPanel({
           <Btn onClick={openNew}>Admitir utente</Btn>
         ) : null}
       </div>
-      {board ? <DataTable columns={columns} rows={board.residents} /> : <p className="text-mist">A carregar utentes.</p>}
+      <div className="grid gap-3 md:grid-cols-3">
+        <SearchField value={search} onChange={setSearch} placeholder="Pesquisar utente, quarto ou responsável" ariaLabel="Pesquisar utentes" />
+        <SelectField label="Regime" value={regimeFilter} onChange={(event) => setRegimeFilter(event.target.value as '' | StayRegime)}>
+          <option value="">Todos os regimes</option>
+          {stayRegimes.map((regime) => <option key={regime} value={regime}>{regimeLabel(regime)}</option>)}
+        </SelectField>
+        <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | ResidentStatus)}>
+          <option value="">Todos os estados</option>
+          {residentStatuses.map((status) => <option key={status} value={status}>{residentLabel(status)}</option>)}
+        </SelectField>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredResidents}
+        loading={board === null}
+        pageSize={20}
+        emptyMessage="Nenhum utente encontrado."
+      />
       <Sheet open={editor !== null} title={editor?.id ? 'Ficha do utente' : 'Admitir utente'} side="right" onClose={() => setEditor(null)}>
         {editor && board ? (
           <form

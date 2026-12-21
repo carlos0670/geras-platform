@@ -7,6 +7,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { MonthNav } from '../../../ui/MonthNav.tsx'
 import type { CellCode, ScaleBoard, ShiftSwapView } from '../schemas.ts'
 import { eachDate, manualCellCodes, monthBounds, scaleEditLayer, todayLisbon, weekdayIndex, type ScaleLayer } from '../rules.ts'
 import { formatIsoDate } from './display-units.ts'
@@ -301,50 +302,22 @@ export function ScalePanel({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3" data-print-hide>
-        <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-sand p-1">
-          <button
-            type="button"
-            aria-label="Mês anterior"
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
-            onClick={() => {
-              const prevMonth = month === 1 ? 12 : month - 1
-              const prevYear = month === 1 ? year - 1 : year
-              setYear(prevYear)
-              setMonth(prevMonth)
-              refresh(prevYear, prevMonth)
-            }}
-          >
-            <ChevronLeft className="size-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            title="Voltar ao mês atual"
-            aria-live="polite"
-            className="min-w-36 rounded-md px-3 py-1 text-center text-sm font-medium capitalize text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine tabular-nums"
-            onClick={() => {
-              const now = currentMonth()
-              setYear(now.year)
-              setMonth(now.month)
-              refresh(now.year, now.month)
-            }}
-          >
-            {monthLabel(year, month)}
-          </button>
-          <button
-            type="button"
-            aria-label="Mês seguinte"
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
-            onClick={() => {
-              const nextMonth = month === 12 ? 1 : month + 1
-              const nextYear = month === 12 ? year + 1 : year
-              setYear(nextYear)
-              setMonth(nextMonth)
-              refresh(nextYear, nextMonth)
-            }}
-          >
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </button>
-        </div>
+        <MonthNav
+          year={year}
+          month={month}
+          onChange={(nextYear, nextMonth) => {
+            setYear(nextYear)
+            setMonth(nextMonth)
+            refresh(nextYear, nextMonth)
+          }}
+          onReset={() => {
+            const now = currentMonth()
+            setYear(now.year)
+            setMonth(now.month)
+            refresh(now.year, now.month)
+          }}
+          label={monthLabel(year, month)}
+        />
         <div className="flex flex-wrap items-center gap-2">
           {board ? <StatusBadge tone={board.status === 'publicado' ? 'brand' : 'neutral'}>{board.status === 'publicado' ? 'Publicado' : 'Rascunho'}</StatusBadge> : null}
           <Btn tone="neutral" onClick={openPrintOptions}>

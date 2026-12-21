@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { MonthNav } from '../../../ui/MonthNav.tsx'
 import { monthChargeCents, taxCents } from '../rules.ts'
 import type {
   BillingBoard,
@@ -635,36 +635,19 @@ export function FaturacaoPanel({
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-sand p-1">
-          <button
-            type="button"
-            aria-label="Mês anterior"
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
-            onClick={() => stepMonth(-1)}
-          >
-            <ChevronLeft className="size-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            title="Voltar ao mês atual"
-            aria-live="polite"
-            className="min-w-36 rounded-md px-3 py-1 text-center text-sm font-medium text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine tabular-nums"
-            onClick={() => {
-              setRefYear(lisbonYear())
-              setRefMonth(lisbonMonth())
-            }}
-          >
-            {fullMonthLabel(refYear, refMonth)}
-          </button>
-          <button
-            type="button"
-            aria-label="Mês seguinte"
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
-            onClick={() => stepMonth(1)}
-          >
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </button>
-        </div>
+        <MonthNav
+          year={refYear}
+          month={refMonth}
+          onChange={(year, month) => {
+            setRefYear(year)
+            setRefMonth(month)
+          }}
+          onReset={() => {
+            setRefYear(lisbonYear())
+            setRefMonth(lisbonMonth())
+          }}
+          label={fullMonthLabel(refYear, refMonth)}
+        />
         <div className="flex flex-wrap gap-2">
           {charges ? (
             <Btn tone="neutral" onClick={() => openExtraModal()}>

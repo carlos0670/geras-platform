@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
+import { Link } from '@tanstack/react-router'
 import { DataTable } from '../../../ui/DataTable.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
@@ -43,6 +44,11 @@ export function CaixaPanel() {
           <p className="text-right text-2xl font-semibold tabular-nums">{formatEuros(board?.stockCents ?? 0)}</p>
         </article>
       </div>
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-lg">Faturas a receber</h3>
+          <Link to="/financeiro" search={{ tab: 'faturacao' }} className="text-sm text-pine underline-offset-2 hover:underline">Gerir faturação</Link>
+        </div>
       <DataTable
         columns={[
           { key: 'doc', header: 'Fatura', cell: (row) => row.number },
@@ -52,7 +58,14 @@ export function CaixaPanel() {
           { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={invoiceTone(row.status)}>{invoiceLabel(row.status, row.dueOn, today)}</StatusBadge> },
         ]}
         rows={board?.invoices ?? []}
+        loading={board === null}
       />
+      </div>
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-lg">Contas a pagar</h3>
+          <Link to="/financeiro" search={{ tab: 'compras' }} className="text-sm text-pine underline-offset-2 hover:underline">Gerir compras e serviços</Link>
+        </div>
       <DataTable
         columns={[
           { key: 'fornecedor', header: 'Fornecedor', cell: (row) => row.supplierName },
@@ -62,7 +75,9 @@ export function CaixaPanel() {
           { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={billTone(row.status)}>{billLabel(row.status)}</StatusBadge> },
         ]}
         rows={board?.bills ?? []}
+        loading={board === null}
       />
+      </div>
     </div>
   )
 }

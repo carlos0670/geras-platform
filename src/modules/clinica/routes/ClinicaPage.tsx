@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Stethoscope } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { AlertsPanel } from './AlertsPanel.tsx'
@@ -13,9 +13,24 @@ const TABS = [
   { id: 'passagem', title: 'Passagem de turno', permissions: ['clinica.handover.write'] },
 ] as const
 
-export function ClinicaPage({ permissions, staffId }: { permissions: readonly Permission[]; staffId: string }) {
+export function ClinicaPage({
+  permissions,
+  staffId,
+  tab,
+  alertStatus,
+  onTabChange,
+}: {
+  permissions: readonly Permission[]
+  staffId: string
+  tab?: 'utentes' | 'enfermaria' | 'alertas' | 'passagem'
+  alertStatus?: 'aberto' | 'visto' | 'resolvido'
+  onTabChange?: (tab: 'utentes' | 'enfermaria' | 'alertas' | 'passagem') => void
+}) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  useEffect(() => {
+    if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
+  }, [tab, permissions])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   if (!current) return null
   const can = (permission: Permission) => permissions.includes(permission)
@@ -38,7 +53,10 @@ export function ClinicaPage({ permissions, staffId }: { permissions: readonly Pe
               aria-selected={active}
               aria-controls={`clinica-panel-${tab.id}`}
               className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
-              onClick={() => setSelected(tab.id)}
+              onClick={() => {
+                setSelected(tab.id)
+                onTabChange?.(tab.id)
+              }}
             >
               {tab.title}
             </button>
@@ -60,7 +78,7 @@ export function ClinicaPage({ permissions, staffId }: { permissions: readonly Pe
             validateNote={can('clinica.note.validate')}
           />
         ) : null}
-        {current.id === 'alertas' ? <AlertsPanel resolve={can('clinica.alert.resolve')} /> : null}
+        {current.id === 'alertas' ? <AlertsPanel resolve={can('clinica.alert.resolve')} initialStatus={alertStatus} /> : null}
         {current.id === 'passagem' ? <HandoverPanel staffId={staffId} /> : null}
       </section>
     </div>

@@ -26,13 +26,16 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
   const [body, setBody] = useState('')
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
+  const [loading, setLoading] = useState(true)
 
   const slot = `handover:${shiftDate}:${shiftCode}`
 
   useEffect(() => {
     let active = true
+    setLoading(true)
     void load({ data: { shiftDate, shiftCode } }).then((result) => {
       if (!active) return
+      setLoading(false)
       if (!result.ok) {
         setNotice({ tone: 'danger', text: result.message })
         return
@@ -43,6 +46,8 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
       } else {
         setBody(result.handover.body)
       }
+    }).finally(() => {
+      if (active) setLoading(false)
     })
     return () => {
       active = false
@@ -72,6 +77,9 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
   return (
     <div className="mt-6 flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+      {loading ? <p className="text-sm text-mist">A carregar passagem de turno…</p> : null}
+      {!loading ? (
+      <>
       <div className="flex flex-wrap items-end gap-4">
         <Field label="Data do turno" name="shiftDate" type="date" value={shiftDate} onChange={(event) => setShiftDate(event.target.value)} />
         <SelectField label="Turno" name="shiftCode" value={shiftCode} onChange={(event) => setShiftCode(event.target.value as ShiftCode)}>
@@ -104,6 +112,8 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
           Aprovar passagem
         </Btn>
       </div>
+      </>
+      ) : null}
     </div>
   )
 }

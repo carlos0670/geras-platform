@@ -120,6 +120,7 @@ export function AppShell({
       return
     }
     let active = true
+    setOpenTicketsCount(0)
     void loadOpenTicketsCount()
       .then((res) => {
         if (active) setOpenTicketsCount(res.count)
@@ -128,7 +129,7 @@ export function AppShell({
     return () => {
       active = false
     }
-  }, [canViewTickets, loadOpenTicketsCount, pathname])
+  }, [canViewTickets, loadOpenTicketsCount, pathname, staff.id])
 
   return (
     <div className="min-h-screen bg-paper text-ink">
@@ -225,7 +226,7 @@ export function AppShell({
             </Btn>
           </div>
         </header>
-        <main id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 outline-none md:px-8`}>
+        <main key={staff.id} id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 outline-none md:px-8`}>
           {children}
         </main>
         {__BUILD_QA_LAYER__ && QaWatermark ? (

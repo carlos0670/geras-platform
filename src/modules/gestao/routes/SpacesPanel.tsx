@@ -6,6 +6,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge, type StatusTone } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
 import type { Floor, FloorType, Room, RoomStatus, RoomType, Spaces } from '../schemas.ts'
 import { loadSpacesFn, saveFloorFn, saveFloorTypeFn, saveRoomFn, saveRoomTypeFn } from './spaces-fns.ts'
 
@@ -87,6 +88,7 @@ export function SpacesPanel() {
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [roomSearch, setRoomSearch] = useState('')
 
   function open(next: Editor) {
     setNotice(null)
@@ -344,8 +346,13 @@ export function SpacesPanel() {
             Novo quarto
           </Btn>
         </div>
+        <SearchField value={roomSearch} onChange={setRoomSearch} placeholder="Pesquisar código, piso ou tipo de quarto" ariaLabel="Pesquisar quartos" />
         <DataTable
-          rows={spaces.rooms}
+          rows={spaces.rooms.filter((room) => {
+            const needle = roomSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+            return !needle || `${room.code} ${room.floorCode} ${room.floorName} ${room.roomTypeName}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+          })}
+          loading={spaces === null}
           columns={[
             { key: 'code', header: 'Código', cell: (row: Room) => row.code },
             { key: 'floor', header: 'Piso', cell: (row: Room) => `${row.floorCode} · ${row.floorName}` },

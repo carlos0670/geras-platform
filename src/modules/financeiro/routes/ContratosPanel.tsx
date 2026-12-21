@@ -6,6 +6,8 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { ContractBoard, ContractLine, TemplateLine } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatIsoDate, formatPercent, lisbonToday, percentToBps } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
@@ -65,6 +67,8 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
   const [editor, setEditor] = useState<Editor>(null)
   const [templateDraftState, setTemplateDraft] = useState<TemplateDraft>(emptyTemplate)
   const [contractState, setContractState] = useState<ContractDraft>(contractDraft(''))
+  const [contractSearch, setContractSearch] = useState('')
+  const [contractStatus, setContractStatus] = useState<'' | ContractLine['status']>('')
 
   useEffect(() => {
     let active = true
@@ -201,16 +205,16 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
       {templates ? (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-base">Modelos</h3>
+            <h3 className="text-base">Modelos de contrato</h3>
             <Btn type="button" onClick={() => { setFormError(null); setTemplateDraft(emptyTemplate); setEditor('modelo') }}>Novo modelo</Btn>
           </div>
-          <DataTable columns={templateColumns} rows={templateRows} />
+          <DataTable columns={templateColumns} rows={templateRows} loading={templateRows.length === 0} />
         </div>
       ) : null}
       {contracts ? (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-base">Contratos</h3>
+            <h3 className="text-base">Contratos de utentes</h3>
             <Btn
               type="button"
               onClick={() => {
@@ -228,7 +232,24 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
               Novo contrato
             </Btn>
           </div>
-          <DataTable columns={contractColumns} rows={board?.contracts ?? []} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <SearchField value={contractSearch} onChange={setContractSearch} placeholder="Pesquisar utente ou modelo" ariaLabel="Pesquisar contratos" />
+            <SelectField label="Estado" value={contractStatus} onChange={(event) => setContractStatus(event.target.value as '' | ContractLine['status'])}>
+              <option value="">Todos</option>
+              <option value="ativo">Ativo</option>
+              <option value="suspenso">Suspenso</option>
+              <option value="encerrado">Terminado</option>
+            </SelectField>
+          </div>
+          <DataTable
+            columns={contractColumns}
+            rows={(board?.contracts ?? []).filter((row) => {
+              if (contractStatus && row.status !== contractStatus) return false
+              const needle = contractSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              return !needle || `${row.residentName} ${row.templateName ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+            })}
+            loading={board === null}
+          />
         </div>
       ) : null}
       <Sheet open={editor === 'modelo'} title="Modelo de contrato" side="right" onClose={() => setEditor(null)}>
@@ -257,12 +278,13 @@ export function ContratosPanel({ templates, contracts }: { templates: boolean; c
       <Sheet open={editor === 'contrato'} title="Contrato do utente" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
-          <SelectField label="Utente" value={contractState.residentId} onChange={(event) => applyResident(event.target.value, contractState.manual)}>
-            <option value="">Escolher</option>
-            {(board?.residents ?? []).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </SelectField>
+          <SearchableSelect
+            label="Utente"
+            value={contractState.residentId}
+            onChange={(residentId) => applyResident(residentId, contractState.manual)}
+            placeholder="Escolher"
+            options={(board?.residents ?? []).map((item) => ({ value: item.id, label: item.name }))}
+          />
           {resident ? (
             <p className="text-sm text-mist">
               {resident.roomLabel} · {resident.typeName}

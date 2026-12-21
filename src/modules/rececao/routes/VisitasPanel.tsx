@@ -6,6 +6,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
 import type { VisitBoard, VisitLine } from '../schemas.ts'
 import { formatPtDateTime, lisbonDateTimeLocal } from './display-units.ts'
 import { AreaField, FormStack, SelectField } from './fields.tsx'
@@ -48,6 +49,8 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [filter, setFilter] = useState<Filter>('pendentes')
+  const [search, setSearch] = useState('')
+  const [dateFilter, setDateFilter] = useState('')
   const [editor, setEditor] = useState<Editor>(null)
   const [draft, setDraft] = useState<Draft>(emptyDraft(''))
 
@@ -67,7 +70,14 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
   }, [load])
 
   const families = board?.residents.find((resident) => resident.id === draft.residentId)?.families ?? []
-  const rows = (board?.visits ?? []).filter((visit) => (filter === 'pendentes' ? visit.status === 'pedido' : true))
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const needle = normalize(search)
+  const rows = (board?.visits ?? []).filter((visit) => {
+    if (filter === 'pendentes' && visit.status !== 'pedido') return false
+    if (dateFilter && !visit.scheduledAt.startsWith(dateFilter)) return false
+    if (!needle) return true
+    return normalize(`${visit.visitorName} ${visit.residentName}`).includes(needle)
+  })
   const pendingCount = board?.visits.filter((visit) => visit.status === 'pedido').length ?? 0
 
   function openEditor(next: Editor) {
@@ -160,7 +170,21 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
           </div>
         ) : null}
       </div>
-      {board ? <DataTable columns={columns} rows={rows} /> : <p className="text-mist">A carregar as visitas.</p>}
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem]">
+        <SearchField value={search} onChange={setSearch} placeholder="Pesquisar visitante ou utente" ariaLabel="Pesquisar visitas" />
+        <div className="flex items-end gap-2">
+          <Field label="Data" name="visitDate" type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
+          {dateFilter ? (
+            <Btn size="sm" tone="neutral" onClick={() => setDateFilter('')}>Limpar</Btn>
+          ) : null}
+        </div>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        loading={board === null}
+        emptyMessage="Sem visitas para este filtro."
+      />
       <Sheet
         open={editor !== null}
         title={editor === 'walkin' ? 'Entrada sem marcação' : 'Novo pedido'}

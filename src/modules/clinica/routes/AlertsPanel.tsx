@@ -4,6 +4,7 @@ import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SelectField } from './fields.tsx'
 import type { AlertLine } from '../schemas.ts'
 import { formatPtDateTime } from './display-units.ts'
 import { alertLevelLabel, alertLevelTone, alertStatusLabel, alertStatusTone } from './labels.ts'
@@ -11,12 +12,17 @@ import { loadAlertsFn, resolveAlertFn } from './clinica-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 
-export function AlertsPanel({ resolve }: { resolve: boolean }) {
+export function AlertsPanel({ resolve, initialStatus }: { resolve: boolean; initialStatus?: 'aberto' | 'visto' | 'resolvido' }) {
   const load = useServerFn(loadAlertsFn)
   const resolveAlert = useServerFn(resolveAlertFn)
   const [rows, setRows] = useState<AlertLine[] | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
+  const [status, setStatus] = useState<'' | 'aberto' | 'visto' | 'resolvido'>(initialStatus ?? '')
+
+  useEffect(() => {
+    setStatus(initialStatus ?? '')
+  }, [initialStatus])
 
   useEffect(() => {
     let active = true
@@ -79,7 +85,18 @@ export function AlertsPanel({ resolve }: { resolve: boolean }) {
     <div className="mt-6 flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <p className="text-sm text-mist">Alertas abertos por sinais fora do limiar ou por palavra crítica.</p>
-      {rows ? <DataTable columns={columns} rows={rows} /> : <p className="text-mist">A carregar alertas.</p>}
+      <SelectField label="Estado" value={status} onChange={(event) => setStatus(event.target.value as '' | 'aberto' | 'visto' | 'resolvido')}>
+        <option value="">Todos</option>
+        <option value="aberto">Aberto</option>
+        <option value="visto">Visto</option>
+        <option value="resolvido">Resolvido</option>
+      </SelectField>
+      <DataTable
+        columns={columns}
+        rows={status ? (rows ?? []).filter((row) => row.status === status) : (rows ?? [])}
+        loading={rows === null}
+        emptyMessage="Sem alertas para este filtro."
+      />
     </div>
   )
 }

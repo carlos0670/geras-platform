@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Building2 } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { EquipamentosPanel } from './EquipamentosPanel.tsx'
@@ -11,9 +11,24 @@ const TABS = [
   { id: 'equipamentos', title: 'Equipamentos', permissions: ['estrutura.equipment.manage'] },
 ] as const
 
-export function EstruturaPage({ permissions }: { permissions: readonly Permission[] }) {
+export function EstruturaPage({
+  permissions,
+  tab,
+  floor,
+  status,
+  onTabChange,
+}: {
+  permissions: readonly Permission[]
+  tab?: 'mapa' | 'ordens' | 'equipamentos'
+  floor?: string
+  status?: 'aberta' | 'em_curso' | 'concluida' | 'cancelada'
+  onTabChange?: (tab: 'mapa' | 'ordens' | 'equipamentos') => void
+}) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  useEffect(() => {
+    if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
+  }, [tab, permissions])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   if (!current) return null
   const can = (permission: Permission) => permissions.includes(permission)
@@ -36,7 +51,10 @@ export function EstruturaPage({ permissions }: { permissions: readonly Permissio
               aria-selected={active}
               aria-controls={`estrutura-panel-${tab.id}`}
               className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
-              onClick={() => setSelected(tab.id)}
+              onClick={() => {
+                setSelected(tab.id)
+                onTabChange?.(tab.id)
+              }}
             >
               {tab.title}
             </button>
@@ -50,9 +68,11 @@ export function EstruturaPage({ permissions }: { permissions: readonly Permissio
         className="rounded-xl border border-line bg-sand p-6"
       >
         <h2 className="mb-4 text-xl">{current.title}</h2>
-        {current.id === 'mapa' ? <MapaPanel /> : null}
+        {current.id === 'mapa' ? (
+          <MapaPanel canViewOrders={can('maintenance.order.create') || can('maintenance.order.manage')} />
+        ) : null}
         {current.id === 'ordens' ? (
-          <OrdensPanel create={can('maintenance.order.create')} manage={can('maintenance.order.manage')} />
+          <OrdensPanel create={can('maintenance.order.create')} manage={can('maintenance.order.manage')} initialFloorId={floor} initialStatus={status} />
         ) : null}
         {current.id === 'equipamentos' ? <EquipamentosPanel /> : null}
       </section>

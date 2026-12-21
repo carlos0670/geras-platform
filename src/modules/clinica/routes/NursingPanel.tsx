@@ -6,6 +6,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { MedLine, NoteLine, NoteStatus, NursingBoard, VitalLine } from '../schemas.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { celsiusToTenths, formatCelsius, formatPtDateTime, optionalWhole } from './display-units.ts'
@@ -39,6 +40,7 @@ type NoteDraft = {
 }
 
 const SOAP_SLOT = 'soap-nova'
+type NursingTab = 'medicacao' | 'historico' | 'vitais' | 'notas'
 
 function blankNote(residentId: string): NoteDraft {
   return { id: null, residentId, subjective: '', objective: '', assessment: '', plan: '', status: 'nova', addendum: '' }
@@ -72,6 +74,7 @@ export function NursingPanel({
   const addAddendum = useServerFn(addAddendumFn)
   const [board, setBoard] = useState<NursingBoard | null>(null)
   const [residentId, setResidentId] = useState('')
+  const [subTab, setSubTab] = useState<NursingTab>('medicacao')
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
   const [prescribeOpen, setPrescribeOpen] = useState(false)
@@ -233,14 +236,39 @@ export function NursingPanel({
       ) : (
         <p className="text-mist">A carregar a enfermaria.</p>
       )}
-      <SelectField label="Utente" name="residentFilter" value={residentId} onChange={(event) => setResidentId(event.target.value)}>
-        <option value="">Todos</option>
-        {(board?.residents ?? []).map((resident) => (
-          <option key={resident.fullName} value={resident.id}>
-            {resident.fullName}
-          </option>
+      <SearchableSelect
+        label="Utente"
+        value={residentId}
+        onChange={setResidentId}
+        clearable
+        placeholder="Todos os utentes"
+        emptyLabel="Nenhum utente encontrado."
+        options={(board?.residents ?? []).map((resident) => ({
+          value: resident.id,
+          label: resident.fullName,
+          keywords: resident.fullName,
+        }))}
+      />
+      <div role="tablist" aria-label="Secções da enfermaria" className="flex flex-wrap gap-2">
+        {([
+          ['medicacao', `Medicação (${meds.length})`],
+          ['historico', `Histórico (${history.length})`],
+          ['vitais', `Sinais vitais (${vitals.length})`],
+          ['notas', `Notas SOAP (${notes.length})`],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === id}
+            className={`h-10 rounded-lg px-3 text-sm font-medium ${subTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            onClick={() => setSubTab(id)}
+          >
+            {label}
+          </button>
         ))}
-      </SelectField>
+      </div>
+      {subTab === 'medicacao' ? (
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-lg">Medicação</h3>
@@ -249,7 +277,11 @@ export function NursingPanel({
         {writeMeds ? (
           <Field label="Motivo da recusa ou da remoção" name="medReason" value={reason} onChange={(event) => setReason(event.target.value)} />
         ) : null}
-        <DataTable columns={medColumns} rows={meds} />
+        <DataTable columns={medColumns} rows={meds} loading={board === null} />
+      </section>
+      ) : null}
+      {subTab === 'historico' ? (
+      <section className="flex flex-col gap-3">
         <h3 className="text-lg">Histórico de prescrições</h3>
         <DataTable
           columns={[
@@ -260,8 +292,11 @@ export function NursingPanel({
             { key: 'quando', header: 'Removida', numeric: true, cell: (row) => formatPtDateTime(row.removedAt) },
           ]}
           rows={history}
+          loading={board === null}
         />
       </section>
+      ) : null}
+      {subTab === 'vitais' ? (
       <section className="flex flex-col gap-3">
         <h3 className="text-lg">Sinais vitais</h3>
         {writeVitals ? (
@@ -323,15 +358,18 @@ export function NursingPanel({
             </div>
           </form>
         ) : null}
-        <DataTable columns={vitalColumns} rows={vitals} />
+        <DataTable columns={vitalColumns} rows={vitals} loading={board === null} />
       </section>
+      ) : null}
+      {subTab === 'notas' ? (
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-lg">Notas SOAP</h3>
           {writeNote ? <Btn onClick={openNote}>Nova nota</Btn> : null}
         </div>
-        <DataTable columns={noteColumns} rows={notes} />
+        <DataTable columns={noteColumns} rows={notes} loading={board === null} />
       </section>
+      ) : null}
       <Sheet open={prescribeOpen} title="Prescrever" side="right" onClose={() => setPrescribeOpen(false)}>
         <form
           onSubmit={(event) => {
@@ -354,14 +392,18 @@ export function NursingPanel({
           }}
         >
           <FormStack>
-            <SelectField label="Utente" name="medResident" value={medResident} onChange={(event) => setMedResident(event.target.value)}>
-              <option value="">Escolher</option>
-              {activeResidents.map((resident) => (
-                <option key={resident.fullName} value={resident.id}>
-                  {resident.fullName}
-                </option>
-              ))}
-            </SelectField>
+            <SearchableSelect
+              label="Utente"
+              value={medResident}
+              onChange={setMedResident}
+              placeholder="Escolher"
+              emptyLabel="Nenhum utente encontrado."
+              options={activeResidents.map((resident) => ({
+                value: resident.id,
+                label: resident.fullName,
+                keywords: resident.fullName,
+              }))}
+            />
             <Field label="Medicação" name="medName" value={medName} onChange={(event) => setMedName(event.target.value)} />
             <Field label="Dose" name="medDose" value={medDose} onChange={(event) => setMedDose(event.target.value)} />
             <Field label="Hora" name="medTime" value={medTime} onChange={(event) => setMedTime(event.target.value)} />
@@ -405,14 +447,18 @@ export function NursingPanel({
             <FormStack>
               {note.status !== 'nova' ? <StatusBadge tone={noteTone(note.status)}>{noteLabel(note.status)}</StatusBadge> : null}
               {!note.id ? (
-                <SelectField label="Utente" name="noteResident" value={note.residentId} onChange={(event) => setNote({ ...note, residentId: event.target.value })}>
-                  <option value="">Escolher</option>
-                  {activeResidents.map((resident) => (
-                    <option key={resident.fullName} value={resident.id}>
-                      {resident.fullName}
-                    </option>
-                  ))}
-                </SelectField>
+                <SearchableSelect
+                  label="Utente"
+                  value={note.residentId}
+                  onChange={(residentId) => setNote({ ...note, residentId })}
+                  placeholder="Escolher"
+                  emptyLabel="Nenhum utente encontrado."
+                  options={activeResidents.map((resident) => ({
+                    value: resident.id,
+                    label: resident.fullName,
+                    keywords: resident.fullName,
+                  }))}
+                />
               ) : null}
               <AreaField label="Subjetivo" name="subjective" rows={3} value={note.subjective} readOnly={!mutable || !writeNote} onChange={(event) => {
                 const next = { ...note, subjective: event.target.value }

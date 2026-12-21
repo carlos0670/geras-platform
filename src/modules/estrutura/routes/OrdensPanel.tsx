@@ -6,7 +6,8 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { OrderBoard, OrderLine, OrderPriority } from '../schemas.ts'
+import { SearchField } from '../../../ui/SearchField.tsx'
+import type { OrderBoard, OrderLine, OrderPriority, OrderStatus } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatLisbonDateTime, formatQty, lisbonToday, qtyToMilli } from './display-units.ts'
 import { AreaField, FormStack, SelectField } from './fields.tsx'
 import { orderStatusLabel, orderStatusTone, priorityLabel } from './labels.ts'
@@ -27,7 +28,17 @@ type Target = 'piso' | 'quarto' | 'equipamento'
 
 const PRIORITIES: OrderPriority[] = ['baixa', 'normal', 'alta', 'urgente']
 
-export function OrdensPanel({ create, manage }: { create: boolean; manage: boolean }) {
+export function OrdensPanel({
+  create,
+  manage,
+  initialFloorId,
+  initialStatus,
+}: {
+  create: boolean
+  manage: boolean
+  initialFloorId?: string
+  initialStatus?: OrderStatus
+}) {
   const load = useServerFn(loadOrdersFn)
   const openOrder = useServerFn(openOrderFn)
   const start = useServerFn(startOrderFn)
@@ -57,6 +68,18 @@ export function OrdensPanel({ create, manage }: { create: boolean; manage: boole
   const [issuedOn, setIssuedOn] = useState(lisbonToday())
   const [dueOn, setDueOn] = useState(lisbonToday())
   const [amount, setAmount] = useState('')
+  const [search, setSearch] = useState('')
+  const [floorFilter, setFloorFilter] = useState(initialFloorId ?? '')
+  const [statusFilter, setStatusFilter] = useState<'' | OrderStatus>(initialStatus ?? '')
+  const [priorityFilter, setPriorityFilter] = useState<'' | OrderPriority>('')
+
+  useEffect(() => {
+    setFloorFilter(initialFloorId ?? '')
+  }, [initialFloorId])
+
+  useEffect(() => {
+    setStatusFilter(initialStatus ?? '')
+  }, [initialStatus])
 
   useEffect(() => {
     let active = true
@@ -156,6 +179,16 @@ export function OrdensPanel({ create, manage }: { create: boolean; manage: boole
     )
   }
 
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const needle = normalize(search)
+  const filteredOrders = (board?.orders ?? []).filter((row) => {
+    if (floorFilter && row.floorId !== floorFilter) return false
+    if (statusFilter && row.status !== statusFilter) return false
+    if (priorityFilter && row.priority !== priorityFilter) return false
+    if (needle && !normalize(`${row.title} ${row.description} ${row.place}`).includes(needle)) return false
+    return true
+  })
+
   return (
     <div className="flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
@@ -179,7 +212,29 @@ export function OrdensPanel({ create, manage }: { create: boolean; manage: boole
           </Btn>
         </div>
       ) : null}
-      <DataTable columns={columns} rows={board?.orders ?? []} />
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <SearchField value={search} onChange={setSearch} placeholder="Pesquisar título, descrição ou local" ariaLabel="Pesquisar ordens" />
+        <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | OrderStatus)}>
+          <option value="">Todos os estados</option>
+          {(['aberta', 'em_curso', 'concluida', 'cancelada'] as OrderStatus[]).map((item) => (
+            <option key={item} value={item}>{orderStatusLabel(item)}</option>
+          ))}
+        </SelectField>
+        <SelectField label="Prioridade" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as '' | OrderPriority)}>
+          <option value="">Todas as prioridades</option>
+          {PRIORITIES.map((item) => <option key={item} value={item}>{priorityLabel(item)}</option>)}
+        </SelectField>
+        <SelectField label="Piso" value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
+          <option value="">Todos os pisos</option>
+          {(board?.floors ?? []).map((floor) => <option key={floor.id} value={floor.id}>{floor.label}</option>)}
+        </SelectField>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredOrders}
+        loading={board === null}
+        emptyMessage="Sem ordens para este filtro."
+      />
       <Sheet open={editor === 'nova'} title="Nova ordem" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}

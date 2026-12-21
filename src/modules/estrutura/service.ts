@@ -272,6 +272,10 @@ function toOrderLine(row: OrderRow, reference: StructureReference, equipment: Eq
   const externalCostCents = centsFromDb(row.external_cost_cents)
   return {
     id: row.id,
+    floorId: row.floor_id
+      ?? reference.rooms.find((room) => room.id === row.room_id)?.floorId
+      ?? equipment.find((item) => item.id === row.equipment_id)?.floor_id
+      ?? null,
     title: row.title,
     description: row.description ?? '',
     priority: asPriority(row.priority),

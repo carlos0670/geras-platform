@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useRouter } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Delete, Smartphone } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { PineLogo } from '../../../ui/PineLogo.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
 import { formatPtDateTime } from './display-units.ts'
 import { enterKioskFn, loadKioskFn, pairKioskFn } from './pda-fns.ts'
 import type { KioskCaregiver } from '../schemas.ts'
@@ -23,6 +24,7 @@ export function PdaKioskPage() {
   const [caregivers, setCaregivers] = useState<KioskCaregiver[]>([])
   const [selected, setSelected] = useState<KioskCaregiver | null>(null)
   const [pin, setPin] = useState('')
+  const [caregiverSearch, setCaregiverSearch] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -82,6 +84,13 @@ export function PdaKioskPage() {
     }
   }
 
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const caregiverNeedle = normalize(caregiverSearch)
+  const filteredCaregivers = caregivers.filter((caregiver) =>
+    !caregiverNeedle ||
+    normalize(`${caregiver.fullName} ${caregiver.badgeCode}`).includes(caregiverNeedle),
+  )
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-paper px-4 py-8">
       <div className="flex w-full max-w-lg flex-col gap-6 rounded-2xl bg-sand p-6">
@@ -91,6 +100,9 @@ export function PdaKioskPage() {
             <h1 className="text-2xl">Quiosque PDA</h1>
             {paired ? <p className="text-sm text-mist">{deviceLabel}</p> : null}
           </div>
+          <Link to="/login" className="text-sm text-pine underline-offset-2 hover:underline">
+            Entrar no painel web
+          </Link>
         </div>
         {notice ? <Notice>{notice}</Notice> : null}
         {!paired ? (
@@ -153,7 +165,17 @@ export function PdaKioskPage() {
           <div className="flex flex-col gap-3">
             <h2 className="text-xl">Escolha o cuidador</h2>
             {caregivers.length === 0 ? <Notice tone="warn">Não há cuidadores ativos.</Notice> : null}
-            {caregivers.map((caregiver) => {
+            {caregivers.length > 0 ? (
+              <SearchField
+                value={caregiverSearch}
+                onChange={setCaregiverSearch}
+                placeholder="Pesquisar cuidador"
+                ariaLabel="Pesquisar cuidadores"
+                className="min-h-12"
+              />
+            ) : null}
+            {caregivers.length > 0 && filteredCaregivers.length === 0 ? <p className="text-sm text-mist">Nenhum cuidador encontrado.</p> : null}
+            {filteredCaregivers.map((caregiver) => {
               const locked = caregiver.lockedUntil !== null
               return (
                 <button

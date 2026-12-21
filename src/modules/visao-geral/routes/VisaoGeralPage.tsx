@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
+import { Link } from '@tanstack/react-router'
 import { LayoutDashboard } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
@@ -124,34 +125,64 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {board.kpis.map((kpi) => (
             <li key={kpi.label} className="rounded-xl border border-line bg-sand p-4">
-              <p className="text-sm text-mist">{kpi.label}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
-              {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
+              {kpi.link ? (
+                <Link
+                  to={kpi.link.to as never}
+                  search={kpi.link.search as never}
+                  className="block rounded-lg hover:border-pine"
+                >
+                  <p className="text-sm text-mist">{kpi.label}</p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
+                  {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
+                </Link>
+              ) : (
+                <>
+                  <p className="text-sm text-mist">{kpi.label}</p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
+                  {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
+                </>
+              )}
             </li>
           ))}
         </ul>
       ) : null}
       {board.alerts ? (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl">Alertas abertos</h2>
+          <h2 className="text-xl">
+            <Link to="/clinica" search={{ tab: 'alertas', status: 'aberto' }} className="hover:text-pine">
+              Alertas abertos
+            </Link>
+          </h2>
           <DataTable columns={alertColumns} rows={board.alerts} density="compact" />
         </section>
       ) : null}
       {board.movements ? (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl">Movimentos do dia{board.movementDay ? ` · ${formatIsoDate(board.movementDay)}` : ''}</h2>
+          <h2 className="text-xl">
+            <Link to="/rececao" search={{ tab: 'portaria' }} className="hover:text-pine">
+              Movimentos do dia{board.movementDay ? ` · ${formatIsoDate(board.movementDay)}` : ''}
+            </Link>
+          </h2>
           <DataTable columns={movementColumns} rows={board.movements} density="compact" />
         </section>
       ) : null}
       {board.crew ? (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl">Equipa de turno</h2>
+          <h2 className="text-xl">
+            <Link to="/rh" search={{ tab: 'escala' }} className="hover:text-pine">
+              Equipa de turno
+            </Link>
+          </h2>
           <DataTable columns={crewColumns} rows={board.crew} density="compact" />
         </section>
       ) : null}
       {board.orders ? (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl">Ordens abertas</h2>
+          <h2 className="text-xl">
+            <Link to="/estrutura" search={{ tab: 'ordens' }} className="hover:text-pine">
+              Ordens abertas
+            </Link>
+          </h2>
           <DataTable columns={orderColumns} rows={board.orders} density="compact" />
         </section>
       ) : null}

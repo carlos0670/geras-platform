@@ -202,6 +202,7 @@ export function PricingPanel() {
         </div>
         <DataTable
           rows={pricing.residentTypes}
+          loading={pricing === null}
           columns={[
             { key: 'name', header: 'Nome', cell: (row: ResidentType) => row.name },
             { key: 'description', header: 'Descrição', cell: (row: ResidentType) => row.description ?? '—' },
@@ -240,7 +241,7 @@ export function PricingPanel() {
           <Notice tone="warn">Crie um tipo de quarto em Espaços e Alojamento para preencher a matriz.</Notice>
         ) : null}
         {pricing.residentTypes.length === 0 ? <Notice tone="warn">Crie um tipo de utente para preencher a matriz.</Notice> : null}
-        {matrixReady ? <DataTable rows={pricing.roomTypes} columns={priceColumns} /> : null}
+        {matrixReady ? <DataTable rows={pricing.roomTypes} columns={priceColumns} loading={pricing === null} /> : null}
       </section>
 
       <section className="flex flex-col gap-4">
@@ -256,6 +257,7 @@ export function PricingPanel() {
         </div>
         <DataTable
           rows={pricing.extras}
+          loading={pricing === null}
           columns={[
             { key: 'name', header: 'Nome', cell: (row: ExtraService) => row.name },
             {

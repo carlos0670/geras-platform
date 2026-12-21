@@ -1016,6 +1016,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                   </Notice>
                   <Link
                     to="/estrutura"
+                    search={{ tab: 'ordens' }}
                     onClick={() => setNewOpen(false)}
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-pine px-4 text-sm font-medium text-sand"
                   >

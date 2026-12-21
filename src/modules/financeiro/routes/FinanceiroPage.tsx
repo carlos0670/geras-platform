@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { CaixaPanel } from './CaixaPanel.tsx'
@@ -23,9 +23,20 @@ const TABS = [
   { id: 'caixa', title: 'Caixa', permissions: ['financeiro.cashflow.view'] },
 ] as const
 
-export function FinanceiroPage({ permissions }: { permissions: readonly Permission[] }) {
+export function FinanceiroPage({
+  permissions,
+  tab,
+  onTabChange,
+}: {
+  permissions: readonly Permission[]
+  tab?: 'contratos' | 'faturacao' | 'stock' | 'compras' | 'caixa'
+  onTabChange?: (tab: 'contratos' | 'faturacao' | 'stock' | 'compras' | 'caixa') => void
+}) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  useEffect(() => {
+    if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
+  }, [tab, permissions])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   if (!current) return null
   const can = (permission: Permission) => permissions.includes(permission)
@@ -48,7 +59,10 @@ export function FinanceiroPage({ permissions }: { permissions: readonly Permissi
               aria-selected={active}
               aria-controls={`financeiro-panel-${tab.id}`}
               className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
-              onClick={() => setSelected(tab.id)}
+              onClick={() => {
+                setSelected(tab.id)
+                onTabChange?.(tab.id)
+              }}
             >
               {tab.title}
             </button>

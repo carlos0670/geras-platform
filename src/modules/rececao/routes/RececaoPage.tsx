@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { DoorOpen } from 'lucide-react'
 import type { Permission } from '../../../core/rbac/permissions.ts'
 import { FamiliasPanel } from './FamiliasPanel.tsx'
@@ -11,9 +11,20 @@ const TABS = [
   { id: 'familias', title: 'Famílias e canal', permissions: ['rececao.family.communicate'] },
 ] as const
 
-export function RececaoPage({ permissions }: { permissions: readonly Permission[] }) {
+export function RececaoPage({
+  permissions,
+  tab,
+  onTabChange,
+}: {
+  permissions: readonly Permission[]
+  tab?: 'portaria' | 'visitas' | 'familias'
+  onTabChange?: (tab: 'portaria' | 'visitas' | 'familias') => void
+}) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  useEffect(() => {
+    if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
+  }, [tab, permissions])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   if (!current) return null
   const manageVisits = permissions.includes('rececao.visit.manage')
@@ -36,7 +47,10 @@ export function RececaoPage({ permissions }: { permissions: readonly Permission[
               aria-selected={active}
               aria-controls={`rececao-panel-${tab.id}`}
               className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
-              onClick={() => setSelected(tab.id)}
+              onClick={() => {
+                setSelected(tab.id)
+                onTabChange?.(tab.id)
+              }}
             >
               {tab.title}
             </button>

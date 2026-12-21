@@ -6,6 +6,8 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { ResidentOwnership, StockBoard, StockItemLine, SupplyCategory, UsageScope } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatQty, qtyToMilli } from './display-units.ts'
 import { AreaField, FormStack, SelectField } from './fields.tsx'
@@ -55,6 +57,14 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
   const [quantity, setQuantity] = useState('1')
   const [floorId, setFloorId] = useState('')
   const [reason, setReason] = useState('')
+  type StockTab = 'geral' | 'movimentos' | 'utente'
+  const [activeTab, setActiveTab] = useState<StockTab>('geral')
+  const [itemSearch, setItemSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<'' | SupplyCategory>('')
+  const [lowOnly, setLowOnly] = useState(false)
+  const [movementSearch, setMovementSearch] = useState('')
+  const [pharmacySearch, setPharmacySearch] = useState('')
+  const [pharmacyLowOnly, setPharmacyLowOnly] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -139,25 +149,73 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
         {manage ? <Btn tone="neutral" type="button" onClick={() => { setItemId(board?.items[0]?.id ?? ''); setFormError(null); setEditor('acerto') }}>Acerto de inventário</Btn> : null}
         {manage ? <Btn tone="neutral" type="button" onClick={() => { setResidentId(board?.residents[0]?.id ?? ''); setOwnership('familia'); setChargeAccount(false); setFormError(null); setEditor('farmacia') }}>Entrada na farmácia do utente</Btn> : null}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {(['todos', 'interno', 'utentes'] as const).map((value) => (
-          <Btn key={value} type="button" tone={scope === value ? 'primary' : 'neutral'} onClick={() => setScope(value)}>
-            {value === 'todos' ? 'Todos' : value === 'interno' ? 'Material interno' : 'Utentes'}
-          </Btn>
+      <div role="tablist" aria-label="Secções de stock" className="flex flex-wrap gap-2">
+        {([
+          ['geral', 'Stock geral'],
+          ['movimentos', 'Movimentos'],
+          ['utente', 'Stock e farmácia por utente'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            className={`h-10 rounded-lg px-3 text-sm font-medium ${activeTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            onClick={() => setActiveTab(id)}
+          >
+            {label}
+          </button>
         ))}
       </div>
-      <DataTable columns={columns} rows={(board?.items ?? []).filter((item) => scope === 'todos' || (scope === 'interno' ? item.usageScope === 'interno' : item.usageScope !== 'interno'))} />
-      <DataTable
-        density="compact"
-        columns={[
-          { key: 'artigo', header: 'Artigo', cell: (row) => row.itemName },
-          { key: 'mov', header: 'Movimento', cell: (row) => movementLabel(row.movementType) },
-          { key: 'qtd', header: 'Quantidade', align: 'right', numeric: true, cell: (row) => formatQty(row.quantityMilli) },
-          { key: 'custo', header: 'Custo', align: 'right', numeric: true, cell: (row) => formatEuros(row.unitCostCents) },
-          { key: 'motivo', header: 'Motivo', cell: (row) => row.reason ?? '' },
-        ]}
-        rows={board?.movements ?? []}
-      />
+      {activeTab === 'geral' ? (
+        <div className="flex flex-col gap-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            <SearchField value={itemSearch} onChange={setItemSearch} placeholder="Pesquisar artigo" ariaLabel="Pesquisar artigos" />
+            <SelectField label="Categoria" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as '' | SupplyCategory)}>
+              <option value="">Todas</option>
+              {CATEGORIES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </SelectField>
+            <SelectField label="Âmbito" value={scope} onChange={(event) => setScope(event.target.value as ScopeFilter)}>
+              <option value="todos">Todos</option>
+              <option value="interno">Interno</option>
+              <option value="utentes">Consumível de utentes</option>
+            </SelectField>
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lowOnly} onChange={(event) => setLowOnly(event.target.checked)} /> Só stock baixo</label>
+          <DataTable
+            columns={columns}
+            rows={(board?.items ?? []).filter((item) => {
+              if (scope === 'interno' ? item.usageScope !== 'interno' : scope === 'utentes' ? item.usageScope === 'interno' : false) return false
+              if (categoryFilter && item.category !== categoryFilter) return false
+              if (lowOnly && !item.low) return false
+              const needle = itemSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              return !needle || item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+            })}
+            loading={board === null}
+          />
+        </div>
+      ) : null}
+      {activeTab === 'movimentos' ? (
+        <div className="flex flex-col gap-3">
+          <SearchField value={movementSearch} onChange={setMovementSearch} placeholder="Pesquisar artigo, motivo ou piso" ariaLabel="Pesquisar movimentos" />
+          <DataTable
+            density="compact"
+            columns={[
+              { key: 'artigo', header: 'Artigo', cell: (row) => row.itemName },
+              { key: 'mov', header: 'Movimento', cell: (row) => movementLabel(row.movementType) },
+              { key: 'qtd', header: 'Quantidade', align: 'right', numeric: true, cell: (row) => formatQty(row.quantityMilli) },
+              { key: 'custo', header: 'Custo', align: 'right', numeric: true, cell: (row) => formatEuros(row.unitCostCents) },
+              { key: 'motivo', header: 'Motivo', cell: (row) => row.reason ?? '' },
+            ]}
+            rows={(board?.movements ?? []).filter((row) => {
+              const needle = movementSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              return !needle || `${row.itemName} ${row.reason ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+            })}
+            loading={board === null}
+            pageSize={25}
+          />
+        </div>
+      ) : null}
       <Sheet open={editor === 'artigo'} title="Artigo de stock" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
@@ -179,9 +237,7 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
       <Sheet open={editor === 'saida'} title="Saída de stock" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
-          <SelectField label="Artigo" value={itemId} onChange={(event) => setItemId(event.target.value)}>
-            {(board?.items ?? []).filter((item) => item.active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </SelectField>
+          <SearchableSelect label="Artigo" value={itemId} onChange={setItemId} placeholder="Escolher artigo" options={(board?.items ?? []).filter((item) => item.active).map((item) => ({ value: item.id, label: item.name }))} />
           <Field label="Quantidade" className="text-right tabular-nums" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           <SelectField label="Piso" value={floorId} onChange={(event) => setFloorId(event.target.value)}>
             {(board?.floors ?? []).map((floor) => <option key={floor.id} value={floor.id}>{floor.name}</option>)}
@@ -193,9 +249,7 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
       <Sheet open={editor === 'acerto'} title="Acerto de inventário" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
-          <SelectField label="Artigo" value={itemId} onChange={(event) => setItemId(event.target.value)}>
-            {(board?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </SelectField>
+          <SearchableSelect label="Artigo" value={itemId} onChange={setItemId} placeholder="Escolher artigo" options={(board?.items ?? []).map((item) => ({ value: item.id, label: item.name }))} />
           <Field label="Quantidade" hint="Use um menos à esquerda para reduzir." className="text-right tabular-nums" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           <AreaField label="Motivo" value={reason} onChange={(event) => setReason(event.target.value)} />
           <Btn type="button" disabled={pending} onClick={submitAdjust}>Registar acerto</Btn>
@@ -204,12 +258,8 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
       <Sheet open={editor === 'utente'} title="Saída para utente" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
-          <SelectField label="Artigo" value={itemId} onChange={(event) => setItemId(event.target.value)}>
-            {(board?.items ?? []).filter((item) => item.active && item.usageScope !== 'interno').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </SelectField>
-          <SelectField label="Utente" value={residentId} onChange={(event) => setResidentId(event.target.value)}>
-            {(board?.residents ?? []).map((resident) => <option key={resident.id} value={resident.id}>{resident.name}</option>)}
-          </SelectField>
+          <SearchableSelect label="Artigo" value={itemId} onChange={setItemId} placeholder="Escolher artigo" options={(board?.items ?? []).filter((item) => item.active && item.usageScope !== 'interno').map((item) => ({ value: item.id, label: item.name }))} />
+          <SearchableSelect label="Utente" value={residentId} onChange={setResidentId} placeholder="Escolher utente" options={(board?.residents ?? []).map((resident) => ({ value: resident.id, label: resident.name }))} />
           <Field label="Quantidade" className="text-right tabular-nums" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={chargeAccount} onChange={(event) => setChargeAccount(event.target.checked)} />
@@ -229,8 +279,12 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
           }}>Registar saída</Btn>
         </FormStack>
       </Sheet>
+      {activeTab === 'utente' ? (
+      <div className="flex flex-col gap-3">
       <h3 className="text-lg">Stock e farmácia por utente</h3>
       {board?.pharmacy.some((line) => line.low) ? <Notice tone="warn">Há stock de utente no mínimo ou abaixo.</Notice> : null}
+      <SearchField value={pharmacySearch} onChange={setPharmacySearch} placeholder="Pesquisar utente ou artigo" ariaLabel="Pesquisar stock por utente" />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pharmacyLowOnly} onChange={(event) => setPharmacyLowOnly(event.target.checked)} /> Só stock baixo</label>
       <DataTable
         columns={[
           { key: 'utente', header: 'Utente', cell: (row) => row.residentName },
@@ -245,14 +299,19 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
               .finally(() => setPending(false))
           }}>Consumir 1</Btn> : null },
         ]}
-        rows={board?.pharmacy ?? []}
+        rows={(board?.pharmacy ?? []).filter((row) => {
+          if (pharmacyLowOnly && !row.low) return false
+          const needle = pharmacySearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+          return !needle || `${row.residentName} ${row.itemName}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+        })}
+        loading={board === null}
       />
+      </div>
+      ) : null}
       <Sheet open={editor === 'farmacia'} title="Entrada na farmácia do utente" side="right" onClose={() => setEditor(null)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
-          <SelectField label="Utente" value={residentId} onChange={(event) => setResidentId(event.target.value)}>
-            {(board?.residents ?? []).map((resident) => <option key={resident.id} value={resident.id}>{resident.name}</option>)}
-          </SelectField>
+          <SearchableSelect label="Utente" value={residentId} onChange={setResidentId} placeholder="Escolher utente" options={(board?.residents ?? []).map((resident) => ({ value: resident.id, label: resident.name }))} />
           <Field label="Artigo" value={itemName} onChange={(event) => setItemName(event.target.value)} />
           <SelectField label="Origem" value={ownership} onChange={(event) => setOwnership(event.target.value as ResidentOwnership)}>
             <option value="familia">Trazido pela família</option>

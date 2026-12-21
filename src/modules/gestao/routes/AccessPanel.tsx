@@ -9,6 +9,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
 import type {
   AccessRole,
   AuditEntry,
@@ -171,6 +172,13 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
   const [deviceLabel, setDeviceLabel] = useState('')
   const [deviceKind, setDeviceKind] = useState<DeviceKind>('pda')
   const [integrationEditor, setIntegrationEditor] = useState<IntegrationEditor | null>(null)
+  type AccessTab = 'perfis' | 'aparelhos' | 'integracoes' | 'auditoria'
+  const [activeTab, setActiveTab] = useState<AccessTab>(
+    canRbac ? 'perfis' : canDevices ? 'aparelhos' : canIntegrations ? 'integracoes' : 'auditoria',
+  )
+  const [auditSearch, setAuditSearch] = useState('')
+  const [auditDate, setAuditDate] = useState('')
+  const [loadingAudit, setLoadingAudit] = useState(true)
 
   useEffect(() => {
     let cancelled = false
@@ -198,6 +206,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         if (cancelled) return
         if (!result.ok) setAuditNotice({ tone: 'danger', text: result.message })
         else setEntries(result.trail.entries)
+        setLoadingAudit(false)
       }
     })()
     return () => {
@@ -477,7 +486,13 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
 
   return (
     <div className="mt-6 flex flex-col gap-8">
-      {canRbac ? (
+      <div role="tablist" aria-label="Secções de acessos" className="flex flex-wrap gap-2">
+        {canRbac ? <button type="button" role="tab" aria-selected={activeTab === 'perfis'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'perfis' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('perfis')}>Perfis</button> : null}
+        {canDevices ? <button type="button" role="tab" aria-selected={activeTab === 'aparelhos'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'aparelhos' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('aparelhos')}>Aparelhos PDA e ponto</button> : null}
+        {canIntegrations ? <button type="button" role="tab" aria-selected={activeTab === 'integracoes'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'integracoes' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('integracoes')}>Integrações</button> : null}
+        {canAudit ? <button type="button" role="tab" aria-selected={activeTab === 'auditoria'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'auditoria' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('auditoria')}>Auditoria</button> : null}
+      </div>
+      {canRbac && activeTab === 'perfis' ? (
         <section className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg">Perfis</h3>
@@ -499,7 +514,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         </section>
       ) : null}
 
-      {canDevices ? (
+      {canDevices && activeTab === 'aparelhos' ? (
         <section className="flex flex-col gap-4 border-t border-line pt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg">Aparelhos PDA e ponto</h3>
@@ -528,7 +543,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         </section>
       ) : null}
 
-      {canIntegrations ? (
+      {canIntegrations && activeTab === 'integracoes' ? (
         <section className="flex flex-col gap-4 border-t border-line pt-6">
           <h3 className="text-lg">Integrações</h3>
           {integrationNotice ? <Notice tone={integrationNotice.tone}>{integrationNotice.text}</Notice> : null}
@@ -539,12 +554,28 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         </section>
       ) : null}
 
-      {canAudit ? (
+      {canAudit && activeTab === 'auditoria' ? (
         <section className="flex flex-col gap-4 border-t border-line pt-6">
           <h3 className="text-lg">Auditoria</h3>
           {auditNotice ? <Notice tone={auditNotice.tone}>{auditNotice.text}</Notice> : null}
           <p className="text-sm text-mist">Leitura do registo de auditoria deste lar. Não inclui chaves de integração.</p>
-          <DataTable columns={auditColumns} rows={entries} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <SearchField value={auditSearch} onChange={setAuditSearch} placeholder="Pesquisar ator, ação ou entidade" ariaLabel="Pesquisar auditoria" />
+            <div className="flex items-end gap-2">
+              <Field label="Data" type="date" value={auditDate} onChange={(event) => setAuditDate(event.target.value)} />
+              {auditDate ? <Btn size="sm" tone="neutral" onClick={() => setAuditDate('')}>Limpar</Btn> : null}
+            </div>
+          </div>
+          <DataTable
+            columns={auditColumns}
+            rows={entries.filter((entry) => {
+              if (auditDate && !entry.createdAt.startsWith(auditDate)) return false
+              const needle = auditSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              return !needle || `${entry.action} ${entry.entityType} ${entry.reason ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+            })}
+            pageSize={25}
+            loading={loadingAudit}
+          />
         </section>
       ) : null}
 

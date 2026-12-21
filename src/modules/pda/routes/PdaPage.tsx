@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
+import { Link } from '@tanstack/react-router'
 import { ClipboardPlus, Wrench } from 'lucide-react'
 import type { CareKind } from '../../clinica/schemas.ts'
 import { careKinds } from '../../clinica/schemas.ts'
@@ -8,6 +9,7 @@ import { orderPriorities } from '../../estrutura/schemas.ts'
 import { Btn } from '../../../ui/Btn.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import { celsiusToTenths } from './display-units.ts'
 import { AreaField, FormStack, SelectField } from './fields.tsx'
 import { CARE_KIND_LABEL, PRIORITY_LABEL } from './labels.ts'
@@ -17,7 +19,7 @@ import type { FieldBoard } from '../schemas.ts'
 
 type Tab = 'cuidado' | 'avaria'
 
-export function PdaPage() {
+export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boolean }) {
   const load = useServerFn(loadFieldFn)
   const record = useServerFn(recordCareFn)
   const report = useServerFn(reportFaultFn)
@@ -228,6 +230,11 @@ export function PdaPage() {
       <div className="flex items-center gap-2">
         <ClipboardPlus className="size-5 text-pine" aria-hidden="true" />
         <h1 className="text-2xl">Modo PDA</h1>
+        {canReturnToPanel ? (
+          <Link to="/visao-geral" className="ml-2 text-sm text-pine underline-offset-2 hover:underline">
+            Voltar ao painel
+          </Link>
+        ) : null}
       </div>
       {notice ? (
         <div ref={noticeRef} className="scroll-mt-20">
@@ -274,14 +281,19 @@ export function PdaPage() {
         <section className="rounded-xl border border-line bg-sand p-6">
           <h2 className="text-xl">Registar cuidado</h2>
           <FormStack>
-            <SelectField label="Utente" value={residentId} onChange={(event) => setResidentId(event.target.value)}>
-              {(board?.residents ?? []).map((resident) => (
-                <option key={resident.fullName + resident.roomLabel} value={resident.id}>
-                  {resident.fullName}
-                  {resident.roomLabel ? ` · ${resident.roomLabel}` : ''}
-                </option>
-              ))}
-            </SelectField>
+            <SearchableSelect
+              size="lg"
+              label="Utente"
+              value={residentId}
+              onChange={setResidentId}
+              placeholder="Escolher utente"
+              emptyLabel="Nenhum utente encontrado."
+              options={(board?.residents ?? []).map((resident) => ({
+                value: resident.id,
+                label: `${resident.fullName}${resident.roomLabel ? ` · ${resident.roomLabel}` : ''}`,
+                keywords: `${resident.fullName} ${resident.roomLabel}`,
+              }))}
+            />
             <SelectField label="Tipo" value={kind} onChange={(event) => setKind(event.target.value as CareKind)}>
               {careKinds.map((item) => (
                 <option key={item} value={item}>

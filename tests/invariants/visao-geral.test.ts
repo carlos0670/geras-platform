@@ -190,16 +190,28 @@ test('ADR-0001: o painel reduz os serviços a indicadores sem identificadores', 
   assert.deepEqual(board.crew?.map((row) => row.staffName), ['Eva', 'Guida'])
   assert.equal(board.orders?.length, 2)
   const kpi = (label: string) => board.kpis.find((item) => item.label === label)
-  assert.deepEqual(kpi('Alertas abertos'), { label: 'Alertas abertos', kind: 'count', value: 2, detail: null })
-  assert.deepEqual(kpi('Ocupação'), { label: 'Ocupação', kind: 'bps', value: 7500, detail: '3 de 4 quartos' })
-  assert.deepEqual(kpi('Utentes ativos'), { label: 'Utentes ativos', kind: 'count', value: 2, detail: null })
-  assert.deepEqual(kpi('Em vigilância'), { label: 'Em vigilância', kind: 'count', value: 1, detail: null })
-  assert.deepEqual(kpi('Limiar de temperatura'), { label: 'Limiar de temperatura', kind: 'celsius', tenths: 378, detail: null })
-  assert.deepEqual(kpi('Última temperatura'), { label: 'Última temperatura', kind: 'celsius', tenths: 385, detail: 'Bruno' })
-  assert.deepEqual(kpi('Custo das ordens'), { label: 'Custo das ordens', kind: 'cents', value: 200, detail: null })
-  assert.deepEqual(kpi('Em atraso'), { label: 'Em atraso', kind: 'cents', value: 750, detail: '1 fatura' })
-  assert.deepEqual(kpi('A receber'), { label: 'A receber', kind: 'cents', value: 1000, detail: null })
-  assert.deepEqual(kpi('Utentes no PDA'), { label: 'Utentes no PDA', kind: 'count', value: 6, detail: null })
+  const kpiCore = (label: string) => {
+    const item = kpi(label)
+    if (!item) return item
+    const { link: _link, ...core } = item
+    return core
+  }
+  assert.deepEqual(kpi('Alertas abertos'), {
+    label: 'Alertas abertos',
+    kind: 'count',
+    value: 2,
+    detail: null,
+    link: { to: '/clinica', search: { tab: 'alertas', status: 'aberto' } },
+  })
+  assert.deepEqual(kpiCore('Ocupação'), { label: 'Ocupação', kind: 'bps', value: 7500, detail: '3 de 4 quartos' })
+  assert.deepEqual(kpiCore('Utentes ativos'), { label: 'Utentes ativos', kind: 'count', value: 2, detail: null })
+  assert.deepEqual(kpiCore('Em vigilância'), { label: 'Em vigilância', kind: 'count', value: 1, detail: null })
+  assert.deepEqual(kpiCore('Limiar de temperatura'), { label: 'Limiar de temperatura', kind: 'celsius', tenths: 378, detail: null })
+  assert.deepEqual(kpiCore('Última temperatura'), { label: 'Última temperatura', kind: 'celsius', tenths: 385, detail: 'Bruno' })
+  assert.deepEqual(kpiCore('Custo das ordens'), { label: 'Custo das ordens', kind: 'cents', value: 200, detail: null })
+  assert.deepEqual(kpiCore('Em atraso'), { label: 'Em atraso', kind: 'cents', value: 750, detail: '1 fatura' })
+  assert.deepEqual(kpiCore('A receber'), { label: 'A receber', kind: 'cents', value: 1000, detail: null })
+  assert.deepEqual(kpiCore('Utentes no PDA'), { label: 'Utentes no PDA', kind: 'count', value: 6, detail: null })
   assert.equal(JSON.stringify(board).includes('00000000-0000-4000-8000'), false)
   const hidden = composeShiftBoard(emptySources(), now)
   assert.equal(hidden.alerts, null)

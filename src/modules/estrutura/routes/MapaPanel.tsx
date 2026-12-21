@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
+import { Link } from '@tanstack/react-router'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
@@ -8,7 +9,7 @@ import { formatPercent } from './display-units.ts'
 import { equipmentStatusLabel, equipmentStatusTone, roomStatusLabel, roomStatusTone } from './labels.ts'
 import { loadMapFn } from './estrutura-fns.ts'
 
-export function MapaPanel() {
+export function MapaPanel({ canViewOrders = false }: { canViewOrders?: boolean }) {
   const load = useServerFn(loadMapFn)
   const [board, setBoard] = useState<MapBoard | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -53,6 +54,7 @@ export function MapaPanel() {
   return (
     <div className="flex flex-col gap-4">
       {notice ? <Notice>{notice}</Notice> : null}
+      {board === null && !notice ? <p className="text-sm text-mist">A carregar mapa de instalações…</p> : null}
       {board && board.floors.length === 0 ? <Notice tone="warn">Ainda não há pisos neste lar.</Notice> : null}
       {board && board.lodgingRooms > 0 ? (
         <p className="text-sm tabular-nums">
@@ -68,7 +70,17 @@ export function MapaPanel() {
                 {floor.code} · {floor.name}
               </h3>
               {floor.allowsResidents ? null : <StatusBadge tone="neutral">Serviço</StatusBadge>}
-              <span className="text-sm text-mist tabular-nums">{open} ordens em aberto</span>
+              {canViewOrders ? (
+                <Link
+                  to="/estrutura"
+                  search={{ tab: 'ordens', floor: floor.id }}
+                  className="text-sm text-pine underline-offset-2 hover:underline tabular-nums"
+                >
+                  {open} ordens em aberto
+                </Link>
+              ) : (
+                <span className="text-sm text-mist tabular-nums">{open} ordens em aberto</span>
+              )}
             </div>
             {floor.equipment.length > 0 ? (
               <p className="text-sm">

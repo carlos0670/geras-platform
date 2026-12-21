@@ -118,6 +118,7 @@ export type EquipmentBoard = {
 
 export type OrderLine = {
   id: string
+  floorId: string | null
   title: string
   description: string
   priority: OrderPriority

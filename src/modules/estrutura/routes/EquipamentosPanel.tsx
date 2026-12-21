@@ -6,6 +6,7 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
+import { SearchField } from '../../../ui/SearchField.tsx'
 import type { EquipmentBoard, EquipmentLine, EquipmentStatus } from '../schemas.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { equipmentStatusLabel, equipmentStatusTone } from './labels.ts'
@@ -29,6 +30,9 @@ export function EquipamentosPanel() {
   const [status, setStatus] = useState<EquipmentStatus>('operacional')
   const [floorId, setFloorId] = useState('')
   const [roomId, setRoomId] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'' | EquipmentStatus>('')
+  const [floorFilter, setFloorFilter] = useState('')
 
   useEffect(() => {
     let active = true
@@ -103,6 +107,15 @@ export function EquipamentosPanel() {
       .finally(() => setPending(false))
   }
 
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const needle = normalize(search)
+  const filteredItems = (board?.items ?? []).filter((item) => {
+    if (statusFilter && item.status !== statusFilter) return false
+    if (floorFilter && item.floorId !== floorFilter) return false
+    if (needle && !normalize(`${item.name} ${item.serialNo ?? ''} ${item.place}`).includes(needle)) return false
+    return true
+  })
+
   return (
     <div className="flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
@@ -111,7 +124,23 @@ export function EquipamentosPanel() {
           Novo equipamento
         </Btn>
       </div>
-      <DataTable columns={columns} rows={board?.items ?? []} />
+      <div className="grid gap-3 md:grid-cols-3">
+        <SearchField value={search} onChange={setSearch} placeholder="Pesquisar nome, série ou local" ariaLabel="Pesquisar equipamentos" />
+        <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | EquipmentStatus)}>
+          <option value="">Todos os estados</option>
+          {STATUSES.map((item) => <option key={item} value={item}>{equipmentStatusLabel(item)}</option>)}
+        </SelectField>
+        <SelectField label="Piso" value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
+          <option value="">Todos os pisos</option>
+          {(board?.floors ?? []).map((floor) => <option key={floor.id} value={floor.id}>{floor.label}</option>)}
+        </SelectField>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={filteredItems}
+        loading={board === null}
+        emptyMessage="Sem equipamentos para este filtro."
+      />
       <Sheet open={open} title={id ? 'Editar equipamento' : 'Novo equipamento'} side="right" onClose={() => setOpen(false)}>
         <FormStack>
           {formError ? <Notice>{formError}</Notice> : null}
