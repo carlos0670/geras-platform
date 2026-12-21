@@ -32,7 +32,7 @@ docker compose exec app npm run seed:demo -- --reset
 ```
 
 - Endereço: `http://localhost:3000`
-- Login de demonstração: utilizador `admin` / senha `Admin!2026` (PINs PDA `CM01`: `1357`, `CT01`: `2468`)
+- Login de demonstração: utilizador `admin` / palavra-passe `Admin!2026` (PINs PDA `CM01`: `1357`, `CT01`: `2468`)
 - Ver logs da aplicação: `docker compose logs -f app`
 - Parar mantendo a base de dados (`geras_pgdata`): `docker compose down`
 

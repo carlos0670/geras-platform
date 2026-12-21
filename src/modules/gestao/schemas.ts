@@ -176,6 +176,7 @@ export const saveExtraSchema = z.strictObject({
   defaultCents: centsSchema,
   taxRateBps: taxRateBpsSchema,
   exemptionReason: optionalNote,
+  isRecurringDefault: z.boolean().optional(),
   active: z.boolean(),
 })
 
@@ -203,6 +204,7 @@ export type ExtraService = {
   defaultCents: number
   taxRateBps: number
   exemptionReason: string | null
+  isRecurringDefault: boolean
   active: boolean
 }
 

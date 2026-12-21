@@ -804,6 +804,9 @@ export type AttendanceRow = {
   original_clock_out: Date | null
   edit_reason: string | null
   edited_by: string | null
+  approval_status: string
+  reviewed_by: string | null
+  reviewed_at: Date | null
 }
 
 export async function listAttendanceBetween(facilityId: string, start: string, end: string): Promise<AttendanceRow[]> {
@@ -811,7 +814,7 @@ export async function listAttendanceBetween(facilityId: string, start: string, e
     { facilityId },
     `SELECT a.id, a.staff_id, s.full_name AS staff_name, to_char(a.work_date, 'YYYY-MM-DD') AS work_date,
             a.clock_in, a.clock_out, a.break_minutes, a.source, a.original_clock_in, a.original_clock_out,
-            a.edit_reason, a.edited_by
+            a.edit_reason, a.edited_by, a.approval_status, a.reviewed_by, a.reviewed_at
      FROM attendance_records a
      JOIN staff s ON s.id = a.staff_id AND s.facility_id = a.facility_id
      WHERE a.facility_id = $1 AND a.work_date BETWEEN $2::date AND $3::date
@@ -826,7 +829,7 @@ export async function lockAttendance(tx: Transaction, facilityId: string, attend
     { facilityId },
     `SELECT a.id, a.staff_id, s.full_name AS staff_name, to_char(a.work_date, 'YYYY-MM-DD') AS work_date,
             a.clock_in, a.clock_out, a.break_minutes, a.source, a.original_clock_in, a.original_clock_out,
-            a.edit_reason, a.edited_by
+            a.edit_reason, a.edited_by, a.approval_status, a.reviewed_by, a.reviewed_at
      FROM attendance_records a
      JOIN staff s ON s.id = a.staff_id AND s.facility_id = a.facility_id
      WHERE a.facility_id = $1 AND a.id = $2
@@ -848,7 +851,7 @@ export async function lockOpenAttendance(
     { facilityId },
     `SELECT a.id, a.staff_id, s.full_name AS staff_name, to_char(a.work_date, 'YYYY-MM-DD') AS work_date,
             a.clock_in, a.clock_out, a.break_minutes, a.source, a.original_clock_in, a.original_clock_out,
-            a.edit_reason, a.edited_by
+            a.edit_reason, a.edited_by, a.approval_status, a.reviewed_by, a.reviewed_at
      FROM attendance_records a
      JOIN staff s ON s.id = a.staff_id AND s.facility_id = a.facility_id
      WHERE a.facility_id = $1 AND a.staff_id = $2 AND a.work_date = $3::date
@@ -873,14 +876,18 @@ export async function insertAttendance(
     source: string
     editReason: string | null
     editedBy: string | null
+    originalClockIn?: Date | null
+    originalClockOut?: Date | null
+    approvalStatus?: string
   },
 ): Promise<string> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
     `INSERT INTO attendance_records (
-       facility_id, staff_id, work_date, clock_in, clock_out, break_minutes, source, edit_reason, edited_by
-     ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)
+       facility_id, staff_id, work_date, clock_in, clock_out, break_minutes, source,
+       edit_reason, edited_by, original_clock_in, original_clock_out, approval_status
+     ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING id`,
     [
       input.staffId,
@@ -891,6 +898,9 @@ export async function insertAttendance(
       input.source,
       input.editReason,
       input.editedBy,
+      input.originalClockIn ?? null,
+      input.originalClockOut ?? null,
+      input.approvalStatus ?? 'aprovado',
     ],
   )
   return rows[0]!.id
@@ -909,6 +919,9 @@ export async function updateAttendanceClocks(
     editReason: string
     editedBy: string
     source: string
+    approvalStatus?: string
+    reviewedBy?: string | null
+    setReviewedAt?: boolean
   },
 ): Promise<boolean> {
   const rows = await queryInTransaction<{ id: string }>(
@@ -922,7 +935,10 @@ export async function updateAttendanceClocks(
          original_clock_out = $7,
          edit_reason = $8,
          edited_by = $9,
-         source = $10
+         source = $10,
+         approval_status = COALESCE($11, approval_status),
+         reviewed_by = CASE WHEN $12::boolean THEN $13::uuid ELSE reviewed_by END,
+         reviewed_at = CASE WHEN $12::boolean THEN now() ELSE reviewed_at END
      WHERE facility_id = $1 AND id = $2
      RETURNING id`,
     [
@@ -935,9 +951,47 @@ export async function updateAttendanceClocks(
       input.editReason,
       input.editedBy,
       input.source,
+      input.approvalStatus ?? null,
+      Boolean(input.setReviewedAt),
+      input.reviewedBy ?? null,
     ],
   )
   return rows.length === 1
+}
+
+export async function approveAttendanceRow(
+  tx: Transaction,
+  facilityId: string,
+  attendanceId: string,
+  input: { reviewedBy: string },
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE attendance_records
+     SET approval_status = 'aprovado', reviewed_by = $3::uuid, reviewed_at = now()
+     WHERE facility_id = $1 AND id = $2 AND approval_status = 'pendente_rh'
+     RETURNING id`,
+    [attendanceId, input.reviewedBy],
+  )
+  return rows.length === 1
+}
+
+export async function countPendingAttendanceApprovals(
+  tx: Transaction,
+  facilityId: string,
+  start: string,
+  end: string,
+): Promise<number> {
+  const rows = await queryInTransaction<{ n: number }>(
+    tx,
+    { facilityId },
+    `SELECT count(*)::int AS n
+     FROM attendance_records
+     WHERE facility_id = $1 AND work_date BETWEEN $2::date AND $3::date AND approval_status = 'pendente_rh'`,
+    [start, end],
+  )
+  return rows[0]?.n ?? 0
 }
 
 export type OvertimeRow = {

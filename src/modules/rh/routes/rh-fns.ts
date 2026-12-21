@@ -6,6 +6,7 @@ import { loadWorkContext } from '../../../core/auth/work-context.ts'
 import {
   acceptShiftSwap,
   addTimesheetAdjustment,
+  approveAttendance,
   approveVacation,
   cancelVacation,
   closeTimesheet,
@@ -19,6 +20,7 @@ import {
   publishScale,
   readAttendance,
   readScale,
+  readStaffAttendanceSheet,
   readVacations,
   recordAbsence,
   recordManualAttendance,
@@ -32,6 +34,7 @@ import {
 } from '../service.ts'
 import {
   adjustmentSchema,
+  approveAttendanceSchema,
   attendanceLookupSchema,
   closeTimesheetSchema,
   deactivateStaffSchema,
@@ -48,6 +51,7 @@ import {
   rescheduleVacationSchema,
   saveStaffSchema,
   scaleLookupSchema,
+  staffAttendanceSheetLookupSchema,
   swapIdSchema,
   vacationDecisionSchema,
 } from '../schemas.ts'
@@ -318,6 +322,26 @@ export const adjustTimesheetFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     try {
       return { ok: true as const, board: await addTimesheetAdjustment(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const approveAttendanceFn = createServerFn({ method: 'POST' })
+  .validator(approveAttendanceSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await approveAttendance(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const loadStaffAttendanceSheetFn = createServerFn({ method: 'GET' })
+  .validator(staffAttendanceSheetLookupSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, sheet: await readStaffAttendanceSheet(token(), data) }
     } catch (error) {
       return failure(error)
     }

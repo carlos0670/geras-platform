@@ -11,6 +11,7 @@ export const vacationStatuses = ['pedido', 'aprovado', 'recusado', 'cancelado'] 
 export const swapStatuses = ['proposta', 'aceite', 'recusada', 'confirmada'] as const
 export const absenceKinds = ['baixa_medica', 'falta_justificada', 'falta_injustificada', 'licenca'] as const
 export const attendanceSources = ['ponto_kiosk', 'portaria', 'enfermaria', 'manual'] as const
+export const attendanceApprovalStatuses = ['aprovado', 'pendente_rh', 'rejeitado'] as const
 export const absenceStatuses = ['pendente', 'aprovada', 'recusada'] as const
 export const overtimeStatuses = ['pendente_aprovacao', 'aprovada', 'aprovada_parcial', 'rejeitada'] as const
 export const overtimeDecisions = ['aprovada', 'aprovada_parcial', 'rejeitada'] as const
@@ -25,6 +26,7 @@ export const vacationStatusSchema = z.enum(vacationStatuses)
 export const swapStatusSchema = z.enum(swapStatuses)
 export const absenceKindSchema = z.enum(absenceKinds)
 export const attendanceSourceSchema = z.enum(attendanceSources)
+export const attendanceApprovalStatusSchema = z.enum(attendanceApprovalStatuses)
 export const overtimeStatusSchema = z.enum(overtimeStatuses)
 export const closingStatusSchema = z.enum(closingStatuses)
 export const scaleStatusSchema = z.enum(scaleStatuses)
@@ -36,6 +38,7 @@ export type VacationStatus = z.infer<typeof vacationStatusSchema>
 export type SwapStatus = z.infer<typeof swapStatusSchema>
 export type AbsenceKind = z.infer<typeof absenceKindSchema>
 export type AttendanceSource = z.infer<typeof attendanceSourceSchema>
+export type AttendanceApprovalStatus = z.infer<typeof attendanceApprovalStatusSchema>
 export type OvertimeStatus = z.infer<typeof overtimeStatusSchema>
 export type ClosingStatus = z.infer<typeof closingStatusSchema>
 export type AdjustmentKind = (typeof adjustmentKinds)[number]
@@ -193,6 +196,20 @@ export const tenantAttendanceSchema = z.strictObject({
   clockOut: z.string().min(1).nullable(),
   breakMinutes: z.number().int().min(0).max(600),
   source: z.enum(['portaria', 'ponto_kiosk']),
+  originalClockIn: z.string().min(1).nullable().optional(),
+  originalClockOut: z.string().min(1).nullable().optional(),
+  manualReason: z.string().trim().max(300).nullable().optional(),
+})
+
+export const approveAttendanceSchema = z.strictObject({
+  attendanceId: uuidSchema,
+  note: z.string().trim().max(300).optional(),
+})
+
+export const staffAttendanceSheetLookupSchema = z.strictObject({
+  staffId: uuidSchema,
+  refYear: z.number().int().min(2000).max(2100).nullable(),
+  refMonth: z.number().int().min(1).max(12).nullable(),
 })
 
 export type StaffMember = {
@@ -313,6 +330,52 @@ export type AttendanceView = {
   source: AttendanceSource
   editReason: string | null
   rectified: boolean
+  originalClockIn: string | null
+  originalClockOut: string | null
+  approvalStatus: AttendanceApprovalStatus
+  reviewedAt: string | null
+}
+
+export type StaffAttendanceSheetDay = {
+  workDate: string
+  weekdayLabel: string
+  plannedCell: CellCode | null
+  clockIn: string | null
+  clockOut: string | null
+  originalClockIn: string | null
+  originalClockOut: string | null
+  breakMinutes: number
+  workedMinutes: number
+  approvedOvertimeMinutes: number
+  approvalStatus: AttendanceApprovalStatus | null
+  observations: string | null
+}
+
+export type StaffAttendanceSheet = {
+  home: HomeHeading | null
+  staff: {
+    id: string
+    fullName: string
+    badgeCode: string
+    roleName: string
+    jobTitle: string | null
+    dailyShiftMinutes: number
+  }
+  refYear: number
+  refMonth: number
+  periodStart: string
+  periodEnd: string
+  cutoffDay: number
+  closingStatus: ClosingStatus | null
+  days: StaffAttendanceSheetDay[]
+  totals: {
+    daysWorked: number
+    totalWorkedMinutes: number
+    totalApprovedOvertimeMinutes: number
+    vacationDays: number
+    justifiedAbsenceDays: number
+    unjustifiedAbsenceDays: number
+  }
 }
 
 export type OvertimeView = {
@@ -382,6 +445,7 @@ export type TenantAttendanceResult = {
   overtimeMinutes: number
   scheduledCode: CellCode | null
   offSchedule: boolean
+  pendingApproval: boolean
 }
 
 export const checkPinSchema = z.strictObject({

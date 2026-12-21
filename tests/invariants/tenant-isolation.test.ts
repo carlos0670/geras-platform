@@ -19,7 +19,7 @@ function walk(dir: string): string[] {
 test('ADR-0002: facility_id no schema e no helper', () => {
   // ADR-0002
   const tables = [...schema.matchAll(/CREATE TABLE (\w+) \(([\s\S]*?)\n\);/g)]
-  assert.equal(tables.length, 65)
+  assert.equal(tables.length, 66)
   for (const match of tables) {
     const name = match[1] ?? ''
     const body = match[2] ?? ''
@@ -49,6 +49,7 @@ test('ADR-0002: facility_id no schema e no helper', () => {
   const requiredTables = [
     'resident_inventory',
     'resident_inventory_movements',
+    'resident_recurring_charges',
     'ticket_templates',
     'tickets',
     'ticket_subtasks',

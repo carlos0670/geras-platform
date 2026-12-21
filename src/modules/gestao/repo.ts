@@ -621,6 +621,7 @@ export type ExtraRow = {
   default_cents: string
   tax_rate_bps: number
   exemption_reason: string | null
+  is_recurring_default: boolean
   active: boolean
 }
 
@@ -768,11 +769,10 @@ export async function updatePrice(
 }
 
 export async function listExtraRows(facilityId: string): Promise<ExtraRow[]> {
-  // ADR-0002: o catálogo de extras fica preso à facility da sessão.
-  // ADR-0005: default_cents sai como texto para não passar por float.
+  // ADR-0001 §2/§6: o catálogo de extras fica preso ao lar da sessão; default_cents sai como texto.
   return query<ExtraRow>(
     { facilityId },
-    `SELECT id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, active
+    `SELECT id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, is_recurring_default, active
      FROM extra_service_catalog
      WHERE facility_id = $1
      ORDER BY name`,
@@ -783,7 +783,7 @@ export async function lockExtra(tx: Transaction, facilityId: string, extraId: st
   const rows = await queryInTransaction<ExtraRow>(
     tx,
     { facilityId },
-    `SELECT id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, active
+    `SELECT id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, is_recurring_default, active
      FROM extra_service_catalog
      WHERE facility_id = $1 AND id = $2::uuid
      FOR UPDATE`,
@@ -795,15 +795,15 @@ export async function lockExtra(tx: Transaction, facilityId: string, extraId: st
 export async function insertExtra(
   tx: Transaction,
   facilityId: string,
-  input: { name: string; defaultCents: number; taxRateBps: number; exemptionReason: string | null; active: boolean },
+  input: { name: string; defaultCents: number; taxRateBps: number; exemptionReason: string | null; isRecurringDefault: boolean; active: boolean },
 ): Promise<ExtraRow | null> {
   const rows = await queryInTransaction<ExtraRow>(
     tx,
     { facilityId },
-    `INSERT INTO extra_service_catalog (facility_id, name, default_cents, tax_rate_bps, exemption_reason, active)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, active`,
-    [input.name, input.defaultCents, input.taxRateBps, input.exemptionReason, input.active],
+    `INSERT INTO extra_service_catalog (facility_id, name, default_cents, tax_rate_bps, exemption_reason, is_recurring_default, active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, is_recurring_default, active`,
+    [input.name, input.defaultCents, input.taxRateBps, input.exemptionReason, input.isRecurringDefault, input.active],
   )
   return rows[0] ?? null
 }
@@ -812,16 +812,16 @@ export async function updateExtra(
   tx: Transaction,
   facilityId: string,
   extraId: string,
-  input: { name: string; defaultCents: number; taxRateBps: number; exemptionReason: string | null; active: boolean },
+  input: { name: string; defaultCents: number; taxRateBps: number; exemptionReason: string | null; isRecurringDefault: boolean; active: boolean },
 ): Promise<ExtraRow | null> {
   const rows = await queryInTransaction<ExtraRow>(
     tx,
     { facilityId },
     `UPDATE extra_service_catalog
-     SET name = $3, default_cents = $4, tax_rate_bps = $5, exemption_reason = $6, active = $7
+     SET name = $3, default_cents = $4, tax_rate_bps = $5, exemption_reason = $6, is_recurring_default = $7, active = $8
      WHERE facility_id = $1 AND id = $2::uuid
-     RETURNING id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, active`,
-    [extraId, input.name, input.defaultCents, input.taxRateBps, input.exemptionReason, input.active],
+     RETURNING id, name, default_cents::text AS default_cents, tax_rate_bps, exemption_reason, is_recurring_default, active`,
+    [extraId, input.name, input.defaultCents, input.taxRateBps, input.exemptionReason, input.isRecurringDefault, input.active],
   )
   return rows[0] ?? null
 }

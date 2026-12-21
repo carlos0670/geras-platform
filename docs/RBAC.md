@@ -44,11 +44,11 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | **Receção & Famílias** | | | | | | | | | |
 | `rececao.portaria.manage` | Abrir/fechar passagens na folha do dia (Portaria) | ✓ | ✓ | — | — | ✓ | — | — | — |
 | `rececao.visit.view` | Ver visitas e aba Pendentes | ✓ | ✓ | — | — | ✓ | — | — | — |
-| `rececao.visit.manage` | Aprovar, recusar e registar walk-in de visitas | ✓ | ✓ | — | — | ✓ | — | — | — |
+| `rececao.visit.manage` | Aprovar, recusar e registar visitas sem marcação | ✓ | ✓ | — | — | ✓ | — | — | — |
 | `rececao.family.communicate` | Enviar mensagens no canal familiar e relatórios | ✓ | ✓ | — | — | — | — | — | — |
 | **Instalações & Manutenção** | | | | | | | | | |
 | `estrutura.floors.view` | Ver mapa de pisos, quartos e ocupação (sem clínica) | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | — |
-| `estrutura.equipment.manage` | Cadastrar/editar equipamentos do lar | ✓ | ✓ | — | — | — | — | ✓ | — |
+| `estrutura.equipment.manage` | Registar/editar equipamentos do lar | ✓ | ✓ | — | — | — | — | ✓ | — |
 | `maintenance.order.create` | Reportar avaria e abrir ordem de manutenção | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `maintenance.order.manage` | Assumir, executar, associar custos e concluir ordens | ✓ | ✓ | — | — | — | — | ✓ | — |
 | **Equipa & RH** | | | | | | | | | |
@@ -72,7 +72,7 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | `financeiro.whatsapp.notify` | Disparar manualmente aviso de fatura/atraso no WhatsApp | ✓ | ✓ | — | — | — | ✓ | — | — |
 | `financeiro.stock.view` | Consultar catálogo e saldos de stock do lar | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | — |
 | `financeiro.stock.consume` | Registar saída de insumos (piso / ordem manutenção) | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | — |
-| `financeiro.stock.manage` | Cadastrar itens de stock, mínimos e ajustes auditados | ✓ | ✓ | — | — | — | ✓ | — | — |
+| `financeiro.stock.manage` | Registar itens de stock, mínimos e ajustes auditados | ✓ | ✓ | — | — | — | ✓ | — | — |
 | `financeiro.purchase.request` | Criar pedido de orçamento/compra de insumos | ✓ | ✓ | — | — | — | ✓ | ✓ | — |
 | `financeiro.purchase.approve` | Aprovar ou rejeitar pedidos de compra (Etapa 1 → 2) | ✓ | ✓ | — | — | — | — | — | — |
 | `financeiro.bill.manage` | Registar faturas de fornecedores, entrada de stock e pagamentos | ✓ | ✓ | — | — | — | ✓ | — | — |
@@ -85,7 +85,7 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | `config.rbac.manage` | Gerir perfis, permissões atómicas e aprovadores de horas extras | ✓ | — | — | — | — | — | — | — |
 | `config.devices.manage` | Autorizar/recusar aparelhos PDA e quiosques de ponto | ✓ | — | — | — | — | — | — | — |
 | `config.integrations.manage` | Configurar chaves cifradas de Pagamentos, Fiscal e WhatsApp | ✓ | — | — | — | — | — | — | — |
-| `config.audit.view` | Consultar trilha de auditoria (`audit_log`) | ✓ | ✓ | — | — | — | — | — | — |
+| `config.audit.view` | Consultar registo de auditoria (`audit_log`) | ✓ | ✓ | — | — | — | — | — | — |
 | **Tickets & Coordenação** | | | | | | | | | |
 | `tickets.create` | Abrir novos tickets internos e de coordenação | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ |
 | `tickets.own_sector.view` | Ver fila de tickets e sub-tarefas do próprio setor | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ |

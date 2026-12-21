@@ -216,7 +216,6 @@ export function ScalePanel({
     },
   ]
 
-  const monthValue = `${year}-${String(month).padStart(2, '0')}`
   const today = todayLisbon()
   const days = board ? eachDate(monthBounds(year, month).start, monthBounds(year, month).end) : []
   const closed = new Set(board?.closedDates ?? [])
@@ -301,22 +300,51 @@ export function ScalePanel({
           <Notice tone={notice.tone}>{notice.text}</Notice>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-3" data-print-hide>
-        <label className="block text-sm text-ink">
-          <span className="mb-1.5 block font-medium">Mês</span>
-          <input
-            type="month"
-            className="h-10 rounded-lg border border-line bg-sand px-3 text-ink"
-            value={monthValue}
-            onChange={(event) => {
-              const [nextYear, nextMonth] = event.target.value.split('-').map(Number)
-              if (!nextYear || !nextMonth) return
+      <div className="flex flex-wrap items-center justify-between gap-3" data-print-hide>
+        <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-sand p-1">
+          <button
+            type="button"
+            aria-label="Mês anterior"
+            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
+            onClick={() => {
+              const prevMonth = month === 1 ? 12 : month - 1
+              const prevYear = month === 1 ? year - 1 : year
+              setYear(prevYear)
+              setMonth(prevMonth)
+              refresh(prevYear, prevMonth)
+            }}
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title="Voltar ao mês atual"
+            aria-live="polite"
+            className="min-w-36 rounded-md px-3 py-1 text-center text-sm font-medium capitalize text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine tabular-nums"
+            onClick={() => {
+              const now = currentMonth()
+              setYear(now.year)
+              setMonth(now.month)
+              refresh(now.year, now.month)
+            }}
+          >
+            {monthLabel(year, month)}
+          </button>
+          <button
+            type="button"
+            aria-label="Mês seguinte"
+            className="inline-flex size-8 items-center justify-center rounded-md text-ink transition hover:bg-sand-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-pine"
+            onClick={() => {
+              const nextMonth = month === 12 ? 1 : month + 1
+              const nextYear = month === 12 ? year + 1 : year
               setYear(nextYear)
               setMonth(nextMonth)
               refresh(nextYear, nextMonth)
             }}
-          />
-        </label>
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {board ? <StatusBadge tone={board.status === 'publicado' ? 'brand' : 'neutral'}>{board.status === 'publicado' ? 'Publicado' : 'Rascunho'}</StatusBadge> : null}
           <Btn tone="neutral" onClick={openPrintOptions}>

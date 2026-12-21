@@ -56,7 +56,7 @@ Dentro de cada módulo em `src/modules/<dominio>/`:
 | **3. Receção & Famílias** | `/rececao` | Portaria (Colaboradores, Utentes, Visitas) · Visitas · Famílias & Canal |
 | **4. Instalações & Manutenção** | `/estrutura` | Mapa de Pisos & Ocupação · Ordens de Manutenção · Equipamentos |
 | **5. Equipa & RH** | `/rh` | Colaboradores · Escala & Trocas · Férias & Ausências · Ponto & Fecho Mensal |
-| **6. Financeiro & Insumos** | `/financeiro` | Contratos & Regras · Faturação & Recebimentos · Insumos & Stock · Compras & Contas a Pagar · Fluxo de Caixa |
+| **6. Financeiro & Insumos** | `/financeiro` | Contratos & Regras · Faturação & Recebimentos · Insumos & Stock · Compras & Serviços · Fluxo de Caixa |
 | **7. Tickets Internos** | `/tickets` | Fila por setor · Novo ticket (templates) · Detalhe com sub-tarefas e comentários |
 | **8. Configuração do Lar** | `/configuracao` | Dados do Lar & Identidade · Espaços & Alojamento · Tipos de Utente & Preçário · Clínica & RH · Acessos, PDA & Integrações |
 
@@ -71,8 +71,8 @@ Dentro de cada módulo em `src/modules/<dominio>/`:
 
 ### 4.1 Núcleo, Sessão & Configuração (`core` + `gestao`)
 - **Expiração de sessão:** 20 minutos deslizantes no desktop (configurável por lar); 5 minutos fixos no PDA.
-- **Senhas e bloqueio:** mínimo 8 caracteres (maiúscula, minúscula, número, símbolo), hash `scrypt`, 5 tentativas falhadas bloqueiam a conta por 15 minutos. Proibido desativar ou remover privilégio do último `admin` ativo.
-- **Espaços & Preçário:** `floor_types` (`allows_residents`), `floors`, `room_types`, `rooms`, `resident_types`, `pricing_matrix` e `extra_service_catalog`.
+- **Palavras-passe e bloqueio:** mínimo 8 caracteres (maiúscula, minúscula, número, símbolo), hash `scrypt`, 5 tentativas falhadas bloqueiam a conta por 15 minutos. Proibido desativar ou remover privilégio do último `admin` ativo.
+- **Espaços & Preçário:** `floor_types` (`allows_residents`), `floors`, `room_types`, `rooms`, `resident_types`, `pricing_matrix` e `extra_service_catalog` (com `is_recurring_default`).
 - **Integrações cifradas:** credenciais de WhatsApp, `PaymentGatewayAdapter` e `FiscalAdapter` cifradas com AES-256-GCM em `facility_integrations` (UI exibe apenas últimos 4 caracteres).
 
 ### 4.2 Instalações & Manutenção (`estrutura`)
@@ -91,21 +91,22 @@ Dentro de cada módulo em `src/modules/<dominio>/`:
 - **Anexos:** gravados via `StorageAdapter` em `attachments`.
 
 ### 4.5 Receção, Portaria & Famílias (`rececao`)
-- **Portaria em 3 secções:** *Colaboradores — Escala do dia* (alerta imediato ao RH para entrada fora da escala), *Utentes* e *Visitas e Familiares*.
+- **Portaria em 3 secções:** *Colaboradores — Escala do dia* (hora manual opcional com justificação obrigatória `Europe/Lisbon` → `pendente_rh` até validação pelo RH; alerta imediato para entrada fora da escala), *Utentes* e *Visitas e Familiares*.
 - **Visitas:** pedidos pendentes ficam na aba *"Pendentes"* de **Visitas**.
 - **WhatsApp *Queue-First*:** valida assinatura HMAC e grava em `whatsapp_inbound_queue` antes de responder HTTP `200`.
 
 ### 4.6 Equipa, Escala, Ponto & Fecho (`rh`)
-- **Escala:** turnos `M|T|N|D|G|DSR|DSC`, visualização A4 horizontal para impressão, 3 camadas de edição retroativa (aberta até 3 dias, `rh.scale.edit_past`, e bloqueada em ciclo fechado).
+- **Colaboradores e Folha A4 vertical:** pesquisa por nome/crachá, filtros por perfil/função, turno padrão e estado, e **Folha de Presença** individual imprimível em A4 retrato para qualquer mês anterior respeitando `payroll_cutoff_day`.
+- **Escala:** seletor horizontal compacto `[ ‹ ] · Mês Ano · [ › ]`, turnos `M|T|N|D|G|DSR|DSC`, visualização A4 horizontal para impressão, 3 camadas de edição retroativa (aberta até 3 dias, `rh.scale.edit_past`, e bloqueada em ciclo fechado).
 - **Férias e Baixas:** férias (22 dias úteis/ano, remarcação futura atómica); baixas/faltas com comprovativo e aprovação pela Direção/RH (`staff_absences.status`).
-- **Trocas e Ponto:** trocas atómicas (`proposta → aceite → confirmada`). Ponto híbrido (`ponto_kiosk`, `portaria`, `enfermaria`, `manual`), duração diária configurável por colaborador (`staff.daily_shift_minutes`, padrão `480`).
-- **Fecho configurável (padrão dia 20):** exige aprovação explícita de `overtime_requests` sem autoaprovação (exceto último admin auditado) e gera snapshot imutável (`timesheet_closings` + `timesheet_closing_lines`).
+- **Trocas e Ponto:** trocas atómicas (`proposta → aceite → confirmada`). Ponto híbrido (`ponto_kiosk`, `portaria`, `enfermaria`, `manual`), duração diária configurável por colaborador (`staff.daily_shift_minutes`, padrão `480`), e fila destacada `pendente_rh` para aprovação/ajuste de picagens manuais da portaria.
+- **Fecho configurável (padrão dia 20):** exige aprovação explícita de `overtime_requests` sem autoaprovação (exceto último admin auditado) e aprovação/retificação de todos os registos `pendente_rh`, gerando snapshot imutável (`timesheet_closings` + `timesheet_closing_lines`).
 
 ### 4.7 Financeiro, Contratos, Insumos & Compras (`financeiro`)
-- **Contratos & Extras:** modelos reutilizáveis (`contract_templates`), contratos (`resident_contracts`) e extras avulso (`resident_charges`).
-- **Faturação imutável:** valores em cêntimos (`BIGINT`), IVA em pontos base (`INTEGER`), numeração sequencial por série/ano/lar, `InternalFiscalAdapter` preparado para AT/SAF-T.
+- **Contratos, Recorrentes & Extras:** modelos reutilizáveis (`contract_templates`), contratos (`resident_contracts`), cobranças recorrentes por utente (`resident_recurring_charges`, pausa/reativação sem `DELETE`) e extras avulso (`resident_charges`).
+- **Faturação imutável:** 3 sub-abas (`A faturar`, `Faturas emitidas`, `Extras e recorrentes`) com pré-visualização e emissão agrupada por utente (mensalidade base + recorrentes + extras selecionáveis em transação única). Valores em cêntimos (`BIGINT`), IVA em pontos base (`INTEGER`), numeração sequencial por série/ano/lar, `InternalFiscalAdapter` preparado para AT/SAF-T.
 - **Stock Geral e de Utentes:** `supply_items` (`usage_scope`: `interno`, `utente`, `misto`) + `stock_movements` (inclui `saida_utente`). Inventário individual (`resident_inventory` + `resident_inventory_movements`) com propriedade `familia`, `farmacia_utente` ou `farmacia_lar`.
-- **Compras em 2 etapas:** `purchase_requests` → `supplier_bills` com entrada em stock e custo médio ponderado numa única transação.
+- **Compras & Serviços:** unifica fornecedores/prestadores categorizados, `purchase_requests` → `supplier_bills` (com categoria explícita e entrada em stock/custo médio ponderado quando aplicável), faturas de manutenção e despesas diretas/fixas (`energia`, `agua`, `servicos`, etc.) sem pedido prévio.
 
 ### 4.8 Tickets Internos (`tickets`)
 - **Coordenação multi-setor:** templates (`ticket_templates`), sub-tarefas obrigatórias/opcionais por setor (`ticket_subtasks`), comentários gerais ou restritos ao setor (`ticket_comments`).

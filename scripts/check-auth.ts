@@ -32,10 +32,10 @@ try {
 } catch (error) {
   weakBlocked = error instanceof HttpError && error.status === 400
 }
-if (!weakBlocked) throw new Error('senha fraca devia ser recusada')
+if (!weakBlocked) throw new Error('palavra-passe fraca devia ser recusada')
 const hashed = await hashPassword('Forte!2026')
 if (!(await verifyPassword('Forte!2026', hashed.password_hash, hashed.password_salt))) {
-  throw new Error('scrypt não verificou a senha boa')
+  throw new Error('scrypt não verificou a palavra-passe boa')
 }
 
 const admin = await getPool().query<{ password_hash: string | null }>(
@@ -51,7 +51,7 @@ if (!admin.rows[0]?.password_hash) {
   } catch (error) {
     weakLink = error instanceof HttpError && error.status === 400
   }
-  if (!weakLink) throw new Error('o link devia recusar senha fraca')
+  if (!weakLink) throw new Error('a ligação devia recusar palavra-passe fraca')
   const password = `Aa1!${randomBytes(9).toString('base64url')}`
   await consumePasswordLink(token, password)
   writeFileSync('/tmp/geras-admin-password', password, { mode: 0o600 })
@@ -151,7 +151,7 @@ try {
       detail = error instanceof Error ? error.message : String(error)
     }
     if (status !== 401) {
-      throw new Error(`falha de senha devia ser 401, veio ${status} ${detail}`)
+      throw new Error(`falha de palavra-passe devia ser 401, veio ${status} ${detail}`)
     }
   }
   let locked = 0

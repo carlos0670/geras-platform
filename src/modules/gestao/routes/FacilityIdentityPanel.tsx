@@ -173,7 +173,7 @@ export function FacilityIdentityPanel() {
               onChange={(event) => setDraft({ ...draft, invoiceSeriesPrefix: event.target.value.toUpperCase() })}
             />
             <Field label="Telefone" name="phone" value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
-            <Field label="Email" name="email" type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
+            <Field label="E-mail" name="email" type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
             <Field
               label="Data de arranque"
               name="launchOn"

@@ -22,7 +22,7 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'rececao.visit.manage': 'Aprovar, recusar e registar visitas sem marcação',
   'rececao.family.communicate': 'Enviar mensagens e relatórios à família',
   'estrutura.floors.view': 'Ver o mapa de pisos, quartos e ocupação',
-  'estrutura.equipment.manage': 'Cadastrar e editar equipamentos do lar',
+  'estrutura.equipment.manage': 'Criar e editar equipamentos do lar',
   'maintenance.order.create': 'Reportar uma avaria e abrir uma ordem de manutenção',
   'maintenance.order.manage': 'Assumir, executar e concluir ordens de manutenção',
   'rh.staff.view': 'Consultar a lista e as fichas de colaboradores',
@@ -44,7 +44,7 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'financeiro.whatsapp.notify': 'Enviar aviso de fatura ou atraso',
   'financeiro.stock.view': 'Consultar o catálogo e os saldos de stock',
   'financeiro.stock.consume': 'Registar a saída de insumos',
-  'financeiro.stock.manage': 'Cadastrar itens de stock, mínimos e acertos',
+  'financeiro.stock.manage': 'Registar itens de stock, mínimos e acertos',
   'financeiro.purchase.request': 'Criar pedidos de compra de insumos',
   'financeiro.purchase.approve': 'Aprovar ou rejeitar pedidos de compra',
   'financeiro.bill.manage': 'Registar faturas de fornecedores, entrada de stock e pagamentos',
@@ -56,12 +56,12 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'config.rbac.manage': 'Gerir perfis e quem aprova horas extra',
   'config.devices.manage': 'Autorizar ou recusar aparelhos de campo e de ponto',
   'config.integrations.manage': 'Configurar pagamentos, faturação fiscal e mensagens',
-  'config.audit.view': 'Consultar a trilha de auditoria',
+  'config.audit.view': 'Consultar o registo de auditoria',
   'tickets.create': 'Abrir novos tickets internos e de coordenação',
   'tickets.own_sector.view': 'Ver a fila de tickets e sub-tarefas do próprio setor',
   'tickets.own_sector.manage': 'Assumir, comentar e concluir sub-tarefas do próprio setor',
   'tickets.all.view': 'Ver todos os tickets, setores e indicações do lar',
-  'tickets.admin': 'Gerir templates, cancelar ou confirmar fecho em substituição',
+  'tickets.admin': 'Gerir modelos, cancelar ou confirmar fecho em substituição',
 }
 
 export function permissionLabel(permission: string): string {

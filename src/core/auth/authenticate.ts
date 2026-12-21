@@ -22,7 +22,7 @@ export async function authenticate(
   area: SessionArea,
 ): Promise<{ token: string; tokenHash: string; facilityId: string; staffId: string }> {
   if (area === 'pda') {
-    // ADR-0003: a senha do painel não abre a área pda.
+    // ADR-0001 §3: a palavra-passe do painel não abre a área pda.
     throw new HttpError(403, 'área recusada')
   }
 

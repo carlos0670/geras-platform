@@ -34,7 +34,7 @@ test('ADR-0005: cêntimos, basis points e cifra sem claro', () => {
   assert.match(initial, /unit_cost_cents\s+BIGINT NOT NULL DEFAULT 0/)
   assert.equal(initial.includes('FLOAT'), false)
   assert.equal(initial.includes('DOUBLE'), false)
-  assert.equal(/DELETE\s+FROM\s+(stock_movements|resident_inventory_movements|resident_charges|supplier_bills)/i.test(initial), false)
+  assert.equal(/DELETE\s+FROM\s+(stock_movements|resident_inventory_movements|resident_charges|resident_recurring_charges|supplier_bills)/i.test(initial), false)
   const imports = readFileSync(new URL(import.meta.url), 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('import '))

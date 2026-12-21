@@ -91,3 +91,51 @@ export function monthLabel(month: number): string {
   const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
   return names[month - 1] ?? ''
 }
+
+export function fullMonthLabel(year: number, month: number): string {
+  const names = [
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ]
+  return `${names[month - 1] ?? ''} ${year}`
+}
+
+export function stayRegimeLabel(regime: 'permanente' | 'centro_dia' | 'fim_de_semana'): string {
+  if (regime === 'centro_dia') return 'Centro de dia'
+  if (regime === 'fim_de_semana') return 'Fim de semana'
+  return 'Permanente'
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  insumos: 'Insumos',
+  clinico: 'Clínico',
+  higiene: 'Higiene',
+  limpeza: 'Limpeza',
+  alimentacao: 'Alimentação',
+  servicos: 'Serviços',
+  manutencao: 'Manutenção',
+  energia: 'Energia',
+  agua: 'Água',
+  outros: 'Outros',
+}
+
+export function categoryLabel(category: string | null | undefined): string {
+  if (!category) return 'Outros'
+  return CATEGORY_LABEL[category] ?? category
+}
+
+export function billOriginLabel(bill: { purchaseRequestId: string | null; maintenanceOrderId: string | null }): string {
+  if (bill.purchaseRequestId) return 'Pedido de compra'
+  if (bill.maintenanceOrderId) return 'Ordem de manutenção'
+  return 'Despesa direta'
+}

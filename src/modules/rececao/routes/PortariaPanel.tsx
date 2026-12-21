@@ -8,7 +8,7 @@ import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge, type StatusTone } from '../../../ui/StatusBadge.tsx'
 import type { DirectoryPerson, GateBoard, GateLine, GateStaffMember, ScheduleShiftCode, WaitingVisit } from '../schemas.ts'
-import { todayLisbon } from '../rules.ts'
+import { currentLisbonTime, todayLisbon } from '../rules.ts'
 import { formatPtDateTime, formatPtTime, lisbonDayFromIso, longDayPt, shiftIsoDate } from './display-units.ts'
 import { FormStack } from './fields.tsx'
 import { kindLabel, personLabel, scheduleLabel, scheduleShiftGroup } from './labels.ts'
@@ -422,6 +422,9 @@ export function PortariaPanel() {
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>('todos')
   const [staffQuery, setStaffQuery] = useState('')
   const [staffNote, setStaffNote] = useState('')
+  const [staffTime, setStaffTime] = useState(() => currentLisbonTime())
+  const [staffTimeEdited, setStaffTimeEdited] = useState(false)
+  const [staffManualReason, setStaffManualReason] = useState('')
   const [staffSuggestOpen, setStaffSuggestOpen] = useState(false)
   const [residentQuery, setResidentQuery] = useState('')
   const [residentNote, setResidentNote] = useState('')
@@ -447,8 +450,15 @@ export function PortariaPanel() {
     }
   }, [day, load])
 
+  function resetStaffTime() {
+    setStaffTime(currentLisbonTime())
+    setStaffTimeEdited(false)
+    setStaffManualReason('')
+  }
+
   function goTo(next: string) {
     setStaffQuery('')
+    resetStaffTime()
     setResidentQuery('')
     setVisitQuery('')
     setStaffSuggestOpen(false)
@@ -458,8 +468,20 @@ export function PortariaPanel() {
     setDay(next)
   }
 
-  function commit(op: Suggestion['op'], targetId: string, success: string, rawNote = '') {
+  function commit(
+    op: Suggestion['op'],
+    targetId: string,
+    success: string,
+    rawNote = '',
+    manualOverride?: { time?: string; reason?: string },
+  ) {
     if (busy.current) return
+    const manualTime = manualOverride?.time?.trim() || undefined
+    const manualReason = manualOverride?.reason?.trim() || undefined
+    if (manualTime && !manualReason) {
+      setNotice({ tone: 'danger', text: 'Indique a justificação para a hora manual.' })
+      return
+    }
     busy.current = true
     setPending(true)
     setNotice(null)
@@ -471,6 +493,7 @@ export function PortariaPanel() {
       }
       setStaffQuery('')
       setStaffNote('')
+      resetStaffTime()
       setResidentQuery('')
       setResidentNote('')
       setVisitQuery('')
@@ -497,11 +520,22 @@ export function PortariaPanel() {
       setPending(false)
     }
     if (op === 'close') {
-      void closePass({ data: { passId: targetId } }).then(apply).finally(finish)
+      void closePass({
+        data: {
+          passId: targetId,
+          ...(manualTime ? { manualTime, manualReason } : {}),
+        },
+      }).then(apply).finally(finish)
       return
     }
     if (op === 'open-staff') {
-      void openStaff({ data: { staffId: targetId, note: noteText } }).then(apply).finally(finish)
+      void openStaff({
+        data: {
+          staffId: targetId,
+          note: noteText,
+          ...(manualTime ? { manualTime, manualReason } : {}),
+        },
+      }).then(apply).finally(finish)
       return
     }
     if (op === 'open-resident') {
@@ -601,7 +635,7 @@ export function PortariaPanel() {
       key: 'estado',
       header: 'Estado',
       cell: (row) => {
-        if (!row.pass) return <StatusBadge tone="neutral">Aguardando</StatusBadge>
+        if (!row.pass) return <StatusBadge tone="neutral">A aguardar</StatusBadge>
         const state = stateOf(row.pass, row.isOut)
         return (
           <span className="inline-flex flex-wrap items-center gap-2">
@@ -616,9 +650,15 @@ export function PortariaPanel() {
       header: '',
       cell: (row) => {
         if (day !== today) return null
+        const manualArg = staffTimeEdited && staffTime ? { time: staffTime, reason: staffManualReason } : undefined
         if (row.openPass) {
           return (
-            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => commit('close', row.openPass!.id, 'Passagem fechada.')}>
+            <Btn
+              size="sm"
+              tone="neutral"
+              disabled={pending}
+              onClick={() => commit('close', row.openPass!.id, 'Passagem fechada.', '', manualArg)}
+            >
               Fechar
             </Btn>
           )
@@ -629,7 +669,7 @@ export function PortariaPanel() {
               size="sm"
               tone={row.scheduledToWork ? 'primary' : 'neutral'}
               disabled={pending}
-              onClick={() => commit('open-staff', row.staffId!, 'Passagem aberta.', staffNote)}
+              onClick={() => commit('open-staff', row.staffId!, 'Passagem aberta.', staffNote, manualArg)}
             >
               Entrar
             </Btn>
@@ -842,25 +882,82 @@ export function PortariaPanel() {
               </div>
             </div>
             {day === today ? (
-              <SectionSearch
-                inputId="portaria-pesquisa-colaborador"
-                listboxId="portaria-sugestoes-colaborador"
-                label="Pesquisar colaborador (inclui fora da escala)"
-                placeholder="Nome do colaborador"
-                query={staffQuery}
-                note={staffNote}
-                open={staffSuggestOpen}
-                pending={pending}
-                suggestions={staffSuggestions}
-                onQueryChange={(value) => {
-                  setStaffQuery(value)
-                  setStaffSuggestOpen(true)
-                }}
-                onNoteChange={setStaffNote}
-                onFocus={() => setStaffSuggestOpen(true)}
-                onClose={() => setStaffSuggestOpen(false)}
-                onCommit={(item) => commit(item.op, item.targetId, item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.', staffNote)}
-              />
+              <div className="flex flex-col gap-3">
+                <SectionSearch
+                  inputId="portaria-pesquisa-colaborador"
+                  listboxId="portaria-sugestoes-colaborador"
+                  label="Pesquisar colaborador (inclui fora da escala)"
+                  placeholder="Nome do colaborador"
+                  query={staffQuery}
+                  note={staffNote}
+                  open={staffSuggestOpen}
+                  pending={pending}
+                  suggestions={staffSuggestions}
+                  onQueryChange={(value) => {
+                    setStaffQuery(value)
+                    setStaffSuggestOpen(true)
+                  }}
+                  onNoteChange={setStaffNote}
+                  onFocus={() => setStaffSuggestOpen(true)}
+                  onClose={() => setStaffSuggestOpen(false)}
+                  onCommit={(item) =>
+                    commit(
+                      item.op,
+                      item.targetId,
+                      item.op === 'close' ? 'Passagem fechada.' : 'Passagem aberta.',
+                      staffNote,
+                      staffTimeEdited && staffTime ? { time: staffTime, reason: staffManualReason } : undefined,
+                    )
+                  }
+                />
+                <div className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-sand-muted p-3">
+                  <div className="w-36">
+                    <Field
+                      id="portaria-hora-colaborador"
+                      label="Hora entrada / saída"
+                      type="time"
+                      size="sm"
+                      className="tabular-nums"
+                      value={staffTime}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        setStaffTime(value)
+                        const isDifferent = value !== '' && value !== currentLisbonTime()
+                        setStaffTimeEdited(isDifferent)
+                        if (!isDifferent) setStaffManualReason('')
+                      }}
+                    />
+                  </div>
+                  {staffTimeEdited ? (
+                    <>
+                      <div className="min-w-60 flex-1">
+                        <Field
+                          id="portaria-justificacao-manual"
+                          label="Justificação da hora manual"
+                          size="sm"
+                          maxLength={300}
+                          required
+                          placeholder="Motivo do registo com hora diferente da atual"
+                          value={staffManualReason}
+                          onChange={(event) => setStaffManualReason(event.target.value)}
+                        />
+                      </div>
+                      <Btn size="sm" tone="neutral" onClick={resetStaffTime}>
+                        Usar hora atual
+                      </Btn>
+                    </>
+                  ) : (
+                    <p className="pb-1.5 text-xs text-mist">
+                      Pré-preenchida com a hora atual. Altere apenas se precisar de registar uma hora manual.
+                    </p>
+                  )}
+                </div>
+                {staffTimeEdited ? (
+                  <Notice tone="warn">
+                    Hora alterada manualmente — o registo ficará pendente de aprovação do RH.
+                  </Notice>
+                ) : null}
+              </div>
             ) : null}
             {staffRows.length > 0 ? (
               <DataTable columns={staffColumns} rows={staffRows} density="compact" />

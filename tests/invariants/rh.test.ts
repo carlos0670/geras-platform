@@ -12,6 +12,7 @@ import { eurosToCents, formatEuros, formatIsoDate } from '../../src/modules/rh/r
 import { businessDays, classifyWorkedMinutes, computePayrollWindow, detectOvertime, estimateCostCents, lisbonWallToUtc, manualCellCodes, plannedMinutes } from '../../src/modules/rh/rules.ts'
 import {
   addTimesheetAdjustment,
+  approveAttendance,
   approveVacation,
   closeTimesheet,
   confirmShiftSwap,
@@ -24,6 +25,7 @@ import {
   acceptShiftSwap,
   readAttendance,
   readScale,
+  readStaffAttendanceSheet,
   recordAttendanceForTenant,
   recordManualAttendance,
   requestVacation,
@@ -659,3 +661,117 @@ test('ADR-0007: 12 h sem extra, 4 h com 120 extra e 6 h respeita a duração', a
     await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, session.session.id])
   }
 })
+
+test('ADR-0001 §5: folha de presença A4 vertical, pesquisa/filtros, seletor da escala e aprovação de ponto', async () => {
+  const staffPanel = source('src/modules/rh/routes/StaffPanel.tsx')
+  const scalePanel = source('src/modules/rh/routes/ScalePanel.tsx')
+  const attendancePanel = source('src/modules/rh/routes/AttendancePanel.tsx')
+
+  assert.match(staffPanel, /Folha de Presença/)
+  assert.match(staffPanel, /PrintMasthead/)
+  assert.match(staffPanel, /PortraitSheetPrintStyle/)
+  assert.match(staffPanel, /PortraitSignatures/)
+  assert.match(staffPanel, /<search/)
+  assert.match(staffPanel, /Turno padrão/)
+  assert.match(staffPanel, /Duração do turno/)
+  assert.match(staffPanel, /4 h/)
+  assert.match(staffPanel, /12 h/)
+  assert.match(staffPanel, /eurosToCents/)
+  assert.match(staffPanel, /formatEuros/)
+  assert.equal(staffPanel.includes('parseFloat'), false)
+  assert.equal(/rh\.[a-z]/.test(staffPanel), false)
+
+  assert.match(scalePanel, /ChevronLeft/)
+  assert.match(scalePanel, /ChevronRight/)
+  assert.equal(scalePanel.includes('type="month"'), false)
+  assert.equal(scalePanel.includes('parseFloat'), false)
+  assert.equal(/rh\.[a-z]/.test(scalePanel), false)
+
+  assert.match(attendancePanel, /approveAttendanceFn/)
+  assert.match(attendancePanel, /rectifyAttendanceFn/)
+  assert.match(attendancePanel, /Pendente RH/)
+  assert.match(attendancePanel, /Ajustar/)
+  assert.equal(attendancePanel.includes('parseFloat'), false)
+  assert.equal(/rh\.[a-z]/.test(attendancePanel), false)
+
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  const session = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+  let staffId = ''
+  try {
+    const hired = await saveStaff(session.token, {
+      id: null,
+      roleId: NURSE_ROLE,
+      badgeCode: `FP-${probe}`,
+      fullName: `Folha ${probe}`,
+      taxId: '',
+      socialSecurityId: '',
+      phone: '',
+      email: '',
+      jobTitle: 'Enfermagem',
+      contractType: 'sem_termo',
+      hiredOn: '2026-01-02',
+      defaultShift: 'M',
+      dailyShiftMinutes: 480,
+      vacationLeft: 22,
+      vacationPrevious: 0,
+      baseSalaryCents: null,
+      username: '',
+    })
+    const person = hired.staff.find((item) => item.badgeCode === `FP-${probe}`)
+    assert.ok(person)
+    staffId = person.id
+
+    await editScaleCell(session.token, { year: 2028, month: 5, staffId, workDate: '2028-05-05', cellCode: 'M', reason: '' })
+    const entry = await recordAttendanceForTenant(
+      { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+      {
+        staffId,
+        workDate: '2028-05-05',
+        clockIn: '2028-05-05T07:15:00.000Z',
+        clockOut: '2028-05-05T15:15:00.000Z',
+        originalClockIn: '2028-05-05T07:00:00.000Z',
+        breakMinutes: 0,
+        source: 'portaria',
+        manualReason: 'Picagem manual para folha A4',
+      },
+    )
+    assert.equal(entry.pendingApproval, true)
+
+    const sheet = await readStaffAttendanceSheet(session.token, { staffId, refYear: 2028, refMonth: 5 })
+    assert.equal(sheet.refYear, 2028)
+    assert.equal(sheet.refMonth, 5)
+    assert.equal(sheet.periodStart, '2028-04-21')
+    assert.equal(sheet.periodEnd, '2028-05-20')
+    assert.equal(sheet.staff.badgeCode, `FP-${probe}`)
+    const day = sheet.days.find((row) => row.workDate === '2028-05-05')
+    assert.ok(day)
+    assert.equal(day.plannedCell, 'M')
+    assert.ok(day.originalClockIn)
+    assert.equal(day.approvalStatus, 'pendente_rh')
+    assert.match(day.observations ?? '', /Picagem manual para folha A4/)
+    assert.equal(sheet.totals.daysWorked, 1)
+
+    await approveAttendance(session.token, { attendanceId: entry.attendanceId, note: 'Aprovado no teste' })
+    await assert.rejects(() => approveAttendance(session.token, { attendanceId: entry.attendanceId }), rejected(400))
+    const approvedSheet = await readStaffAttendanceSheet(session.token, { staffId, refYear: 2028, refMonth: 5 })
+    assert.equal(approvedSheet.days.find((row) => row.workDate === '2028-05-05')?.approvalStatus, 'aprovado')
+
+    await assert.rejects(
+      () => readStaffAttendanceSheet(session.token, { staffId: '00000000-0000-4000-8000-000000000099', refYear: 2028, refMonth: 5 }),
+      rejected(400),
+    )
+  } finally {
+    if (staffId) {
+      await pool.query(`DELETE FROM overtime_requests WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM attendance_records WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM scale_revisions WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM scale_months WHERE facility_id = $1 AND year = 2028 AND month = 5`, [FACILITY_ID])
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND entity_id = $2`, [FACILITY_ID, staffId])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, staffId])
+    }
+    await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, session.session.id])
+  }
+})
+

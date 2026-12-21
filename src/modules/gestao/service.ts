@@ -769,6 +769,7 @@ function toExtra(row: ExtraRow): ExtraService {
     defaultCents: centsFromDb(row.default_cents),
     taxRateBps: assertTaxRateBps(row.tax_rate_bps),
     exemptionReason: row.exemption_reason,
+    isRecurringDefault: row.is_recurring_default === true,
     active: row.active,
   }
 }
@@ -793,6 +794,7 @@ function extraAudit(row: ExtraRow) {
     defaultCents: centsFromDb(row.default_cents),
     taxRateBps: assertTaxRateBps(row.tax_rate_bps),
     exemptionReason: row.exemption_reason,
+    isRecurringDefault: row.is_recurring_default === true,
     active: row.active,
   }
 }
@@ -921,7 +923,14 @@ export async function saveExtra(token: string | null, input: unknown): Promise<P
   const defaultCents = assertCents(data.defaultCents)
   const taxRateBps = assertTaxRateBps(data.taxRateBps)
   const exemptionReason = blankToNull(data.exemptionReason)
-  const payload = { name: data.name, defaultCents, taxRateBps, exemptionReason, active: data.active }
+  const payload = {
+    name: data.name,
+    defaultCents,
+    taxRateBps,
+    exemptionReason,
+    isRecurringDefault: data.isRecurringDefault ?? false,
+    active: data.active,
+  }
   try {
     await withTransaction(async (tx) => {
       if (data.id) {

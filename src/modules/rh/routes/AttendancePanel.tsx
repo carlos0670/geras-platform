@@ -13,18 +13,46 @@ import { ABSENCE_LABEL, closingLabel, closingTone, monthLabel, overtimeLabel, ov
 import { PrintMasthead, PrintSignatures, SheetPrintStyle } from './print.tsx'
 import {
   adjustTimesheetFn,
+  approveAttendanceFn,
   closeTimesheetFn,
   decideOvertimeFn,
   loadAttendanceFn,
   confirmMissedFn,
   recordAbsenceFn,
   recordAttendanceFn,
+  rectifyAttendanceFn,
   reviewAbsenceFn,
 } from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 
 const SOURCE_LABEL = { manual: 'Manual', portaria: 'Portaria', ponto_kiosk: 'Quiosque', enfermaria: 'Enfermaria' } as const
+
+function lisbonHHmm(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '08:00'
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Lisbon',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(date)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '00'
+  return `${pick('hour')}:${pick('minute')}`
+}
+
+function lisbonDay(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Lisbon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${pick('year')}-${pick('month')}-${pick('day')}`
+}
 
 export function AttendancePanel({
   manage,
@@ -39,6 +67,8 @@ export function AttendancePanel({
 }) {
   const load = useServerFn(loadAttendanceFn)
   const record = useServerFn(recordAttendanceFn)
+  const approve = useServerFn(approveAttendanceFn)
+  const rectify = useServerFn(rectifyAttendanceFn)
   const decide = useServerFn(decideOvertimeFn)
   const close = useServerFn(closeTimesheetFn)
   const absent = useServerFn(recordAbsenceFn)
@@ -55,6 +85,12 @@ export function AttendancePanel({
   const [endsNextDay, setEndsNextDay] = useState(false)
   const [breakMinutes, setBreakMinutes] = useState('0')
   const [punchReason, setPunchReason] = useState('')
+  const [rectifyTarget, setRectifyTarget] = useState<AttendanceView | null>(null)
+  const [rectifyIn, setRectifyIn] = useState('08:00')
+  const [rectifyOut, setRectifyOut] = useState('')
+  const [rectifyNextDay, setRectifyNextDay] = useState(false)
+  const [rectifyBreak, setRectifyBreak] = useState('0')
+  const [rectifyReason, setRectifyReason] = useState('')
   const [decisionReason, setDecisionReason] = useState('')
   const [notes, setNotes] = useState('')
   const [adjustReason, setAdjustReason] = useState('')
@@ -67,6 +103,15 @@ export function AttendancePanel({
   const [delta, setDelta] = useState('0')
   const [adjustKind, setAdjustKind] = useState<AdjustmentKind>('normal')
 
+  function openRectify(row: AttendanceView) {
+    setRectifyTarget(row)
+    setRectifyIn(lisbonHHmm(row.clockIn))
+    setRectifyOut(row.clockOut ? lisbonHHmm(row.clockOut) : '')
+    setRectifyNextDay(Boolean(row.clockOut && lisbonDay(row.clockOut) > lisbonDay(row.clockIn)))
+    setRectifyBreak(String(row.breakMinutes))
+    setRectifyReason(row.editReason ?? '')
+  }
+
   function apply(result: { ok: true; board: AttendanceBoard } | { ok: false; message: string }, success: string) {
     if (!result.ok) {
       setNotice({ tone: 'danger', text: result.message })
@@ -74,6 +119,7 @@ export function AttendancePanel({
     }
     setBoard(result.board)
     setOpen(false)
+    setRectifyTarget(null)
     setAbsenceOpen(false)
     setAdjustOpen(false)
     setNotice({ tone: 'success', text: success })
@@ -94,17 +140,57 @@ export function AttendancePanel({
     }
   }, [load])
 
+  const pendingApprovals = board ? board.records.filter((row) => row.approvalStatus === 'pendente_rh') : []
+
   const records: Array<DataTableColumn<AttendanceView>> = [
     { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
     { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-    { key: 'entrada', header: 'Entrada', numeric: true, cell: (row) => formatPtDateTime(row.clockIn) },
-    { key: 'saida', header: 'Saída', numeric: true, cell: (row) => (row.clockOut ? formatPtDateTime(row.clockOut) : '—') },
+    {
+      key: 'entrada',
+      header: 'Entrada',
+      numeric: true,
+      cell: (row) => (
+        <span className="flex flex-col tabular-nums">
+          <span>{formatPtDateTime(row.clockIn)}</span>
+          {row.originalClockIn ? (
+            <span className="text-xs text-mist">Orig.: {formatPtDateTime(row.originalClockIn)}</span>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      key: 'saida',
+      header: 'Saída',
+      numeric: true,
+      cell: (row) => (
+        <span className="flex flex-col tabular-nums">
+          <span>{row.clockOut ? formatPtDateTime(row.clockOut) : '—'}</span>
+          {row.originalClockOut ? (
+            <span className="text-xs text-mist">Orig.: {formatPtDateTime(row.originalClockOut)}</span>
+          ) : null}
+        </span>
+      ),
+    },
     { key: 'pausa', header: 'Pausa', align: 'right', numeric: true, cell: (row) => formatMinutes(row.breakMinutes) },
     { key: 'origem', header: 'Origem', cell: (row) => SOURCE_LABEL[row.source] },
     {
       key: 'marca',
-      header: 'Marca',
-      cell: (row) => (row.rectified ? <StatusBadge tone="warn">Retificado</StatusBadge> : '—'),
+      header: 'Estado',
+      cell: (row) => {
+        if (row.approvalStatus === 'pendente_rh') return <StatusBadge tone="warn">Pendente RH</StatusBadge>
+        if (row.rectified) return <StatusBadge tone="warn">Retificado</StatusBadge>
+        return '—'
+      },
+    },
+    {
+      key: 'acoes',
+      header: '',
+      cell: (row) =>
+        manage && board?.closing?.status !== 'fechado' ? (
+          <Btn size="sm" tone="neutral" disabled={pending} onClick={() => openRectify(row)}>
+            Ajustar
+          </Btn>
+        ) : null,
     },
   ]
 
@@ -233,6 +319,83 @@ export function AttendancePanel({
       ) : (
         <p className="text-mist">A carregar o ponto.</p>
       )}
+      {pendingApprovals.length > 0 ? (
+        <section
+          aria-labelledby="ponto-pendente-rh"
+          className="flex flex-col gap-3 rounded-xl border border-warn/40 bg-warn-subtle/40 p-4"
+          data-print-hide
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 id="ponto-pendente-rh" className="text-base font-semibold text-ink">
+                Registos da portaria pendentes de aprovação do RH
+              </h3>
+              <p className="text-xs text-mist">
+                Valide ou ajuste os registos com hora manual antes de fechar a folha do período.
+              </p>
+            </div>
+            <StatusBadge tone="warn">
+              <span className="tabular-nums">{pendingApprovals.length}</span>{' '}
+              {pendingApprovals.length === 1 ? 'pendente' : 'pendentes'}
+            </StatusBadge>
+          </div>
+          <div className="flex flex-col gap-2">
+            {pendingApprovals.map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-sand p-3"
+              >
+                <div className="flex min-w-60 flex-col gap-1 text-sm">
+                  <p className="font-medium text-ink">
+                    {row.staffName}{' '}
+                    <span className="font-normal text-mist tabular-nums">· {formatIsoDate(row.workDate)}</span>
+                  </p>
+                  <p className="text-xs text-ink tabular-nums">
+                    Entrada indicada: <strong>{formatPtDateTime(row.clockIn)}</strong>
+                    {row.originalClockIn ? (
+                      <span className="text-mist"> (sistema: {formatPtDateTime(row.originalClockIn)})</span>
+                    ) : null}
+                  </p>
+                  {row.clockOut || row.originalClockOut ? (
+                    <p className="text-xs text-ink tabular-nums">
+                      Saída indicada: <strong>{row.clockOut ? formatPtDateTime(row.clockOut) : '—'}</strong>
+                      {row.originalClockOut ? (
+                        <span className="text-mist"> (sistema: {formatPtDateTime(row.originalClockOut)})</span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {row.editReason ? (
+                    <p className="text-xs text-mist">
+                      Justificação: <span className="text-ink">{row.editReason}</span>
+                    </p>
+                  ) : null}
+                </div>
+                {manage ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Btn
+                      size="sm"
+                      disabled={pending}
+                      onClick={() => {
+                        setPending(true)
+                        setNotice(null)
+                        void approve({ data: { attendanceId: row.id } })
+                          .then((result) => apply(result, 'Registo de ponto aprovado.'))
+                          .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                          .finally(() => setPending(false))
+                      }}
+                    >
+                      Aprovar
+                    </Btn>
+                    <Btn size="sm" tone="neutral" disabled={pending} onClick={() => openRectify(row)}>
+                      Ajustar / Corrigir
+                    </Btn>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {manage && board && board.absences.some((row) => row.status === 'pendente') ? (
         <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Baixas e justificações pendentes</h3>
@@ -478,6 +641,99 @@ export function AttendancePanel({
               <Field label="Motivo" value={adjustReason} onChange={(event) => setAdjustReason(event.target.value)} />
               <Btn type="submit" disabled={pending}>
                 Lançar
+              </Btn>
+            </FormStack>
+          </form>
+        ) : null}
+      </Sheet>
+      <Sheet
+        open={rectifyTarget !== null}
+        title="Ajustar / Corrigir ponto"
+        side="right"
+        onClose={() => setRectifyTarget(null)}
+      >
+        {rectifyTarget ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              const pause = parseWhole(rectifyBreak, 0, 600)
+              if (pause === null) {
+                setNotice({ tone: 'danger', text: 'a pausa é um número inteiro' })
+                return
+              }
+              if (!rectifyReason.trim()) {
+                setNotice({ tone: 'danger', text: 'indique o motivo do ajuste' })
+                return
+              }
+              setPending(true)
+              setNotice(null)
+              void rectify({
+                data: {
+                  attendanceId: rectifyTarget.id,
+                  clockInTime: rectifyIn,
+                  clockOutTime: rectifyOut || null,
+                  endsNextDay: rectifyNextDay,
+                  breakMinutes: pause,
+                  reason: rectifyReason.trim(),
+                },
+              })
+                .then((result) => apply(result, 'Registo corrigido e aprovado.'))
+                .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                .finally(() => setPending(false))
+            }}
+          >
+            <FormStack>
+              <p className="text-sm font-medium text-ink">
+                {rectifyTarget.staffName}{' '}
+                <span className="font-normal text-mist tabular-nums">· {formatIsoDate(rectifyTarget.workDate)}</span>
+              </p>
+              {rectifyTarget.originalClockIn || rectifyTarget.originalClockOut ? (
+                <Notice tone="warn">
+                  <span className="tabular-nums">
+                    Hora original do sistema:{' '}
+                    {rectifyTarget.originalClockIn ? formatPtDateTime(rectifyTarget.originalClockIn) : '—'}
+                    {rectifyTarget.originalClockOut ? ` → ${formatPtDateTime(rectifyTarget.originalClockOut)}` : ''}
+                  </span>
+                </Notice>
+              ) : null}
+              <Field
+                label="Entrada"
+                type="time"
+                className="tabular-nums"
+                value={rectifyIn}
+                onChange={(event) => setRectifyIn(event.target.value)}
+              />
+              <Field
+                label="Saída"
+                type="time"
+                className="tabular-nums"
+                value={rectifyOut}
+                onChange={(event) => setRectifyOut(event.target.value)}
+              />
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={rectifyNextDay}
+                  onChange={(event) => setRectifyNextDay(event.target.checked)}
+                />
+                Saída no dia seguinte
+              </label>
+              <Field
+                label="Pausa (minutos)"
+                inputMode="numeric"
+                className="tabular-nums"
+                value={rectifyBreak}
+                onChange={(event) => setRectifyBreak(event.target.value)}
+              />
+              <Field
+                label="Motivo do ajuste"
+                required
+                maxLength={300}
+                value={rectifyReason}
+                onChange={(event) => setRectifyReason(event.target.value)}
+              />
+              <Btn type="submit" disabled={pending}>
+                Guardar e aprovar
               </Btn>
             </FormStack>
           </form>

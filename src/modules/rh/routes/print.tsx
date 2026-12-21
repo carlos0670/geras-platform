@@ -30,12 +30,35 @@ export function SheetPrintStyle() {
   return <style>{`@media print { @page { size: A4; margin: 12mm; } ${HIDE} }`}</style>
 }
 
-export function PrintMasthead({ home, compact = false }: { home: HomeHeading | null; compact?: boolean }) {
+export function PortraitSheetPrintStyle() {
+  return (
+    <style>{`@media print { @page { size: A4 portrait; margin: 10mm; } ${HIDE}
+      * { print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
+      .attendance-a4-sheet { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+      .attendance-a4-sheet table { width: 100% !important; border-collapse: collapse !important; font-size: 9px !important; line-height: 1.25 !important; }
+      .attendance-a4-sheet th, .attendance-a4-sheet td { padding: 3px 5px !important; }
+      .attendance-a4-sheet thead { display: table-header-group; }
+      .attendance-a4-sheet tr { break-inside: avoid; page-break-inside: avoid; }
+      .attendance-print-signatures { break-inside: avoid; page-break-inside: avoid; }
+    }`}</style>
+  )
+}
+
+export function PrintMasthead({
+  home,
+  compact = false,
+  alwaysShow = false,
+}: {
+  home: HomeHeading | null
+  compact?: boolean
+  alwaysShow?: boolean
+}) {
   const name = home?.name.trim() || 'Lar'
   const nif = home?.taxId?.trim()
+  const display = alwaysShow ? 'flex' : 'hidden print:flex'
   if (compact) {
     return (
-      <div className="mb-1 hidden items-center gap-2 print:flex">
+      <div className={`mb-1 ${display} items-center gap-2`}>
         {home?.logoUrl ? (
           <img src={home.logoUrl} alt="" className="h-7 w-7 object-contain" />
         ) : (
@@ -49,7 +72,7 @@ export function PrintMasthead({ home, compact = false }: { home: HomeHeading | n
     )
   }
   return (
-    <div className="mb-4 hidden items-center gap-3 print:flex">
+    <div className={`mb-4 ${display} items-center gap-3`}>
       {home?.logoUrl ? (
         <img src={home.logoUrl} alt="" className="h-12 w-12 object-contain" />
       ) : (
@@ -64,6 +87,7 @@ export function PrintMasthead({ home, compact = false }: { home: HomeHeading | n
 }
 
 const SIGNATURES = ['Coordenação', 'Direção técnica', 'Conferido']
+const PORTRAIT_SIGNATURES = ['Colaborador', 'Direção / RH']
 
 export function PrintSignatures({ compact = false }: { compact?: boolean }) {
   if (compact) {
@@ -81,6 +105,18 @@ export function PrintSignatures({ compact = false }: { compact?: boolean }) {
     <div className="scale-print-signatures mt-10 hidden grid-cols-3 gap-8 print:grid">
       {SIGNATURES.map((role) => (
         <div key={role} className="border-t border-ink pt-2 text-sm text-ink">
+          {role}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function PortraitSignatures() {
+  return (
+    <div className="attendance-print-signatures mt-10 grid grid-cols-2 gap-12 pt-4">
+      {PORTRAIT_SIGNATURES.map((role) => (
+        <div key={role} className="border-t border-ink pt-2 text-center text-xs text-ink">
           {role}
         </div>
       ))}

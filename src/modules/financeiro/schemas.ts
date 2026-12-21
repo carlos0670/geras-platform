@@ -19,6 +19,7 @@ export const lineKinds = ['mensalidade', 'extra', 'acerto'] as const
 export const chargeStatuses = ['pendente', 'faturado', 'cancelado'] as const
 export const paymentMethods = ['transferencia', 'mbway', 'multibanco', 'numerario', 'debito_direto', 'cartao'] as const
 export const supplyCategories = ['clinico', 'higiene', 'limpeza', 'alimentacao', 'manutencao', 'outros'] as const
+export const supplierCategories = ['insumos', 'clinico', 'higiene', 'limpeza', 'alimentacao', 'servicos', 'manutencao', 'energia', 'agua', 'outros'] as const
 export const purchaseStatuses = ['rascunho', 'pendente_aprovacao', 'aprovado', 'rejeitado', 'faturado', 'cancelado'] as const
 export const billCategories = ['insumos', 'manutencao', 'energia', 'agua', 'servicos', 'outros'] as const
 export const billStatuses = ['aberta', 'paga_parcial', 'paga', 'atrasada', 'anulada'] as const
@@ -38,6 +39,7 @@ export const invoiceStatusSchema = z.enum(invoiceStatuses)
 export const purchaseStatusSchema = z.enum(purchaseStatuses)
 export const paymentMethodSchema = z.enum(paymentMethods)
 export const supplyCategorySchema = z.enum(supplyCategories)
+export const supplierCategorySchema = z.enum(supplierCategories)
 export const billCategorySchema = z.enum(billCategories)
 export const billStatusSchema = z.enum(billStatuses)
 
@@ -49,6 +51,7 @@ export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>
 export type PurchaseStatus = z.infer<typeof purchaseStatusSchema>
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>
 export type SupplyCategory = z.infer<typeof supplyCategorySchema>
+export type SupplierCategory = z.infer<typeof supplierCategorySchema>
 export type BillCategory = z.infer<typeof billCategorySchema>
 export type BillStatus = z.infer<typeof billStatusSchema>
 export type InvoiceDocType = (typeof invoiceDocTypes)[number]
@@ -207,6 +210,52 @@ export const registerBillSchema = z.strictObject({
   invoiceNumber: z.string().trim().min(1).max(40),
   issuedOn: isoDate,
   dueOn: isoDate,
+  category: billCategorySchema.optional(),
+})
+
+export const registerDirectBillSchema = z.strictObject({
+  supplierId: uuidSchema,
+  category: billCategorySchema,
+  invoiceNumber: z.string().trim().min(1).max(40),
+  issuedOn: isoDate,
+  dueOn: isoDate,
+  totalCents: centsSchema,
+  notes: noteSchema.optional(),
+})
+
+export const saveRecurringChargeSchema = z.strictObject({
+  id: uuidSchema.nullable().optional(),
+  residentId: uuidSchema,
+  catalogItemId: uuidSchema.nullable(),
+  description: nameSchema,
+  quantityMilli: milliSchema,
+  unitCents: centsSchema,
+  taxRateBps: bpsSchema,
+  exemptionReason: z.string().trim().max(200),
+  startsOn: isoDate,
+  endsOn: optionalDate,
+})
+
+export const toggleRecurringChargeSchema = z.strictObject({
+  recurringChargeId: uuidSchema,
+  active: z.boolean(),
+  endsOn: optionalDate.optional(),
+})
+
+export const previewResidentInvoiceSchema = z.strictObject({
+  residentId: uuidSchema,
+  refYear: z.number().int().min(2000).max(2100),
+  refMonth: z.number().int().min(1).max(12),
+})
+
+export const createResidentInvoiceSchema = z.strictObject({
+  residentId: uuidSchema,
+  refYear: z.number().int().min(2000).max(2100),
+  refMonth: z.number().int().min(1).max(12),
+  includeBase: z.boolean(),
+  recurringChargeIds: z.array(uuidSchema),
+  chargeIds: z.array(uuidSchema),
+  mode: z.enum(['rascunho', 'emitida']),
 })
 
 export const payBillSchema = z.strictObject({
@@ -281,6 +330,7 @@ export type ContractBoard = {
 
 export type ChargeLine = {
   id: string
+  residentId: string
   residentName: string
   description: string
   chargeDate: string
@@ -291,9 +341,62 @@ export type ChargeLine = {
   status: ChargeStatus
 }
 
+export type RecurringChargeLine = {
+  id: string
+  residentId: string
+  residentName: string
+  catalogItemId: string | null
+  description: string
+  quantityMilli: number
+  unitCents: number
+  taxRateBps: number
+  exemptionReason: string | null
+  totalCents: number
+  startsOn: string
+  endsOn: string | null
+  active: boolean
+}
+
+export type InvoicePreviewLine = {
+  id: string
+  description: string
+  quantityMilli: number
+  unitCents: number
+  taxRateBps: number
+  exemptionReason: string | null
+  netCents: number
+  taxCents: number
+  totalCents: number
+}
+
+export type InvoicePreview = {
+  residentId: string
+  residentName: string
+  stayRegime: 'permanente' | 'centro_dia' | 'fim_de_semana'
+  responsible: { name: string; taxId: string | null; billingAddress: string | null } | null
+  refYear: number
+  refMonth: number
+  dueOn: string
+  hasActiveContract: boolean
+  alreadyInvoicedBase: boolean
+  baseItem: {
+    contractId: string
+    description: string
+    unitCents: number
+    taxRateBps: number
+    exemptionReason: string | null
+    netCents: number
+    taxCents: number
+    totalCents: number
+  } | null
+  recurringItems: InvoicePreviewLine[]
+  extraItems: Array<InvoicePreviewLine & { chargeDate: string }>
+}
+
 export type InvoiceView = {
   id: string
   number: string | null
+  residentId: string
   residentName: string
   familyName: string
   docType: InvoiceDocType
@@ -308,13 +411,21 @@ export type InvoiceView = {
   status: InvoiceStatus
   taxRateBps: number | null
   phone: string | null
+  hasBaseLine: boolean
 }
 
 export type BillingContract = {
   id: string
+  residentId: string
   residentName: string
+  startsOn: string
+  endsOn: string | null
+  dueDay: number
+  billingTiming: BillingTiming
+  midMonthRule: MidMonthRule
   monthlyCents: number
   taxRateBps: number
+  exemptionReason: string | null
   status: ContractStatus
 }
 
@@ -323,14 +434,24 @@ export type CatalogExtra = {
   name: string
   defaultCents: number
   taxRateBps: number
+  exemptionReason: string | null
+  isRecurringDefault: boolean
+}
+
+export type BillingResident = {
+  id: string
+  name: string
+  stayRegime: 'permanente' | 'centro_dia' | 'fim_de_semana'
+  financialResponsibleName: string | null
 }
 
 export type BillingBoard = {
   contracts: BillingContract[]
   charges: ChargeLine[]
+  recurringCharges: RecurringChargeLine[]
   invoices: InvoiceView[]
   extras: CatalogExtra[]
-  residents: Array<{ id: string; name: string }>
+  residents: BillingResident[]
 }
 
 export type UsageScope = (typeof usageScopes)[number]
@@ -397,6 +518,8 @@ export type PurchaseLine = {
 export type BillLine = {
   id: string
   supplierName: string
+  purchaseRequestId: string | null
+  maintenanceOrderId: string | null
   invoiceNumber: string
   issuedOn: string
   dueOn: string
@@ -406,8 +529,17 @@ export type BillLine = {
   category: string
 }
 
+export type SupplierLine = {
+  id: string
+  name: string
+  taxId: string | null
+  phone: string | null
+  email: string | null
+  category: string | null
+}
+
 export type PurchaseBoard = {
-  suppliers: Array<{ id: string; name: string }>
+  suppliers: SupplierLine[]
   items: Array<{ id: string; name: string }>
   requests: PurchaseLine[]
   bills: BillLine[]

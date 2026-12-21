@@ -30,6 +30,7 @@ type Editor =
       defaultEuros: string
       taxPercent: string
       exemptionReason: string
+      isRecurringDefault: boolean
       active: 'sim' | 'nao'
     }
 
@@ -248,7 +249,7 @@ export function PricingPanel() {
           <Btn
             type="button"
             disabled={pending}
-            onClick={() => open({ kind: 'extra', id: null, name: '', defaultEuros: '', taxPercent: '0%', exemptionReason: '', active: 'sim' })}
+            onClick={() => open({ kind: 'extra', id: null, name: '', defaultEuros: '', taxPercent: '0%', exemptionReason: '', isRecurringDefault: false, active: 'sim' })}
           >
             Novo extra
           </Btn>
@@ -272,6 +273,16 @@ export function PricingPanel() {
               cell: (row: ExtraService) => formatPercent(row.taxRateBps),
             },
             { key: 'exemption', header: 'Isenção', cell: (row: ExtraService) => row.exemptionReason ?? '—' },
+            {
+              key: 'recurring',
+              header: 'Tipo',
+              cell: (row: ExtraService) =>
+                row.isRecurringDefault ? (
+                  <StatusBadge tone="brand">Recorrente</StatusBadge>
+                ) : (
+                  <StatusBadge tone="neutral">Avulso</StatusBadge>
+                ),
+            },
             { key: 'active', header: 'Estado', cell: (row: ExtraService) => <ActiveBadge active={row.active} /> },
             {
               key: 'actions',
@@ -291,6 +302,7 @@ export function PricingPanel() {
                       defaultEuros: formatEuros(row.defaultCents),
                       taxPercent: formatPercent(row.taxRateBps),
                       exemptionReason: row.exemptionReason ?? '',
+                      isRecurringDefault: row.isRecurringDefault,
                       active: row.active ? 'sim' : 'nao',
                     })
                   }
@@ -448,6 +460,7 @@ export function PricingPanel() {
                       defaultCents,
                       taxRateBps,
                       exemptionReason: current.exemptionReason,
+                      isRecurringDefault: current.isRecurringDefault,
                       active: current.active === 'sim',
                     },
                   }),
@@ -484,6 +497,14 @@ export function PricingPanel() {
               value={editor.exemptionReason}
               onChange={(event) => open({ ...editor, exemptionReason: event.target.value })}
             />
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={editor.isRecurringDefault}
+                onChange={(event) => open({ ...editor, isRecurringDefault: event.target.checked })}
+              />
+              Recorrente por omissão (sugestão mensal)
+            </label>
             <Choice label="Estado" name="extraActive" value={editor.active} onChange={(value) => open({ ...editor, active: value === 'nao' ? 'nao' : 'sim' })}>
               <option value="sim">Ativo</option>
               <option value="nao">Inativo</option>

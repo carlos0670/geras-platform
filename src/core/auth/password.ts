@@ -5,7 +5,7 @@ const PASSWORD_POLICY = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$
 
 export function assertPasswordPolicy(password: string): void {
   if (!PASSWORD_POLICY.test(password)) {
-    throw new HttpError(400, 'senha fraca')
+    throw new HttpError(400, 'palavra-passe fraca')
   }
 }
 

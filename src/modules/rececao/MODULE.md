@@ -16,7 +16,7 @@ No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três s
 `visits`, `gate_passes`, `family_messages`, `whatsapp_outbox`. `webhook_inbound_queue` continua deste módulo e ainda não tem handler HTTP.
 
 ## 4. Contrato Público (`service.ts`)
-- `readGate` / `openStaffGate` / `openResidentGate` / `openVisitGate` / `closeGate` — folha do dia
+- `readGate` / `openStaffGate` / `openResidentGate` / `openVisitGate` / `closeGate` — folha do dia (entrada/saída de colaborador aceita `manualTime` `HH:mm` e `manualReason` obrigatória quando difere da hora atual)
 - `readVisits` / `requestVisit` / `approveVisit` / `refuseVisit` / `cancelVisit` / `registerWalkIn` — visitas e entrada sem marcação
 - `readFamilyChannel` / `sendFamilyMessage` — canal e relatório
 - `enqueueInvoiceNotice` — caixa de saída do aviso de fatura, chamada pelo financeiro depois de `financeiro.whatsapp.notify`
@@ -25,7 +25,7 @@ No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três s
 - `clinica.listResidentsForTenant` / `clinica.readResidentFileForTenant` — utentes e familiares do lar, sem permissão de clínica na chamada
 - `rh.listStaffForTenant` — colaboradores ativos, sem vencimento e sem `rh.staff.view`
 - `rh.readDayScaleForTenant` — escala diária dos colaboradores (`scale_cells`) do lar
-- `rh.recordAttendanceForTenant` — ponto de entrada e saída com origem `portaria` e sinalização automática de entrada fora da escala, depois de `rececao.portaria.manage`
+- `rh.recordAttendanceForTenant` — ponto de entrada e saída com origem `portaria`, preservação da hora real do sistema (`original_clock_in`/`original_clock_out`), marcação `pendente_rh` para ajustes manuais e sinalização automática de entrada fora da escala, depois de `rececao.portaria.manage`
 
 ## 6. Permissões Atómicas Utilizadas
 `rececao.portaria.manage`, `rececao.visit.view`, `rececao.visit.manage`, `rececao.family.communicate`.
@@ -36,6 +36,7 @@ No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três s
 - Não há SQL às tabelas da clínica, do RH ou da gestão. A portaria não usa leituras `read*(token)` que exigem `config.*`.
 - Pedido segue para aprovado, recusado ou cancelado. Aprovado segue para entrada ou cancelado. Entrada segue para saída.
 - Fechar a passagem do colaborador fecha o ponto. O RH exige pelo menos um minuto entre entrada e saída; se o ponto falha, a passagem reabre.
+- Alterar manualmente a hora de entrada/saída (`Europe/Lisbon`) exige justificação (`manualReason`), grava a hora real do servidor em `original_clock_in`/`original_clock_out` e deixa o registo como `pendente_rh` até aprovação/ajuste do RH (bloqueando o fecho da folha no período).
 - Entrar sem turno trabalhável na escala do dia grava evento auditado (`attendance.off_schedule`) e gera aviso imediato na Portaria e no Ponto do RH.
 - A mensagem de WhatsApp grava o canal e a caixa de saída na mesma transação. Sem telefone, recusa.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.

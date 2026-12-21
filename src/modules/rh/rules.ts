@@ -33,16 +33,29 @@ export function daysBetween(earlier: string, later: string): number {
   return Math.round((end - start) / 86_400_000)
 }
 
+const LISBON_HM = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Lisbon',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+const LISBON_HMS = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Lisbon',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
+
 function lisbonClock(now: Date): { date: string; hour: number; minute: number } {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Lisbon',
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).formatToParts(now)
+  const parts = LISBON_HM.formatToParts(now)
   const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
   let hour = Number(pick('hour'))
   if (hour === 24) hour = 0
@@ -58,16 +71,7 @@ export function lisbonWallToUtc(date: string, time: string): Date {
   if (!CLOCK.test(time)) throw new HttpError(400, 'hora inválida')
   const guess = new Date(`${date}T${time}:00Z`)
   if (Number.isNaN(guess.getTime())) throw new HttpError(400, 'data inválida')
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Lisbon',
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(guess)
+  const parts = LISBON_HMS.formatToParts(guess)
   const pick = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 'NaN')
   const asZoned = Date.UTC(pick('year'), pick('month') - 1, pick('day'), pick('hour'), pick('minute'), pick('second'))
   return new Date(guess.getTime() - (asZoned - guess.getTime()))
@@ -287,12 +291,23 @@ export function classifyWorkedMinutes(input: {
   let normal = 0
   let night = 0
   let sundayHoliday = 0
-  for (let cursor = input.clockIn.getTime(); cursor + 60_000 <= limit; cursor += 60_000) {
+  let cursor = input.clockIn.getTime()
+  while (cursor + 60_000 <= limit) {
+    const remaining = Math.floor((limit - cursor) / 60_000)
+    const nextHourMs = (Math.floor(cursor / 3_600_000) + 1) * 3_600_000
+    const inSameHour = Math.ceil((nextHourMs - cursor) / 60_000)
+    const step = Math.min(remaining, inSameHour)
     const part = lisbonClock(new Date(cursor))
-    const minuteOfDay = part.hour * 60 + part.minute
-    if (weekdayIndex(part.date) === 0 || holidays.has(part.date)) sundayHoliday += 1
-    else if (inNight(minuteOfDay, nightStart, nightEnd)) night += 1
-    else normal += 1
+    if (weekdayIndex(part.date) === 0 || holidays.has(part.date)) {
+      sundayHoliday += step
+    } else {
+      const baseMinute = part.hour * 60 + part.minute
+      for (let offset = 0; offset < step; offset += 1) {
+        if (inNight(baseMinute + offset, nightStart, nightEnd)) night += 1
+        else normal += 1
+      }
+    }
+    cursor += step * 60_000
   }
   const worked = normal + night + sundayHoliday
   return { normal, night, sundayHoliday, worked }
@@ -329,7 +344,7 @@ export function assertUsername(value: string): string {
 export function assertEmail(value: string): string | null {
   const text = value.trim()
   if (!text) return null
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new HttpError(400, 'email inválido')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new HttpError(400, 'e-mail inválido')
   return text
 }
 

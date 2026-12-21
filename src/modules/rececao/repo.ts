@@ -201,15 +201,16 @@ export async function insertGatePass(
     visitId: string | null
     note: string | null
     recordedBy: string
+    openedAt?: string | null
   },
 ): Promise<string> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
     `INSERT INTO gate_passes (
-       facility_id, pass_day, person_kind, person_id, person_name, visit_id, note, recorded_by
+       facility_id, pass_day, person_kind, person_id, person_name, visit_id, note, recorded_by, opened_at
      ) VALUES (
-       $1, $2::date, $3, $4::uuid, $5, $6::uuid, $7, $8::uuid
+       $1, $2::date, $3, $4::uuid, $5, $6::uuid, $7, $8::uuid, COALESCE($9::timestamptz, now())
      )
      RETURNING id`,
     [
@@ -220,6 +221,7 @@ export async function insertGatePass(
       input.visitId,
       input.note,
       input.recordedBy,
+      input.openedAt ?? null,
     ],
   )
   const id = rows[0]?.id
@@ -227,15 +229,21 @@ export async function insertGatePass(
   return id
 }
 
-export async function markGateClosed(tx: Transaction, facilityId: string, passId: string): Promise<boolean> {
+export async function markGateClosed(
+  tx: Transaction,
+  facilityId: string,
+  passId: string,
+  options?: { closedAt?: string | null; note?: string | null },
+): Promise<boolean> {
   const rows = await queryInTransaction<{ id: string }>(
     tx,
     { facilityId },
     `UPDATE gate_passes
-     SET closed_at = now()
+     SET closed_at = COALESCE($3::timestamptz, now()),
+         note = COALESCE($4, note)
      WHERE facility_id = $1 AND id = $2::uuid AND closed_at IS NULL
      RETURNING id`,
-    [passId],
+    [passId, options?.closedAt ?? null, options?.note ?? null],
   )
   return Boolean(rows[0])
 }

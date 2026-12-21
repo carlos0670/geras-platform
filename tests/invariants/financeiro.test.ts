@@ -10,23 +10,29 @@ import {
   approvePurchase,
   consumeStock,
   createPurchase,
+  createResidentInvoice,
   issueCreditNote,
   issueFromContract,
   notifyInvoice,
   openPayableForTenant,
+  previewResidentInvoice,
   readBilling,
   readCashflow,
   readContracts,
   readPurchases,
   readStock,
   recordStockIssueForTenant,
+  registerDirectBill,
   registerPayment,
   registerSupplierBill,
+  saveCharge,
   saveContract,
   saveItem,
+  saveRecurringCharge,
   saveSupplier,
   saveTemplate,
   submitPurchase,
+  toggleRecurringCharge,
 } from '../../src/modules/financeiro/service.ts'
 import {
   assertInvoiceTransition,
@@ -584,3 +590,238 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
     await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
   }
 })
+
+test('ADR-0001 §6: recorrentes, pré-visualização agrupada, categoria de compras e despesa direta sem DELETE', async () => {
+  const financeiroPage = source('src/modules/financeiro/routes/FinanceiroPage.tsx')
+  const comprasPanel = source('src/modules/financeiro/routes/ComprasPanel.tsx')
+  const faturacaoPanel = source('src/modules/financeiro/routes/FaturacaoPanel.tsx')
+  assert.match(financeiroPage, /Compras & Serviços/)
+  assert.match(comprasPanel, /Registar serviço \/ despesa/)
+  assert.match(comprasPanel, /Categoria \/ Origem/)
+  assert.match(faturacaoPanel, /A faturar/)
+  assert.match(faturacaoPanel, /Faturas emitidas/)
+  assert.match(faturacaoPanel, /Extras e recorrentes/)
+  assert.match(faturacaoPanel, /Emitir fatura/)
+  assert.match(faturacaoPanel, /formatPercent/)
+  assert.match(faturacaoPanel, /<Btn/)
+
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  let roleId = ''
+  let clerkId = ''
+  let residentId = ''
+  let supplierId = ''
+
+  try {
+    const role = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Fin Recorrente', FALSE) RETURNING id`,
+      [FACILITY_ID, `fr${probe}`],
+    )
+    roleId = role.rows[0]!.id
+    for (const permission of [
+      'financeiro.contract.manage',
+      'financeiro.charge.manage',
+      'financeiro.invoice.view',
+      'financeiro.invoice.issue',
+      'financeiro.purchase.request',
+      'financeiro.purchase.approve',
+      'financeiro.bill.manage',
+      'financeiro.stock.manage',
+    ]) {
+      await pool.query(
+        `INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, $3)`,
+        [FACILITY_ID, roleId, permission],
+      )
+    }
+    const clerk = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-05') RETURNING id`,
+      [FACILITY_ID, roleId, `FC${probe}`, `FinanceiroR ${probe}`],
+    )
+    clerkId = clerk.rows[0]!.id
+    const clerkSession = await createSession({ facilityId: FACILITY_ID, staffId: clerkId, area: 'work' })
+
+    const resident = await pool.query<{ id: string }>(
+      `INSERT INTO residents (facility_id, full_name, stay_regime, status) VALUES ($1, $2, 'centro_dia', 'ativo') RETURNING id`,
+      [FACILITY_ID, `RecUtente ${probe}`],
+    )
+    residentId = resident.rows[0]!.id
+    await pool.query(
+      `INSERT INTO families (facility_id, resident_id, full_name, relation, is_financial_responsible) VALUES ($1, $2, $3, 'filho', TRUE)`,
+      [FACILITY_ID, residentId, `RecFam ${probe}`],
+    )
+    await saveContract(clerkSession.token, {
+      id: null,
+      residentId,
+      templateId: null,
+      startsOn: '2028-06-01',
+      endsOn: '',
+      monthlyCents: 50_000,
+      manualOverride: true,
+      overrideReason: 'Centro de dia teste',
+      billingTiming: 'antecipada',
+      extrasBillingMode: 'mes_seguinte',
+      midMonthRule: 'mes_inteiro',
+      dueDay: 8,
+      taxRateBps: 0,
+      exemptionReason: 'Apoio social',
+      status: 'ativo',
+    })
+
+    // Cobrança recorrente: criar, pausar (sem DELETE) e reativar.
+    const withRec = await saveRecurringCharge(clerkSession.token, {
+      id: null,
+      residentId,
+      catalogItemId: null,
+      description: `Lavandaria ${probe}`,
+      quantityMilli: 1_000,
+      unitCents: 4_500,
+      taxRateBps: 0,
+      exemptionReason: 'Apoio social',
+      startsOn: '2028-06-01',
+      endsOn: '',
+    })
+    const rec = withRec.recurringCharges.find((row) => row.description === `Lavandaria ${probe}`)
+    assert.ok(rec)
+    assert.equal(rec.active, true)
+
+    const paused = await toggleRecurringCharge(clerkSession.token, { recurringChargeId: rec.id, active: false })
+    assert.equal(paused.recurringCharges.find((row) => row.id === rec.id)?.active, false)
+    const persisted = await pool.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM resident_recurring_charges WHERE facility_id = $1 AND id = $2`,
+      [FACILITY_ID, rec.id],
+    )
+    assert.equal(persisted.rows[0]?.n, '1')
+
+    const resumed = await toggleRecurringCharge(clerkSession.token, { recurringChargeId: rec.id, active: true })
+    assert.equal(resumed.recurringCharges.find((row) => row.id === rec.id)?.active, true)
+
+    // Dois extras pendentes para selecionar apenas um na fatura agrupada.
+    await saveCharge(clerkSession.token, {
+      residentId,
+      catalogItemId: null,
+      chargeDate: '2028-06-02',
+      description: `ExtraA ${probe}`,
+      quantityMilli: 1_000,
+      unitCents: 1_500,
+      taxRateBps: 0,
+      exemptionReason: 'Apoio social',
+    })
+    const afterExtras = await saveCharge(clerkSession.token, {
+      residentId,
+      catalogItemId: null,
+      chargeDate: '2028-06-03',
+      description: `ExtraB ${probe}`,
+      quantityMilli: 1_000,
+      unitCents: 2_000,
+      taxRateBps: 0,
+      exemptionReason: 'Apoio social',
+    })
+    const extraA = afterExtras.charges.find((row) => row.description === `ExtraA ${probe}`)!
+    const extraB = afterExtras.charges.find((row) => row.description === `ExtraB ${probe}`)!
+
+    const preview = await previewResidentInvoice(clerkSession.token, { residentId, refYear: 2028, refMonth: 6 })
+    assert.equal(preview.hasActiveContract, true)
+    assert.equal(preview.alreadyInvoicedBase, false)
+    assert.equal(preview.baseItem?.unitCents, 50_000)
+    assert.equal(preview.recurringItems.some((item) => item.id === rec.id), true)
+    assert.equal(preview.extraItems.length, 2)
+
+    const emitted = await createResidentInvoice(clerkSession.token, {
+      residentId,
+      refYear: 2028,
+      refMonth: 6,
+      includeBase: true,
+      recurringChargeIds: [rec.id],
+      chargeIds: [extraA.id],
+      mode: 'emitida',
+    })
+    const inv = emitted.invoices.find((row) => row.residentId === residentId && row.refYear === 2028 && row.refMonth === 6)
+    assert.ok(inv)
+    assert.match(inv.number ?? '', /^FT 2028\/\d+$/)
+    assert.equal(inv.totalCents, 56_000)
+    assert.equal(emitted.charges.find((row) => row.id === extraA.id)?.status, 'faturado')
+    assert.equal(emitted.charges.find((row) => row.id === extraB.id)?.status, 'pendente')
+
+    // Guarda contra dupla mensalidade base no mesmo período.
+    await assert.rejects(
+      () => createResidentInvoice(clerkSession.token, {
+        residentId,
+        refYear: 2028,
+        refMonth: 6,
+        includeBase: true,
+        recurringChargeIds: [],
+        chargeIds: [],
+        mode: 'emitida',
+      }),
+      rejected(400),
+    )
+
+    // Compra com categoria explícita + despesa direta (energia) sem pedido prévio.
+    const supBoard = await saveSupplier(clerkSession.token, {
+      name: `Energia ${probe}`,
+      taxId: '509999111',
+      phone: '219999111',
+      email: 'apoio@energia.example',
+      category: 'energia',
+    })
+    supplierId = supBoard.suppliers.find((row) => row.name === `Energia ${probe}`)!.id
+
+    const reqDraft = await createPurchase(clerkSession.token, {
+      supplierId,
+      notes: `Limpeza ${probe}`,
+      items: [{ supplyItemId: null, description: 'Serviço de desinfeção', quantityMilli: 1_000, estUnitCents: 3_000 }],
+    })
+    const reqId = reqDraft.requests.find((row) => row.notes === `Limpeza ${probe}`)!.id
+    await submitPurchase(clerkSession.token, { requestId: reqId, note: '' })
+    await approvePurchase(clerkSession.token, { requestId: reqId, note: '' })
+    const catBilled = await registerSupplierBill(clerkSession.token, {
+      requestId: reqId,
+      invoiceNumber: `LM-${probe}`,
+      issuedOn: '2028-06-05',
+      dueOn: '2028-06-20',
+      category: 'servicos',
+    })
+    assert.equal(catBilled.bills.find((row) => row.invoiceNumber === `LM-${probe}`)?.category, 'servicos')
+
+    const directBoard = await registerDirectBill(clerkSession.token, {
+      supplierId,
+      category: 'energia',
+      invoiceNumber: `EN-${probe}`,
+      issuedOn: '2028-06-05',
+      dueOn: '2028-06-25',
+      totalCents: 12_500,
+      notes: 'Fatura elétrica direta',
+    })
+    const directBill = directBoard.bills.find((row) => row.invoiceNumber === `EN-${probe}`)
+    assert.ok(directBill)
+    assert.equal(directBill.category, 'energia')
+    assert.equal(directBill.purchaseRequestId, null)
+    assert.equal(directBill.maintenanceOrderId, null)
+    assert.equal(directBill.totalCents, 12_500)
+  } finally {
+    if (residentId) {
+      await pool.query(`DELETE FROM resident_recurring_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM resident_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM invoice_lines WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM invoices WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM resident_contracts WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM families WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM residents WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, residentId])
+    }
+    if (supplierId) {
+      await pool.query(`DELETE FROM supplier_bills WHERE facility_id = $1 AND supplier_id = $2`, [FACILITY_ID, supplierId])
+      await pool.query(`DELETE FROM purchase_request_items WHERE facility_id = $1 AND purchase_request_id IN (SELECT id FROM purchase_requests WHERE facility_id = $1 AND supplier_id = $2)`, [FACILITY_ID, supplierId])
+      await pool.query(`DELETE FROM purchase_requests WHERE facility_id = $1 AND supplier_id = $2`, [FACILITY_ID, supplierId])
+      await pool.query(`DELETE FROM suppliers WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, supplierId])
+    }
+    if (clerkId) {
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = $2`, [FACILITY_ID, clerkId])
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id = $2`, [FACILITY_ID, clerkId])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, clerkId])
+    }
+    if (roleId) {
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, roleId])
+    }
+  }
+})
+

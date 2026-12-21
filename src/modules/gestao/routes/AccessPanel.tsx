@@ -543,7 +543,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         <section className="flex flex-col gap-4 border-t border-line pt-6">
           <h3 className="text-lg">Auditoria</h3>
           {auditNotice ? <Notice tone={auditNotice.tone}>{auditNotice.text}</Notice> : null}
-          <p className="text-sm text-mist">Leitura da trilha deste lar. Não inclui chaves de integração.</p>
+          <p className="text-sm text-mist">Leitura do registo de auditoria deste lar. Não inclui chaves de integração.</p>
           <DataTable columns={auditColumns} rows={entries} />
         </section>
       ) : null}

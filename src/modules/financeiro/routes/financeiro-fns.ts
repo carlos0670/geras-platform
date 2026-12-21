@@ -3,9 +3,12 @@ import { getCookie, setResponseStatus } from '@tanstack/react-start/server'
 import { HttpError } from '../../../core/auth/http-error.ts'
 import { SESSION_COOKIE } from '../../../core/auth/session-middleware.ts'
 import { loadWorkContext } from '../../../core/auth/work-context.ts'
+import { saveExtraSchema } from '../../gestao/schemas.ts'
+import { saveExtra } from '../../gestao/service.ts'
 import {
   adjustStockSchema,
   consumeStockSchema,
+  createResidentInvoiceSchema,
   issueResidentStockSchema,
   receiveResidentGoodsSchema,
   residentStockChangeSchema,
@@ -14,14 +17,18 @@ import {
   invoiceIdSchema,
   payBillSchema,
   prepareDraftSchema,
+  previewResidentInvoiceSchema,
   registerBillSchema,
+  registerDirectBillSchema,
   registerPaymentSchema,
   requestIdSchema,
   saveChargeSchema,
   saveContractSchema,
   saveItemSchema,
+  saveRecurringChargeSchema,
   saveSupplierSchema,
   saveTemplateSchema,
+  toggleRecurringChargeSchema,
   chargeIdSchema,
 } from '../schemas.ts'
 import {
@@ -34,28 +41,33 @@ import {
   cancelPurchase,
   consumeStock,
   createPurchase,
+  createResidentInvoice,
   issueCreditNote,
   issueFromContract,
   issueInvoice,
   notifyInvoice,
   paySupplierBill,
   prepareDraft,
+  previewResidentInvoice,
   readBilling,
   readCashflow,
   readContracts,
   readPurchases,
   readStock,
   readTemplates,
+  registerDirectBill,
   registerPayment,
   registerSupplierBill,
   rejectPurchase,
   saveCharge,
   saveContract,
   saveItem,
+  saveRecurringCharge,
   saveSupplier,
   saveTemplate,
   submitPurchase,
   syncOverdue,
+  toggleRecurringCharge,
 } from '../service.ts'
 
 type Failure = { ok: false; status: 400 | 401 | 403; message: string }
@@ -175,3 +187,32 @@ export const payBillFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => run(() => paySupplierBill(token(), data)))
 
 export const loadCashFn = createServerFn({ method: 'GET' }).handler(async () => run(() => readCashflow(token())))
+
+export const saveRecurringChargeFn = createServerFn({ method: 'POST' })
+  .validator(saveRecurringChargeSchema)
+  .handler(async ({ data }) => run(() => saveRecurringCharge(token(), data)))
+
+export const toggleRecurringChargeFn = createServerFn({ method: 'POST' })
+  .validator(toggleRecurringChargeSchema)
+  .handler(async ({ data }) => run(() => toggleRecurringCharge(token(), data)))
+
+export const previewResidentInvoiceFn = createServerFn({ method: 'GET' })
+  .validator(previewResidentInvoiceSchema)
+  .handler(async ({ data }) => run(() => previewResidentInvoice(token(), data)))
+
+export const createResidentInvoiceFn = createServerFn({ method: 'POST' })
+  .validator(createResidentInvoiceSchema)
+  .handler(async ({ data }) => run(() => createResidentInvoice(token(), data)))
+
+export const saveBillingCatalogExtraFn = createServerFn({ method: 'POST' })
+  .validator(saveExtraSchema)
+  .handler(async ({ data }) =>
+    run(async () => {
+      await saveExtra(token(), data)
+      return readBilling(token())
+    }),
+  )
+
+export const registerDirectBillFn = createServerFn({ method: 'POST' })
+  .validator(registerDirectBillSchema)
+  .handler(async ({ data }) => run(() => registerDirectBill(token(), data)))

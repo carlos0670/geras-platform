@@ -21,8 +21,8 @@ import {
   requestVisit,
   sendFamilyMessage,
 } from '../../src/modules/rececao/service.ts'
-import { readAttendance } from '../../src/modules/rh/service.ts'
-import { assertVisitTransition, lisbonWallToUtc, parseLisbonLocal, todayLisbon } from '../../src/modules/rececao/rules.ts'
+import { approveAttendance, closeTimesheet, readAttendance, recordAttendanceForTenant } from '../../src/modules/rh/service.ts'
+import { assertVisitTransition, currentLisbonTime, lisbonWallToUtc, parseLisbonLocal, todayLisbon } from '../../src/modules/rececao/rules.ts'
 import { firstAccessiblePath } from '../../src/ui/nav.ts'
 
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
@@ -485,3 +485,165 @@ test('ADR-0002: a portaria isola o lar e sincroniza visita, passagem e ponto', a
     await pool.query(`DELETE FROM facilities WHERE id = $1`, [OTHER_ID])
   }
 })
+
+test('ADR-0001 §5: hora manual na portaria exige motivo, fica pendente_rh e bloqueia fecho até aprovação do RH', async () => {
+  const pool = getPool()
+  const probe = randomBytes(4).toString('hex')
+  const today = todayLisbon()
+  const nowTime = currentLisbonTime()
+  const manualIn = nowTime === '08:15' ? '08:16' : '08:15'
+  const manualOut = nowTime === '09:30' ? '09:31' : '09:30'
+  let roleId = ''
+  let porterId = ''
+  let staffId = ''
+  let porterToken = ''
+  let adminToken = ''
+  const testDate = '2028-04-05'
+
+  try {
+    const role = await pool.query<{ id: string }>(
+      `INSERT INTO roles (facility_id, code, name, is_system) VALUES ($1, $2, 'Receção manual', FALSE) RETURNING id`,
+      [FACILITY_ID, `rm${probe}`],
+    )
+    roleId = role.rows[0]!.id
+    await pool.query(
+      `INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'rececao.portaria.manage')`,
+      [FACILITY_ID, roleId],
+    )
+    const porter = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-05') RETURNING id`,
+      [FACILITY_ID, roleId, `PM${probe}`, `PorteiroM ${probe}`],
+    )
+    porterId = porter.rows[0]!.id
+    const member = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-05') RETURNING id`,
+      [FACILITY_ID, roleId, `CM${probe}`, `ColabM ${probe}`],
+    )
+    staffId = member.rows[0]!.id
+
+    const porterSession = await createSession({ facilityId: FACILITY_ID, staffId: porterId, area: 'work' })
+    const adminSession = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+    porterToken = porterSession.token
+    adminToken = adminSession.token
+
+    // Hora manual diferente da hora atual sem justificação deve ser recusada.
+    await assert.rejects(
+      () => openStaffGate(porterToken, { staffId, note: '', manualTime: manualIn, manualReason: '' }),
+      rejected(400),
+    )
+
+    // Entrada manual com justificação preserva hora original e marca pendente_rh.
+    const opened = await openStaffGate(porterToken, {
+      staffId,
+      note: 'Abertura manual',
+      manualTime: manualIn,
+      manualReason: 'Esquecimento na entrada',
+    })
+    assert.match(opened.warning ?? '', /pendente de aprovação do RH/i)
+    const pass = opened.passes.find((item) => item.personName === `ColabM ${probe}` && !item.closedAt)
+    assert.ok(pass)
+
+    const inRow = await pool.query<{
+      approval_status: string
+      original_clock_in: Date | null
+      edit_reason: string | null
+    }>(
+      `SELECT approval_status, original_clock_in, edit_reason FROM attendance_records WHERE facility_id = $1 AND staff_id = $2 AND work_date = $3::date`,
+      [FACILITY_ID, staffId, today],
+    )
+    assert.equal(inRow.rows[0]?.approval_status, 'pendente_rh')
+    assert.ok(inRow.rows[0]?.original_clock_in)
+    assert.equal(inRow.rows[0]?.edit_reason, 'Esquecimento na entrada')
+
+    // Saída manual com justificação preserva original_clock_out e mantém pendente_rh.
+    const closed = await closeGate(porterToken, {
+      passId: pass.id,
+      manualTime: manualOut,
+      manualReason: 'Saída confirmada pela portaria',
+    })
+    assert.match(closed.warning ?? '', /pendente de aprovação do RH/i)
+    const outRow = await pool.query<{
+      approval_status: string
+      original_clock_out: Date | null
+      clock_out: Date | null
+    }>(
+      `SELECT approval_status, original_clock_out, clock_out FROM attendance_records WHERE facility_id = $1 AND staff_id = $2 AND work_date = $3::date`,
+      [FACILITY_ID, staffId, today],
+    )
+    assert.equal(outRow.rows[0]?.approval_status, 'pendente_rh')
+    assert.ok(outRow.rows[0]?.original_clock_out)
+    assert.ok(outRow.rows[0]?.clock_out)
+
+    // Período isolado (2028-04) comprova bloqueio do fecho enquanto existir pendente_rh.
+    await pool.query(
+      `INSERT INTO scale_cells (facility_id, staff_id, work_date, cell_code, is_rectified, updated_by)
+       VALUES ($1, $2, $3::date, 'M', FALSE, $4)`,
+      [FACILITY_ID, staffId, testDate, ADMIN_ID],
+    )
+    const isolatedManual = await recordAttendanceForTenant(
+      { facilityId: FACILITY_ID, actorStaffId: porterId },
+      {
+        staffId,
+        workDate: testDate,
+        clockIn: '2028-04-05T08:15:00.000Z',
+        clockOut: '2028-04-05T16:00:00.000Z',
+        originalClockIn: '2028-04-05T08:00:00.000Z',
+        breakMinutes: 0,
+        source: 'portaria',
+        manualReason: 'Acerto de entrada',
+      },
+    )
+    assert.equal(isolatedManual.pendingApproval, true)
+    await assert.rejects(
+      () => closeTimesheet(adminToken, { refYear: 2028, refMonth: 4 }),
+      (error: unknown) => error instanceof HttpError && error.status === 400 && /por aprovar pelo RH/i.test(error.message),
+    )
+
+    await approveAttendance(adminToken, { attendanceId: isolatedManual.attendanceId, note: 'Validado' })
+    const approvedRow = await pool.query<{ approval_status: string; reviewed_by: string | null; reviewed_at: Date | null }>(
+      `SELECT approval_status, reviewed_by, reviewed_at FROM attendance_records WHERE facility_id = $1 AND id = $2`,
+      [FACILITY_ID, isolatedManual.attendanceId],
+    )
+    assert.equal(approvedRow.rows[0]?.approval_status, 'aprovado')
+    assert.equal(approvedRow.rows[0]?.reviewed_by, ADMIN_ID)
+    assert.ok(approvedRow.rows[0]?.reviewed_at)
+
+    const closedSheet = await closeTimesheet(adminToken, { refYear: 2028, refMonth: 4 })
+    assert.equal(closedSheet.closing?.status, 'fechado')
+  } finally {
+    const staffIds = [porterId, staffId].filter(Boolean)
+    if (adminToken) {
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND token_hash = $2`, [FACILITY_ID, hashToken(adminToken)])
+    }
+    if (porterToken) {
+      await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND token_hash = $2`, [FACILITY_ID, hashToken(porterToken)])
+    }
+    if (staffIds.length > 0) {
+      await pool.query(
+        `DELETE FROM audit_log WHERE facility_id = $1 AND action = 'attendance.approve' AND entity_id IN (SELECT id FROM attendance_records WHERE facility_id = $1 AND staff_id = ANY($2::uuid[]))`,
+        [FACILITY_ID, staffIds],
+      )
+      await pool.query(
+        `DELETE FROM audit_log WHERE facility_id = $1 AND action = 'timesheet.close' AND entity_id IN (SELECT id FROM timesheet_closings WHERE facility_id = $1 AND ref_year = 2028 AND ref_month = 4)`,
+        [FACILITY_ID],
+      )
+      await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+    }
+    await pool.query(
+      `DELETE FROM timesheet_closing_lines WHERE facility_id = $1 AND closing_id IN (SELECT id FROM timesheet_closings WHERE facility_id = $1 AND ref_year = 2028 AND ref_month = 4)`,
+      [FACILITY_ID],
+    )
+    await pool.query(`DELETE FROM timesheet_closings WHERE facility_id = $1 AND ref_year = 2028 AND ref_month = 4`, [FACILITY_ID])
+    if (staffIds.length > 0) {
+      await pool.query(`DELETE FROM overtime_requests WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM attendance_records WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM scale_cells WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM gate_passes WHERE facility_id = $1 AND recorded_by = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+    }
+    if (roleId) {
+      await pool.query(`DELETE FROM roles WHERE facility_id = $1 AND id = $2`, [FACILITY_ID, roleId])
+    }
+  }
+})
+

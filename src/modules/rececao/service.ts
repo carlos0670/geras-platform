@@ -31,6 +31,8 @@ import {
   assertIsoDate,
   assertVisitTransition,
   blankToNull,
+  currentLisbonTime,
+  lisbonWallToUtc,
   parseLisbonLocal,
   todayLisbon,
 } from './rules.ts'
@@ -272,7 +274,15 @@ async function loadFamilies(facilityId: string): Promise<FamilyBoard> {
 
 async function punch(
   ctx: TenantContext & { actorStaffId: string },
-  input: { staffId: string; workDate: string; clockIn: string | null; clockOut: string | null },
+  input: {
+    staffId: string
+    workDate: string
+    clockIn: string | null
+    clockOut: string | null
+    originalClockIn?: string | null
+    originalClockOut?: string | null
+    manualReason?: string | null
+  },
 ): Promise<TenantAttendanceResult> {
   return recordAttendanceForTenant(ctx, {
     staffId: input.staffId,
@@ -281,6 +291,9 @@ async function punch(
     clockOut: input.clockOut,
     breakMinutes: 0,
     source: 'portaria',
+    ...(input.originalClockIn !== undefined ? { originalClockIn: input.originalClockIn } : {}),
+    ...(input.originalClockOut !== undefined ? { originalClockOut: input.originalClockOut } : {}),
+    ...(input.manualReason !== undefined ? { manualReason: input.manualReason } : {}),
   })
 }
 
@@ -298,12 +311,29 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
   const staff = directory.staff.find((member) => member.id === data.staffId && member.active)
   if (!staff) throw new HttpError(400, 'colaborador não encontrado')
   if (await findOpenGateForPerson(facilityId, 'staff', staff.id)) throw new HttpError(400, 'já existe uma passagem em aberto')
-  const day = todayLisbon()
+  const now = new Date()
+  const day = todayLisbon(now)
+  const nowTime = currentLisbonTime(now)
+  const isManual = Boolean(data.manualTime && data.manualTime !== nowTime)
+  const manualReason = data.manualReason?.trim() ?? ''
+  if (isManual && !manualReason) {
+    throw new HttpError(400, 'indique a justificação para a hora manual')
+  }
+  const effectiveIn = isManual ? lisbonWallToUtc(day, data.manualTime!).toISOString() : now.toISOString()
+  const noteParts = [blankToNull(data.note), isManual ? `Hora manual (${data.manualTime}): ${manualReason}` : null].filter(Boolean)
+  const combinedNote = noteParts.length > 0 ? noteParts.join(' · ') : null
   const ctx = { facilityId, actorStaffId: principal.staffId }
   let attendance: TenantAttendanceResult
   try {
-    // ADR-0003: o ponto de portaria só corre depois da permissão da receção.
-    attendance = await punch(ctx, { staffId: staff.id, workDate: day, clockIn: new Date().toISOString(), clockOut: null })
+    // ADR-0001 §3: o ponto de portaria só corre depois da permissão da receção.
+    attendance = await punch(ctx, {
+      staffId: staff.id,
+      workDate: day,
+      clockIn: effectiveIn,
+      clockOut: null,
+      originalClockIn: isManual ? now.toISOString() : null,
+      manualReason: isManual ? manualReason : null,
+    })
   } catch (error) {
     rethrow(error)
   }
@@ -315,8 +345,9 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
         personId: staff.id,
         personName: staff.fullName,
         visitId: null,
-        note: blankToNull(data.note),
+        note: combinedNote,
         recordedBy: principal.staffId,
+        openedAt: effectiveIn,
       })
       await writeAudit(tx, {
         facilityId,
@@ -324,12 +355,15 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
         action: 'gate.open',
         entityType: 'gate_pass',
         entityId: id,
+        reason: isManual ? manualReason : null,
         after: {
           personKind: 'staff',
           personName: staff.fullName,
           workDate: day,
           offSchedule: attendance.offSchedule,
           scheduledCode: attendance.scheduledCode,
+          manualTime: isManual ? data.manualTime : null,
+          pendingApproval: attendance.pendingApproval,
         },
       })
     })
@@ -341,10 +375,14 @@ export async function openStaffGate(token: string | null, input: unknown): Promi
     }
     rethrow(error)
   }
-  const warning = attendance.offSchedule
-    ? `${staff.fullName} entrou fora da escala (${offScheduleReason(attendance.scheduledCode)}) — aviso gerado para o RH.`
-    : null
-  return loadGate(facilityId, day, warning)
+  const warnings: string[] = []
+  if (attendance.offSchedule) {
+    warnings.push(`${staff.fullName} entrou fora da escala (${offScheduleReason(attendance.scheduledCode)}) — aviso gerado para o RH.`)
+  }
+  if (attendance.pendingApproval) {
+    warnings.push(`Hora manual registada para ${staff.fullName} — pendente de aprovação do RH.`)
+  }
+  return loadGate(facilityId, day, warnings.length > 0 ? warnings.join(' ') : null)
 }
 
 export async function openResidentGate(token: string | null, input: unknown): Promise<GateBoard> {
@@ -440,13 +478,32 @@ export async function closeGate(token: string | null, input: unknown): Promise<G
   if (!current || current.closed_at) throw new HttpError(400, 'passagem não encontrada')
   const staffId = current.person_kind === 'staff' ? current.person_id : null
   if (current.person_kind === 'staff' && !staffId) throw new HttpError(400, 'colaborador não encontrado')
+  const now = new Date()
+  const nowTime = currentLisbonTime(now)
+  const isManual = Boolean(staffId && data.manualTime && data.manualTime !== nowTime)
+  const manualReason = data.manualReason?.trim() ?? ''
+  if (isManual && !manualReason) {
+    throw new HttpError(400, 'indique a justificação para a hora manual')
+  }
+  const closeDay = todayLisbon(now) > current.pass_day.slice(0, 10) ? todayLisbon(now) : current.pass_day.slice(0, 10)
+  const effectiveOutDate = isManual ? lisbonWallToUtc(closeDay, data.manualTime!) : now
+  if (isManual && effectiveOutDate.getTime() <= current.opened_at.getTime()) {
+    throw new HttpError(400, 'a saída tem de ser depois da entrada')
+  }
+  const effectiveOut = effectiveOutDate.toISOString()
+  const mergedNote = isManual
+    ? (current.note?.trim() ? `${current.note.trim()} · Saída manual (${data.manualTime}): ${manualReason}` : `Saída manual (${data.manualTime}): ${manualReason}`)
+    : null
   let visitId: string | null = null
   let changedVisit = false
   try {
     await withTransaction(async (tx) => {
       const locked = await lockGate(tx, facilityId, data.passId)
       if (!locked || locked.closed_at) throw new HttpError(400, 'passagem não encontrada')
-      const closed = await markGateClosed(tx, facilityId, data.passId)
+      const closed = await markGateClosed(tx, facilityId, data.passId, {
+        closedAt: effectiveOut,
+        note: mergedNote,
+      })
       if (!closed) throw new HttpError(400, 'passagem não encontrada')
       visitId = locked.visit_id
       if (locked.visit_id) {
@@ -463,18 +520,35 @@ export async function closeGate(token: string | null, input: unknown): Promise<G
         action: 'gate.close',
         entityType: 'gate_pass',
         entityId: data.passId,
-        after: { personName: locked.person_name, visitId: locked.visit_id, status: changedVisit ? 'saiu' : null },
+        reason: isManual ? manualReason : null,
+        after: {
+          personName: locked.person_name,
+          visitId: locked.visit_id,
+          status: changedVisit ? 'saiu' : null,
+          manualTime: isManual ? data.manualTime : null,
+        },
       })
     })
   } catch (error) {
     rethrow(error)
   }
+  let warning: string | null = null
   if (staffId) {
     try {
-      await punch(
+      const result = await punch(
         { facilityId, actorStaffId: principal.staffId },
-        { staffId, workDate: current.pass_day, clockIn: null, clockOut: new Date().toISOString() },
+        {
+          staffId,
+          workDate: current.pass_day.slice(0, 10),
+          clockIn: null,
+          clockOut: effectiveOut,
+          originalClockOut: isManual ? now.toISOString() : null,
+          manualReason: isManual ? manualReason : null,
+        },
       )
+      if (result.pendingApproval) {
+        warning = `Saída manual registada para ${current.person_name} — pendente de aprovação do RH.`
+      }
     } catch (error) {
       try {
         await withTransaction(async (tx) => {
@@ -492,13 +566,13 @@ export async function closeGate(token: string | null, input: unknown): Promise<G
       } catch {
         // A passagem mantém-se fechada se a compensação falhar; o erro do ponto segue.
       }
-      if (error instanceof HttpError && error.message === 'a saída tem de ser depois da entrada') {
+      if (!isManual && error instanceof HttpError && error.message === 'a saída tem de ser depois da entrada') {
         throw new HttpError(400, 'a saída só fecha um minuto depois da entrada')
       }
       rethrow(error)
     }
   }
-  return loadGate(facilityId)
+  return loadGate(facilityId, undefined, warning)
 }
 
 export async function readVisits(token: string | null): Promise<VisitBoard> {

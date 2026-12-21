@@ -30,9 +30,13 @@ export type MessageDirection = z.infer<typeof messageDirectionSchema>
 export type MessageChannel = z.infer<typeof messageChannelSchema>
 export type MessagePurpose = (typeof messagePurposes)[number]
 
+const manualTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+
 export const openStaffGateSchema = z.strictObject({
   staffId: uuidSchema,
   note: noteSchema,
+  manualTime: manualTimeSchema.optional(),
+  manualReason: noteSchema.optional(),
 })
 
 export const openResidentGateSchema = z.strictObject({
@@ -47,6 +51,8 @@ export const openVisitGateSchema = z.strictObject({
 
 export const closeGateSchema = z.strictObject({
   passId: uuidSchema,
+  manualTime: manualTimeSchema.optional(),
+  manualReason: noteSchema.optional(),
 })
 
 export const requestVisitSchema = z.strictObject({

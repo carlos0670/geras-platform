@@ -970,7 +970,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         <div className="flex flex-col gap-4 p-4">
           <div>
             <span className="mb-2 block text-xs font-medium tracking-wider text-mist uppercase">
-              Templates mais usados (últimos 90 dias)
+              Modelos mais usados (últimos 90 dias)
             </span>
             <div className="flex flex-wrap gap-1.5">
               {(board?.templates ?? []).map((tpl) => (

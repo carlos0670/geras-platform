@@ -104,6 +104,10 @@ export type MovementRow = {
 export type SupplierRow = {
   id: string
   name: string
+  tax_id: string | null
+  phone: string | null
+  email: string | null
+  category: string | null
   active: boolean
 }
 
@@ -129,6 +133,7 @@ export type BillRow = {
   id: string
   supplier_id: string
   purchase_request_id: string | null
+  maintenance_order_id: string | null
   category: string
   invoice_number: string
   issued_on: string
@@ -136,6 +141,20 @@ export type BillRow = {
   total_cents: string
   paid_cents: string
   status: string
+}
+
+export type RecurringChargeRow = {
+  id: string
+  resident_id: string
+  catalog_item_id: string | null
+  description: string
+  quantity: string
+  unit_cents: string
+  tax_rate_bps: number
+  exemption_reason: string | null
+  starts_on: string
+  ends_on: string | null
+  active: boolean
 }
 
 const templateColumns = `
@@ -467,6 +486,243 @@ export async function cancelCharge(tx: Transaction, facilityId: string, chargeId
     [chargeId],
   )
   return rows.length === 1
+}
+
+export async function findActiveContractRowTx(
+  tx: Transaction,
+  facilityId: string,
+  residentId: string,
+): Promise<ContractRow | null> {
+  const rows = await queryInTransaction<ContractRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, template_id, financial_family_id,
+            to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+            monthly_cents::text AS monthly_cents, is_manual_override, override_reason,
+            billing_timing, extras_billing_mode, mid_month_rule, due_day, tax_rate_bps,
+            exemption_reason, status
+     FROM resident_contracts
+     WHERE facility_id = $1 AND resident_id = $2::uuid AND status = 'ativo'
+     LIMIT 1
+     FOR UPDATE`,
+    [residentId],
+  )
+  return rows[0] ?? null
+}
+
+export async function lockPendingChargesByIds(
+  tx: Transaction,
+  facilityId: string,
+  residentId: string,
+  chargeIds: readonly string[],
+): Promise<ChargeRow[]> {
+  if (chargeIds.length === 0) return []
+  return queryInTransaction<ChargeRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, to_char(charge_date, 'YYYY-MM-DD') AS charge_date, description,
+            quantity::text AS quantity, unit_cents::text AS unit_cents, tax_rate_bps, exemption_reason,
+            total_cents::text AS total_cents, status
+     FROM resident_charges
+     WHERE facility_id = $1 AND resident_id = $2::uuid AND status = 'pendente' AND id = ANY($3::uuid[])
+     ORDER BY charge_date, id
+     FOR UPDATE`,
+    [residentId, chargeIds],
+  )
+}
+
+export async function listRecurringChargeRows(facilityId: string): Promise<RecurringChargeRow[]> {
+  return query<RecurringChargeRow>(
+    { facilityId },
+    `SELECT id, resident_id, catalog_item_id, description, quantity::text AS quantity,
+            unit_cents::text AS unit_cents, tax_rate_bps, exemption_reason,
+            to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+            active
+     FROM resident_recurring_charges
+     WHERE facility_id = $1
+     ORDER BY active DESC, starts_on DESC, description`,
+  )
+}
+
+export async function listRecurringChargeRowsByIdsTx(
+  tx: Transaction,
+  facilityId: string,
+  residentId: string,
+  ids: readonly string[],
+): Promise<RecurringChargeRow[]> {
+  if (ids.length === 0) return []
+  return queryInTransaction<RecurringChargeRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, catalog_item_id, description, quantity::text AS quantity,
+            unit_cents::text AS unit_cents, tax_rate_bps, exemption_reason,
+            to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+            active
+     FROM resident_recurring_charges
+     WHERE facility_id = $1 AND resident_id = $2::uuid AND id = ANY($3::uuid[]) AND active = TRUE
+     ORDER BY starts_on, id
+     FOR UPDATE`,
+    [residentId, ids],
+  )
+}
+
+export async function lockRecurringCharge(
+  tx: Transaction,
+  facilityId: string,
+  recurringId: string,
+): Promise<RecurringChargeRow | null> {
+  const rows = await queryInTransaction<RecurringChargeRow>(
+    tx,
+    { facilityId },
+    `SELECT id, resident_id, catalog_item_id, description, quantity::text AS quantity,
+            unit_cents::text AS unit_cents, tax_rate_bps, exemption_reason,
+            to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+            active
+     FROM resident_recurring_charges
+     WHERE facility_id = $1 AND id = $2::uuid
+     FOR UPDATE`,
+    [recurringId],
+  )
+  return rows[0] ?? null
+}
+
+export async function insertRecurringCharge(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    residentId: string
+    catalogItemId: string | null
+    description: string
+    quantity: string
+    unitCents: number
+    taxRateBps: number
+    exemptionReason: string | null
+    startsOn: string
+    endsOn: string | null
+    createdBy: string
+  },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO resident_recurring_charges (
+       facility_id, resident_id, catalog_item_id, description, quantity, unit_cents,
+       tax_rate_bps, exemption_reason, starts_on, ends_on, active, created_by
+     ) VALUES ($1, $2::uuid, $3::uuid, $4, $5::numeric, $6, $7, $8, $9::date, $10::date, TRUE, $11::uuid)
+     RETURNING id`,
+    [
+      input.residentId,
+      input.catalogItemId,
+      input.description,
+      input.quantity,
+      input.unitCents,
+      input.taxRateBps,
+      input.exemptionReason,
+      input.startsOn,
+      input.endsOn,
+      input.createdBy,
+    ],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('cobrança recorrente não gravada')
+  return id
+}
+
+export async function updateRecurringCharge(
+  tx: Transaction,
+  facilityId: string,
+  recurringId: string,
+  input: {
+    catalogItemId: string | null
+    description: string
+    quantity: string
+    unitCents: number
+    taxRateBps: number
+    exemptionReason: string | null
+    startsOn: string
+    endsOn: string | null
+  },
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE resident_recurring_charges
+     SET catalog_item_id = $3::uuid, description = $4, quantity = $5::numeric,
+         unit_cents = $6, tax_rate_bps = $7, exemption_reason = $8,
+         starts_on = $9::date, ends_on = $10::date
+     WHERE facility_id = $1 AND id = $2::uuid
+     RETURNING id`,
+    [
+      recurringId,
+      input.catalogItemId,
+      input.description,
+      input.quantity,
+      input.unitCents,
+      input.taxRateBps,
+      input.exemptionReason,
+      input.startsOn,
+      input.endsOn,
+    ],
+  )
+  return rows.length === 1
+}
+
+export async function setRecurringChargeState(
+  tx: Transaction,
+  facilityId: string,
+  recurringId: string,
+  input: { active: boolean; endsOn: string | null },
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE resident_recurring_charges
+     SET active = $3, ends_on = $4::date
+     WHERE facility_id = $1 AND id = $2::uuid
+     RETURNING id`,
+    [recurringId, input.active, input.endsOn],
+  )
+  return rows.length === 1
+}
+
+export async function listInvoiceIdsWithBaseLine(facilityId: string): Promise<string[]> {
+  const rows = await query<{ invoice_id: string }>(
+    { facilityId },
+    `SELECT DISTINCT invoice_id
+     FROM invoice_lines
+     WHERE facility_id = $1 AND line_kind = 'mensalidade'`,
+  )
+  return rows.map((row) => row.invoice_id)
+}
+
+export async function hasBaseInvoiceForPeriodTx(
+  tx: Transaction,
+  facilityId: string,
+  residentId: string,
+  refYear: number,
+  refMonth: number,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `SELECT i.id
+     FROM invoices i
+     JOIN invoice_lines l ON l.invoice_id = i.id AND l.facility_id = i.facility_id
+     WHERE i.facility_id = $1
+       AND i.resident_id = $2::uuid
+       AND i.ref_year = $3
+       AND i.ref_month = $4
+       AND i.doc_type = 'fatura'
+       AND i.status <> 'anulada'
+       AND l.line_kind = 'mensalidade'
+     LIMIT 1`,
+    [residentId, refYear, refMonth],
+  )
+  return rows.length > 0
 }
 
 export async function markChargeInvoiced(
@@ -891,7 +1147,7 @@ export async function listMovementRows(facilityId: string): Promise<MovementRow[
 export async function listSupplierRows(facilityId: string): Promise<SupplierRow[]> {
   return query<SupplierRow>(
     { facilityId },
-    `SELECT id, name, active FROM suppliers WHERE facility_id = $1 AND active = TRUE ORDER BY name`,
+    `SELECT id, name, tax_id, phone, email, category, active FROM suppliers WHERE facility_id = $1 AND active = TRUE ORDER BY name`,
   )
 }
 
@@ -1008,7 +1264,7 @@ export async function setRequestStatus(
 export async function listBillRows(facilityId: string): Promise<BillRow[]> {
   return query<BillRow>(
     { facilityId },
-    `SELECT id, supplier_id, purchase_request_id, category, invoice_number,
+    `SELECT id, supplier_id, purchase_request_id, maintenance_order_id, category, invoice_number,
             to_char(issued_on, 'YYYY-MM-DD') AS issued_on,
             to_char(due_on, 'YYYY-MM-DD') AS due_on,
             total_cents::text AS total_cents, paid_cents::text AS paid_cents, status
@@ -1022,7 +1278,7 @@ export async function lockBill(tx: Transaction, facilityId: string, billId: stri
   const rows = await queryInTransaction<BillRow>(
     tx,
     { facilityId },
-    `SELECT id, supplier_id, purchase_request_id, category, invoice_number,
+    `SELECT id, supplier_id, purchase_request_id, maintenance_order_id, category, invoice_number,
             to_char(issued_on, 'YYYY-MM-DD') AS issued_on,
             to_char(due_on, 'YYYY-MM-DD') AS due_on,
             total_cents::text AS total_cents, paid_cents::text AS paid_cents, status

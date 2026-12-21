@@ -16,7 +16,7 @@ A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo
 
 ## 4. Contrato Público (`service.ts`)
 - `readMap` — pisos, quartos, ocupação e equipamentos do lar
-- `readEquipment` / `saveEquipment` — cadastro do equipamento
+- `readEquipment` / `saveEquipment` — registo do equipamento
 - `readOrders` / `openOrder` — consulta e abertura da ordem
 - `listOrderTargetsForTenant` / `openOrderForTenant` — pisos e abertura a partir do PDA; o chamador valida `maintenance.order.create`
 - `startOrder` / `cancelOrder` / `completeOrder` — assunção, cancelamento e conclusão

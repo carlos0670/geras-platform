@@ -9,8 +9,10 @@ import type { Permission } from '../../core/rbac/permissions.ts'
 import { readFacilityIdentity, readOwnedDocumentUrl, readRhReference, storeOwnedDocument, type RhReference } from '../gestao/service.ts'
 import { hashPdaPin, verifyPdaPinSecret } from './pin.ts'
 import {
+  approveAttendanceRow,
   countActiveWithRoles,
   countOpenAttendance,
+  countPendingAttendanceApprovals,
   countPendingOvertime,
   countPendingAbsences,
   countWorkWithoutAttendance,
@@ -117,6 +119,8 @@ import {
 import {
   absenceKindSchema,
   adjustmentSchema,
+  approveAttendanceSchema,
+  attendanceApprovalStatusSchema,
   attendanceSourceSchema,
   cellCodeSchema,
   closeTimesheetSchema,
@@ -138,6 +142,7 @@ import {
   saveStaffSchema,
   scaleLookupSchema,
   shiftCodeSchema,
+  staffAttendanceSheetLookupSchema,
   swapIdSchema,
   swapStatusSchema,
   attendanceLookupSchema,
@@ -169,6 +174,8 @@ import {
   type ScaleStatus,
   type ShiftCode,
   type ShiftSwapView,
+  type StaffAttendanceSheet,
+  type StaffAttendanceSheetDay,
   type StaffBoard,
   type StaffMember,
   type SwapStatus,
@@ -1080,6 +1087,7 @@ function toAttendance(row: AttendanceRow): AttendanceView {
   if (!source) throw new HttpError(400, 'dados inválidos')
   const clockIn = instant(row.clock_in)
   if (!clockIn) throw new HttpError(400, 'dados inválidos')
+  const approvalStatus = enumValue(attendanceApprovalStatusSchema, row.approval_status) ?? 'aprovado'
   return {
     id: row.id,
     staffId: row.staff_id,
@@ -1091,6 +1099,10 @@ function toAttendance(row: AttendanceRow): AttendanceView {
     source,
     editReason: row.edit_reason,
     rectified: row.original_clock_in !== null || row.original_clock_out !== null,
+    originalClockIn: instant(row.original_clock_in),
+    originalClockOut: instant(row.original_clock_out),
+    approvalStatus,
+    reviewedAt: instant(row.reviewed_at),
   }
 }
 
@@ -1182,6 +1194,9 @@ function divergencesOf(
   }
   for (const row of attendance) {
     if (!row.clock_out) found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Ponto em aberto' })
+    if (row.approval_status === 'pendente_rh') {
+      found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Hora manual por aprovar pelo RH' })
+    }
   }
   for (const row of overtime) {
     if (row.status === 'pendente_aprovacao') {
@@ -1406,6 +1421,9 @@ export async function rectifyAttendance(token: string | null, input: unknown): P
         editReason: data.reason.trim(),
         editedBy: principal.staffId,
         source: 'manual',
+        approvalStatus: 'aprovado',
+        reviewedBy: principal.staffId,
+        setReviewedAt: true,
       })
       if (!saved) throw new HttpError(400, 'ponto não encontrado')
       await syncOvertime(tx, principal.facilityId, principal.staffId, reference, {
@@ -1575,9 +1593,11 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
     await withTransaction(async (tx) => {
       const pending = await countPendingOvertime(tx, principal.facilityId, window.periodStart, window.periodEnd)
       const open = await countOpenAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
+      const pendingApprovals = await countPendingAttendanceApprovals(tx, principal.facilityId, window.periodStart, window.periodEnd)
       const missing = await countWorkWithoutAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
       if (pending > 0) throw new HttpError(400, 'existem horas extra por aprovar')
       if (open > 0) throw new HttpError(400, 'existe ponto em aberto')
+      if (pendingApprovals > 0) throw new HttpError(400, 'existem registos de ponto por aprovar pelo RH')
       const pendingAbsences = await countPendingAbsences(tx, principal.facilityId, window.periodStart, window.periodEnd)
       if (pendingAbsences > 0) throw new HttpError(400, 'existem baixas por aprovar')
       if (missing > 0) throw new HttpError(400, 'existe turno sem ponto')
@@ -1744,8 +1764,7 @@ export async function recordAttendanceForTenant(
   ctx: TenantContext & { actorStaffId: string },
   input: unknown,
 ): Promise<TenantAttendanceResult> {
-  // ADR-0003: a receção valida a permissão de portaria antes de chamar esta função.
-  // ADR-0002: o ponto fica no lar do contexto.
+  // ADR-0001 §2/§3: a receção valida a permissão de portaria antes de chamar esta função.
   const facilityId = requireFacilityId(ctx)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.actorStaffId)) {
     throw new HttpError(400, 'dados inválidos')
@@ -1754,11 +1773,23 @@ export async function recordAttendanceForTenant(
   if (!data.clockIn && !data.clockOut) throw new HttpError(400, 'indique a entrada ou a saída')
   const clockIn = data.clockIn ? new Date(data.clockIn) : null
   const clockOut = data.clockOut ? new Date(data.clockOut) : null
-  if ((clockIn && Number.isNaN(clockIn.getTime())) || (clockOut && Number.isNaN(clockOut.getTime()))) {
+  const originalClockIn = data.originalClockIn ? new Date(data.originalClockIn) : null
+  const originalClockOut = data.originalClockOut ? new Date(data.originalClockOut) : null
+  if (
+    (clockIn && Number.isNaN(clockIn.getTime())) ||
+    (clockOut && Number.isNaN(clockOut.getTime())) ||
+    (originalClockIn && Number.isNaN(originalClockIn.getTime())) ||
+    (originalClockOut && Number.isNaN(originalClockOut.getTime()))
+  ) {
     throw new HttpError(400, 'hora inválida')
   }
   if (clockIn && clockOut && clockOut.getTime() <= clockIn.getTime()) {
     throw new HttpError(400, 'a saída tem de ser depois da entrada')
+  }
+  const hasManual = Boolean(originalClockIn || originalClockOut)
+  const manualReason = data.manualReason?.trim() ?? ''
+  if (hasManual && !manualReason) {
+    throw new HttpError(400, 'indique a justificação para a hora manual')
   }
   const reference = await readRhReference({ facilityId })
   try {
@@ -1771,6 +1802,7 @@ export async function recordAttendanceForTenant(
       let attendanceId = ''
       let finalIn = clockIn
       let finalOut = clockOut
+      let finalApprovalStatus = hasManual ? 'pendente_rh' : 'aprovado'
       if (clockIn && clockOut) {
         attendanceId = await insertAttendance(tx, facilityId, {
           staffId: data.staffId,
@@ -1779,21 +1811,32 @@ export async function recordAttendanceForTenant(
           clockOut,
           breakMinutes: data.breakMinutes,
           source: data.source,
-          editReason: null,
-          editedBy: null,
+          editReason: hasManual ? manualReason : null,
+          editedBy: hasManual ? ctx.actorStaffId : null,
+          originalClockIn,
+          originalClockOut,
+          approvalStatus: finalApprovalStatus,
         })
       } else if (clockOut && !clockIn) {
         const open = await lockOpenAttendance(tx, facilityId, data.staffId, data.workDate, data.source)
         if (!open) throw new HttpError(400, 'não há entrada em aberto')
+        if (clockOut.getTime() <= open.clock_in.getTime()) {
+          throw new HttpError(400, 'a saída tem de ser depois da entrada')
+        }
+        finalApprovalStatus = hasManual || open.approval_status === 'pendente_rh' ? 'pendente_rh' : 'aprovado'
+        const mergedReason = hasManual
+          ? (open.edit_reason?.trim() ? `${open.edit_reason.trim()} · Saída: ${manualReason}` : manualReason)
+          : (open.edit_reason ?? '')
         const saved = await updateAttendanceClocks(tx, facilityId, open.id, {
           clockIn: open.clock_in,
           clockOut,
           breakMinutes: data.breakMinutes,
           originalClockIn: open.original_clock_in,
-          originalClockOut: open.original_clock_out,
-          editReason: open.edit_reason ?? '',
-          editedBy: open.edited_by ?? ctx.actorStaffId,
+          originalClockOut: originalClockOut ?? open.original_clock_out,
+          editReason: mergedReason,
+          editedBy: hasManual ? ctx.actorStaffId : (open.edited_by ?? ctx.actorStaffId),
           source: data.source,
+          approvalStatus: finalApprovalStatus,
         })
         if (!saved) throw new HttpError(400, 'ponto não encontrado')
         attendanceId = open.id
@@ -1808,8 +1851,11 @@ export async function recordAttendanceForTenant(
           clockOut: null,
           breakMinutes: data.breakMinutes,
           source: data.source,
-          editReason: null,
-          editedBy: null,
+          editReason: hasManual ? manualReason : null,
+          editedBy: hasManual ? ctx.actorStaffId : null,
+          originalClockIn,
+          originalClockOut: null,
+          approvalStatus: finalApprovalStatus,
         })
       }
       const cell = await lockCell(tx, facilityId, data.staffId, data.workDate)
@@ -1831,7 +1877,19 @@ export async function recordAttendanceForTenant(
         action: 'attendance.external',
         entityType: 'attendance_record',
         entityId: attendanceId,
-        after: { staffId: data.staffId, workDate: data.workDate, source: data.source, overtimeMinutes, scheduledCode, offSchedule },
+        reason: hasManual ? manualReason : null,
+        after: {
+          staffId: data.staffId,
+          workDate: data.workDate,
+          source: data.source,
+          overtimeMinutes,
+          scheduledCode,
+          offSchedule,
+          approvalStatus: finalApprovalStatus,
+          manualReason: hasManual ? manualReason : null,
+          originalClockIn: originalClockIn?.toISOString() ?? null,
+          originalClockOut: originalClockOut?.toISOString() ?? null,
+        },
       })
       if (clockIn && offSchedule) {
         await writeAudit(tx, {
@@ -1850,7 +1908,13 @@ export async function recordAttendanceForTenant(
           },
         })
       }
-      return { attendanceId, overtimeMinutes, scheduledCode, offSchedule }
+      return {
+        attendanceId,
+        overtimeMinutes,
+        scheduledCode,
+        offSchedule,
+        pendingApproval: finalApprovalStatus === 'pendente_rh',
+      }
     })
   } catch (error) {
     rethrow(error)
@@ -2068,6 +2132,202 @@ export async function confirmMissedShift(token: string | null, input: unknown): 
   }
   const ref = payrollRefForDate(data.workDate, reference.payrollCutoffDay)
   return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+}
+
+const WEEKDAY_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const
+
+export async function approveAttendance(token: string | null, input: unknown): Promise<AttendanceBoard> {
+  const principal = await authorize(token, 'rh.attendance.manage')
+  const data = parseInput(approveAttendanceSchema, input)
+  const reference = await readRhReference({ facilityId: principal.facilityId })
+  let workDate = todayLisbon()
+  try {
+    await withTransaction(async (tx) => {
+      const current = await lockAttendance(tx, principal.facilityId, data.attendanceId)
+      if (!current) throw new HttpError(400, 'ponto não encontrado')
+      if (current.approval_status !== 'pendente_rh') throw new HttpError(400, 'o registo não está pendente de aprovação')
+      workDate = current.work_date
+      if (await dateIsClosed(tx, principal.facilityId, current.work_date)) {
+        throw new HttpError(400, 'a folha deste dia já está fechada')
+      }
+      const saved = await approveAttendanceRow(tx, principal.facilityId, current.id, {
+        reviewedBy: principal.staffId,
+      })
+      if (!saved) throw new HttpError(400, 'o registo não está pendente de aprovação')
+      await writeAudit(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        action: 'attendance.approve',
+        entityType: 'attendance_record',
+        entityId: current.id,
+        reason: blankToNull(data.note ?? ''),
+        before: { approvalStatus: 'pendente_rh' },
+        after: { approvalStatus: 'aprovado' },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  const ref = payrollRefForDate(workDate, reference.payrollCutoffDay)
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+}
+
+export async function readStaffAttendanceSheet(token: string | null, input: unknown): Promise<StaffAttendanceSheet> {
+  const principal = await authorizeAny(token, ['rh.staff.view', 'rh.attendance.manage', 'rh.timesheet.close'])
+  const data = parseInput(staffAttendanceSheetLookupSchema, input)
+  const reference = await readRhReference({ facilityId: principal.facilityId })
+  const currentRef = payrollRefForDate(todayLisbon(), reference.payrollCutoffDay)
+  const refYear = data.refYear ?? currentRef.refYear
+  const refMonth = data.refMonth ?? currentRef.refMonth
+  const window = computePayrollWindow(refYear, refMonth, reference.payrollCutoffDay)
+  const [staffRows, cells, records, overtime, absences, vacations, closing, home] = await Promise.all([
+    listStaffRows(principal.facilityId),
+    listCellsBetween(principal.facilityId, window.periodStart, window.periodEnd),
+    listAttendanceBetween(principal.facilityId, window.periodStart, window.periodEnd),
+    listOvertimeBetween(principal.facilityId, window.periodStart, window.periodEnd),
+    listAbsencesBetween(principal.facilityId, window.periodStart, window.periodEnd),
+    listVacationRows(principal.facilityId),
+    readClosing(principal.facilityId, refYear, refMonth),
+    loadHome(token),
+  ])
+  const staff = staffRows.find((row) => row.id === data.staffId)
+  if (!staff) throw new HttpError(400, 'colaborador não encontrado')
+  const roleName = reference.roles.find((role) => role.id === staff.role_id)?.name ?? 'Perfil'
+  const holidays = holidayDates(reference)
+  const cellByDay = new Map(
+    cells.filter((cell) => cell.staff_id === staff.id).map((cell) => [cell.work_date, cell.cell_code]),
+  )
+  const recordsByDay = new Map<string, AttendanceRow[]>()
+  for (const row of records) {
+    if (row.staff_id !== staff.id) continue
+    const list = recordsByDay.get(row.work_date) ?? []
+    list.push(row)
+    recordsByDay.set(row.work_date, list)
+  }
+  const overtimeByDay = new Map<string, number>()
+  for (const row of overtime) {
+    if (row.staff_id !== staff.id) continue
+    if (row.status !== 'aprovada' && row.status !== 'aprovada_parcial') continue
+    overtimeByDay.set(row.work_date, (overtimeByDay.get(row.work_date) ?? 0) + Number(row.approved_minutes ?? 0))
+  }
+  const staffVacations = vacations.filter((row) => row.staff_id === staff.id && row.status === 'aprovado')
+  const staffAbsences = absences.filter((row) => row.staff_id === staff.id && row.status !== 'recusada')
+
+  let daysWorked = 0
+  let totalWorkedMinutes = 0
+  let totalApprovedOvertimeMinutes = 0
+  let vacationDays = 0
+  let justifiedAbsenceDays = 0
+  let unjustifiedAbsenceDays = 0
+
+  const days: StaffAttendanceSheetDay[] = eachDate(window.periodStart, window.periodEnd).map((workDate) => {
+    const dow = weekdayIndex(workDate)
+    const isBusiness = dow !== 0 && dow !== 6 && !holidays.includes(workDate)
+    const plannedRaw = cellByDay.get(workDate) ?? null
+    const plannedCell = plannedRaw ? enumValue(cellCodeSchema, plannedRaw) : null
+    const dayRecords = recordsByDay.get(workDate) ?? []
+    const primary = dayRecords[0] ?? null
+    const last = dayRecords.length > 0 ? dayRecords[dayRecords.length - 1]! : null
+    let workedMinutes = 0
+    let breakMinutes = 0
+    for (const rec of dayRecords) {
+      breakMinutes += Number(rec.break_minutes)
+      if (!rec.clock_out) continue
+      const classified = classifyWorkedMinutes({
+        clockIn: rec.clock_in,
+        clockOut: rec.clock_out,
+        breakMinutes: Number(rec.break_minutes),
+        nightStart: reference.nightShiftStart,
+        nightEnd: reference.nightShiftEnd,
+        holidays,
+      })
+      workedMinutes += classified.worked
+    }
+    if (dayRecords.some((rec) => rec.clock_out !== null)) daysWorked += 1
+    totalWorkedMinutes += workedMinutes
+    const approvedOvertimeMinutes = overtimeByDay.get(workDate) ?? 0
+    totalApprovedOvertimeMinutes += approvedOvertimeMinutes
+
+    const notes: string[] = []
+    const onVacation = staffVacations.some((vac) => vac.starts_on <= workDate && vac.ends_on >= workDate)
+    if (onVacation) {
+      notes.push('Férias')
+      if (isBusiness) vacationDays += 1
+    }
+    const dayAbsence = staffAbsences.find((ab) => ab.starts_on <= workDate && ab.ends_on >= workDate)
+    if (dayAbsence) {
+      const label = confirmedLabel(dayAbsence.kind)
+      const statusSuffix = dayAbsence.status === 'pendente' ? ' (pendente)' : ''
+      notes.push(dayAbsence.notes?.trim() ? `${label}${statusSuffix}: ${dayAbsence.notes.trim()}` : `${label}${statusSuffix}`)
+      if (isBusiness && dayAbsence.status === 'aprovada') {
+        if (dayAbsence.kind === 'falta_injustificada') unjustifiedAbsenceDays += 1
+        else justifiedAbsenceDays += 1
+      }
+    }
+    for (const rec of dayRecords) {
+      if (rec.edit_reason?.trim()) notes.push(rec.edit_reason.trim())
+      if (rec.approval_status === 'pendente_rh') notes.push('Pendente aprovação RH')
+    }
+    const approvalStatus = dayRecords.some((rec) => rec.approval_status === 'pendente_rh')
+      ? 'pendente_rh'
+      : primary
+        ? (enumValue(attendanceApprovalStatusSchema, primary.approval_status) ?? 'aprovado')
+        : null
+
+    return {
+      workDate,
+      weekdayLabel: WEEKDAY_PT[dow] ?? '',
+      plannedCell,
+      clockIn: primary ? instant(primary.clock_in) : null,
+      clockOut: last ? instant(last.clock_out) : null,
+      originalClockIn: primary ? instant(primary.original_clock_in) : null,
+      originalClockOut: last ? instant(last.original_clock_out) : null,
+      breakMinutes,
+      workedMinutes,
+      approvedOvertimeMinutes,
+      approvalStatus,
+      observations: notes.length > 0 ? [...new Set(notes)].join(' · ') : null,
+    }
+  })
+
+  const closingStatus = closing
+    ? enumValue<ClosingStatus>(
+        {
+          safeParse: (value) =>
+            value === 'aberto' || value === 'em_revisao' || value === 'fechado'
+              ? { success: true, data: value }
+              : { success: false },
+        },
+        closing.status,
+      )
+    : null
+
+  return {
+    home,
+    staff: {
+      id: staff.id,
+      fullName: staff.full_name,
+      badgeCode: staff.badge_code,
+      roleName,
+      jobTitle: staff.job_title,
+      dailyShiftMinutes: Number(staff.daily_shift_minutes),
+    },
+    refYear,
+    refMonth,
+    periodStart: window.periodStart,
+    periodEnd: window.periodEnd,
+    cutoffDay: reference.payrollCutoffDay,
+    closingStatus,
+    days,
+    totals: {
+      daysWorked,
+      totalWorkedMinutes,
+      totalApprovedOvertimeMinutes,
+      vacationDays,
+      justifiedAbsenceDays,
+      unjustifiedAbsenceDays,
+    },
+  }
 }
 
 export async function listPdaCaregivers(ctx: TenantContext): Promise<PdaCaregiver[]> {

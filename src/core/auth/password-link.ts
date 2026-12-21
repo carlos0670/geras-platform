@@ -19,7 +19,7 @@ export async function issueInitialPasswordLink(username: string = ADMIN_USERNAME
   )
   if (found.rows.length !== 1) throw new HttpError(401, 'conta não encontrada')
   const login = found.rows[0]!
-  if (login.password_hash) throw new HttpError(403, 'a senha já está definida')
+  if (login.password_hash) throw new HttpError(403, 'a palavra-passe já está definida')
 
   const token = newOpaqueToken()
   await getPool().query(
@@ -39,7 +39,7 @@ export async function consumePasswordLink(token: string, newPassword: string): P
        WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() AND purpose = 'initial_setup'`,
       [tokenHash],
     )
-    if (links.length !== 1) throw new HttpError(401, 'link inválido')
+    if (links.length !== 1) throw new HttpError(401, 'ligação inválida')
     const link = links[0]!
     const hashed = await hashPassword(newPassword)
     const updated = await tx.query<{ staff_id: string }>(
@@ -49,7 +49,7 @@ export async function consumePasswordLink(token: string, newPassword: string): P
        RETURNING staff_id`,
       [hashed.password_hash, hashed.password_salt, link.staff_id, link.facility_id],
     )
-    if (updated.length !== 1) throw new HttpError(403, 'a senha já está definida')
+    if (updated.length !== 1) throw new HttpError(403, 'a palavra-passe já está definida')
     await tx.query(
       `UPDATE password_links
        SET used_at = now()

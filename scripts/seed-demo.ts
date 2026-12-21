@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -5,24 +6,40 @@ import { consumePasswordLink, issueInitialPasswordLink } from '../src/core/auth/
 import { createSession } from '../src/core/auth/session-middleware.ts'
 import { closePool, getPool, withTransaction } from '../src/core/db/index.ts'
 import {
+  approveHandover,
+  listAlerts,
   prepareHandover,
   prescribeMed,
+  recordFieldCareForTenant,
   recordVitals,
+  resolveAlert,
   saveHandover,
   saveResident,
 } from '../src/modules/clinica/service.ts'
-import { openOrder, saveEquipment } from '../src/modules/estrutura/service.ts'
+import {
+  completeOrder,
+  issueOrderStock,
+  openOrder,
+  openOrderPayable,
+  saveEquipment,
+  startOrder,
+} from '../src/modules/estrutura/service.ts'
 import {
   adjustStock,
   approvePurchase,
   createPurchase,
-  issueFromContract,
+  createResidentInvoice,
+  paySupplierBill,
+  readBilling,
+  readPurchases,
   receiveResidentGoods,
+  registerDirectBill,
   registerPayment,
   registerSupplierBill,
   saveCharge,
   saveContract,
   saveItem,
+  saveRecurringCharge,
   saveSupplier,
   saveTemplate,
   submitPurchase,
@@ -41,13 +58,6 @@ import {
   setDeviceStatus,
 } from '../src/modules/gestao/service.ts'
 import {
-  approveVisit,
-  openResidentGate,
-  openStaffGate,
-  registerWalkIn,
-  requestVisit,
-} from '../src/modules/rececao/service.ts'
-import {
   addIsoDays,
   assertManualCell,
   computePayrollWindow,
@@ -55,29 +65,41 @@ import {
   eachDate,
   lisbonWallToUtc,
   monthBounds,
+  payrollRefForDate,
   todayLisbon,
   weekdayIndex,
 } from '../src/modules/rh/rules.ts'
 import type { CellCode } from '../src/modules/rh/schemas.ts'
 import {
+  acceptShiftSwap,
+  approveAttendance,
+  approveVacation,
+  closeTimesheet,
   confirmMissedShift,
+  confirmShiftSwap,
+  decideOvertime,
   proposeShiftSwap,
   publishScale,
   readAttendance,
-  recordManualAttendance,
+  recordAttendanceForTenant,
+  rectifyAttendance,
+  refuseVacation,
   requestVacation,
+  reviewAbsence,
   saveStaff,
   setOwnPdaPin,
   submitOwnAbsence,
 } from '../src/modules/rh/service.ts'
 import {
+  confirmTicketClosure,
   createCoordinationTicketForTenant,
   createTicket,
+  readTicketDetail,
   transitionTicket,
   updateSubtaskStatus,
 } from '../src/modules/tickets/service.ts'
 
-// ADR-0001 (§11): simulador completo dos 9 módulos, estritamente proibido em produção.
+// Simulador autocontido dos 9 módulos, estritamente proibido em produção.
 if (process.env.APP_ENV === 'production') {
   console.error('APP_ENV=production; seed demo recusado')
   process.exit(1)
@@ -85,6 +107,7 @@ if (process.env.APP_ENV === 'production') {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const resetRequested = process.argv.includes('--reset')
+const withPending = process.argv.includes('--with-pending')
 
 loadDotEnv(resolve(root, '.env'))
 
@@ -98,8 +121,14 @@ if (!process.env.DATABASE_URL?.trim()) {
   process.exit(1)
 }
 
+if (!process.env.SECRETS_MASTER_KEY?.trim()) {
+  process.env.SECRETS_MASTER_KEY = Buffer.alloc(32, 0x47).toString('base64')
+}
+
 const FACILITY_ID = '00000000-0000-4000-8000-000000000001'
 const ADMIN_ID = '00000000-0000-4000-8000-000000000020'
+const CUTOFF_DAY = 20
+
 const ROLES = {
   direcao: '00000000-0000-4000-8000-000000000011',
   enfermagem: '00000000-0000-4000-8000-000000000012',
@@ -124,7 +153,6 @@ const SURNAMES = [
 type Shift = 'M' | 'T' | 'N' | 'D' | null
 type StayRegime = 'permanente' | 'centro_dia' | 'fim_de_semana'
 type RoomKind = 'suite' | 'individual' | 'duplo' | 'triplo'
-
 type YearMonth = { year: number; month: number }
 
 type OperationalStaff = {
@@ -144,6 +172,43 @@ type ResidentPlanItem = {
   cents: number
 }
 
+type Timeline = {
+  today: string
+  historyEnd: string
+  launchOn: string
+  hiredOn: string
+  prevMonth: YearMonth
+  currMonth: YearMonth
+  nextMonth: YearMonth
+  scaleMonths: YearMonth[]
+  scaleStart: string
+  scaleEnd: string
+  scaleDays: string[]
+  currPayroll: YearMonth
+  lastClosedPayroll: YearMonth
+  lastClosedWindow: { periodStart: string; periodEnd: string }
+  attendanceStart: string
+  closedMissedDay: string
+  closedSickStart: string
+  closedSickEnd: string
+  closedOvertimeDay: string
+  closedManualDay1: string
+  closedManualDay2: string
+  closedRectifyDay: string
+  swapDay: string
+  vacationStart: string
+  vacationEnd: string
+  secondVacationStart: string
+  secondVacationEnd: string
+  pendingVacationStart: string
+  pendingVacationEnd: string
+  visitDay1: string
+  visitDay2: string
+  billIssuedOn: string
+  billDueOn: string
+  docTag: string
+}
+
 const WORK_CELLS = new Set<CellCode>(['M', 'T', 'N', 'D', 'G'])
 
 async function main(): Promise<void> {
@@ -154,14 +219,14 @@ async function main(): Promise<void> {
   }
 
   const dates = buildTimeline(todayLisbon())
-  const session = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
-  const token = session.token
+  const adminSession = await createSession({ facilityId: FACILITY_ID, staffId: ADMIN_ID, area: 'work' })
+  const adminToken = adminSession.token
 
-  // 1. Gestão: identidade, espaços, preçário e aparelho PDA.
-  const identity = await readFacilityIdentity(token)
-  await saveFacilityIdentity(token, {
+  // 1. Gestão: identidade, espaços, preçário e aparelho PDA autorizado.
+  const identity = await readFacilityIdentity(adminToken)
+  await saveFacilityIdentity(adminToken, {
     name: 'Lar Pinheiro Manso',
-    legalName: identity.legalName ?? '',
+    legalName: identity.legalName ?? 'Pinheiro Manso — Residência Sénior, Lda.',
     taxId: identity.taxId ?? '514827361',
     address: identity.address ?? 'Rua do Pinhal 12',
     postalCode: identity.postalCode ?? '1200-001',
@@ -176,158 +241,177 @@ async function main(): Promise<void> {
     colors: identity.colors,
   })
 
-  const { spaces, roomTypes, floorId } = await seedSpacesAndPricing(token)
-  const registered = await registerDevice(token, { label: 'Quiosque da enfermaria', deviceKind: 'pda' })
+  const { spaces, roomTypes, floorId } = await seedSpacesAndPricing(adminToken)
+  const registered = await registerDevice(adminToken, { label: 'Quiosque da enfermaria', deviceKind: 'pda' })
   const kiosk = must(registered.devices, (row) => row.label === 'Quiosque da enfermaria', 'quiosque PDA')
-  await setDeviceStatus(token, { deviceId: kiosk.id, status: 'authorized' })
+  await setDeviceStatus(adminToken, { deviceId: kiosk.id, status: 'authorized' })
 
   // 2. Clínica & Contratos: 100 permanentes + 2 centro de dia + 1 fim de semana.
   const { residentPlan, residentIds, familyIds, contractIds } = await seedResidentsAndContracts(
-    token,
+    adminToken,
     spaces.rooms,
     roomTypes,
     dates.launchOn,
   )
 
-  // 3. RH: 88 colaboradores operacionais (+ admin = 89), escala dinâmica de 3 meses, ponto e pedidos.
-  const { staffIds, operationalStaff } = await seedStaff(token, dates.hiredOn)
-  const scaleEntries = await seedScaleAndAttendance(token, operationalStaff, staffIds, dates)
+  // 3. RH: 88 colaboradores operacionais (+ admin único = 89), escala de 3 meses, ponto histórico fechado até ontem.
+  const { staffIds, operationalStaff } = await seedStaff(adminToken, dates.hiredOn)
+  const dtId = idOf(staffIds, 'DT01')
+  const dtSession = await createSession({ facilityId: FACILITY_ID, staffId: dtId, area: 'work' })
+  const dtToken = dtSession.token
 
-  // 4. Receção / Portaria / Visitas do dia e histórico.
-  await seedReception(token, residentPlan, residentIds, familyIds, staffIds, dates)
+  const scaleCellsCount = await seedScaleAndAttendance(
+    adminToken,
+    dtToken,
+    operationalStaff,
+    staffIds,
+    dates,
+    withPending,
+  )
 
-  // 5. Clínica: prescrições, sinais vitais com alerta e passagem de turno.
+  // 4. Receção: histórico fechado de visitas e passagens (ou pendentes opcionais).
+  await seedReception(adminToken, residentPlan, residentIds, familyIds, dates)
+
+  // 5. Clínica & PDA: prescrições, sinais vitais (alerta resolvido em modo padrão), passagem aprovada e eventos PDA.
   const first = residentPlan[0]!
   const second = residentPlan[1]!
   const third = residentPlan[2]!
+  const fourth = residentPlan[3]!
   const dayCenter = must(residentPlan, (person) => person.stay === 'centro_dia', 'utente centro de dia')
   const weekend = must(residentPlan, (person) => person.stay === 'fim_de_semana', 'utente fim de semana')
   const firstId = idOf(residentIds, first.name)
   const secondId = idOf(residentIds, second.name)
   const thirdId = idOf(residentIds, third.name)
+  const fourthId = idOf(residentIds, fourth.name)
   const dayId = idOf(residentIds, dayCenter.name)
   const weekendId = idOf(residentIds, weekend.name)
 
-  await prescribeMed(token, { residentId: firstId, name: 'Paracetamol', dose: '500 mg', dueTime: '08:00', sos: false })
-  await prescribeMed(token, { residentId: firstId, name: 'Losartan', dose: '50 mg', dueTime: '20:00', sos: false })
-  await prescribeMed(token, { residentId: secondId, name: 'Metformina', dose: '850 mg', dueTime: '13:00', sos: false })
-  await recordVitals(token, { residentId: firstId, sys: 180, dia: 95, glucose: null, tempTenths: null, note: '' })
-  const handover = await prepareHandover(token, { shiftDate: dates.today, shiftCode: 'M' })
-  await saveHandover(token, {
-    shiftDate: dates.today,
-    shiftCode: 'M',
-    body: handover.body || 'Passagem da manhã. Um alerta de tensão por confirmar.',
-  })
+  await prescribeMed(adminToken, { residentId: firstId, name: 'Paracetamol', dose: '500 mg', dueTime: '08:00', sos: false })
+  await prescribeMed(adminToken, { residentId: firstId, name: 'Losartan', dose: '50 mg', dueTime: '20:00', sos: false })
+  await prescribeMed(adminToken, { residentId: secondId, name: 'Metformina', dose: '850 mg', dueTime: '13:00', sos: false })
+  await recordVitals(adminToken, { residentId: firstId, sys: 180, dia: 95, glucose: null, tempTenths: null, note: 'Controlo matinal' })
 
-  // 6. Financeiro: faturas reais, pagamentos, extras, compras, stock geral e farmácia do utente.
-  await seedFinance(token, {
+  await recordFieldCareForTenant(
+    { facilityId: FACILITY_ID, staffId: idOf(staffIds, 'CM01') },
+    {
+      residentId: firstId,
+      source: 'pda_kiosk',
+      kind: 'higiene',
+      summary: 'Higiene matinal concluída sem intercorrências.',
+      clientEventUuid: randomUUID(),
+      occurredAt: lisbonWallToUtc(dates.historyEnd, '08:30').toISOString(),
+    },
+  )
+  await recordFieldCareForTenant(
+    { facilityId: FACILITY_ID, staffId: idOf(staffIds, 'CT01') },
+    {
+      residentId: secondId,
+      source: 'pda_kiosk',
+      kind: 'refeicao',
+      summary: 'Almoço completo; boa hidratação.',
+      clientEventUuid: randomUUID(),
+      occurredAt: lisbonWallToUtc(dates.historyEnd, '13:15').toISOString(),
+    },
+  )
+
+  if (!withPending) {
+    const alertBoard = await listAlerts(adminToken)
+    for (const alert of alertBoard.alerts) {
+      if (alert.status === 'aberto' || alert.status === 'visto') {
+        await resolveAlert(adminToken, { alertId: alert.id, status: 'resolvido' })
+      }
+    }
+  }
+
+  const handover = await prepareHandover(adminToken, { shiftDate: dates.historyEnd, shiftCode: 'M' })
+  const handoverBody = handover.body || 'Passagem da manhã concluída sem ocorrências pendentes.'
+  await saveHandover(adminToken, { shiftDate: dates.historyEnd, shiftCode: 'M', body: handoverBody })
+  await approveHandover(adminToken, { shiftDate: dates.historyEnd, shiftCode: 'M', body: handoverBody })
+
+  // 6. Financeiro: catálogo (recorrentes + avulsos), stock, fornecedores, compras, despesas diretas, recorrentes e faturas pagas.
+  const { materialId, maintenanceSupplierId } = await seedFinance(adminToken, {
     first,
     second,
     third,
+    fourth,
     firstId,
     secondId,
+    thirdId,
+    fourthId,
     dayId,
     weekendId,
     contractIds,
     dates,
+    withPending,
   })
 
-  // 7. Estrutura: equipamentos e ordem de manutenção.
+  // 7. Estrutura: equipamentos e ordem de manutenção concluída (com consumo de stock e fatura paga).
   const enfRoom = must(spaces.rooms, (row) => row.code === 'ENF', 'quarto ENF')
   const room101 = must(spaces.rooms, (row) => row.code === '101', 'quarto 101')
-  await saveEquipment(token, { id: null, name: 'Cama articulada', serialNo: 'CAMA-101', status: 'operacional', floorId: floorId('1'), roomId: room101.id })
-  await saveEquipment(token, { id: null, name: 'Elevador', serialNo: 'ELV-0', status: 'operacional', floorId: floorId('0'), roomId: null })
-  await saveEquipment(token, { id: null, name: 'Desfibrilhador', serialNo: 'DESF-1', status: 'operacional', floorId: floorId('-1'), roomId: enfRoom.id })
-  await openOrder(token, {
+  await saveEquipment(adminToken, { id: null, name: 'Cama articulada', serialNo: 'CAMA-101', status: 'operacional', floorId: floorId('1'), roomId: room101.id })
+  await saveEquipment(adminToken, { id: null, name: 'Elevador', serialNo: 'ELV-0', status: 'operacional', floorId: floorId('0'), roomId: null })
+  await saveEquipment(adminToken, { id: null, name: 'Desfibrilhador', serialNo: 'DESF-1', status: 'operacional', floorId: floorId('-1'), roomId: enfRoom.id })
+
+  const orderBoard = await openOrder(adminToken, {
     title: 'Lâmpada da enfermaria',
-    description: 'Substituição preventiva de luminária',
+    description: 'Substituição preventiva de luminária LED',
     priority: 'normal',
     floorId: floorId('-1'),
     roomId: enfRoom.id,
     equipmentId: null,
   })
+  const maintOrder = must(orderBoard.orders, (row) => row.title === 'Lâmpada da enfermaria', 'ordem de manutenção')
+  await startOrder(adminToken, { orderId: maintOrder.id })
+  await issueOrderStock(adminToken, {
+    orderId: maintOrder.id,
+    supplyItemId: materialId,
+    quantityMilli: 1_000,
+    reason: 'Substituição da luminária da enfermaria',
+  })
+  await openOrderPayable(adminToken, {
+    orderId: maintOrder.id,
+    supplierId: maintenanceSupplierId,
+    invoiceNumber: `MN-${dates.docTag}-01`,
+    issuedOn: dates.billIssuedOn,
+    dueOn: dates.billDueOn,
+    totalCents: 6_500,
+  })
+  await completeOrder(adminToken, { orderId: maintOrder.id })
 
-  // 8. Tickets: admissão multi-setor com instruções privadas, avaria via PDA e vistoria em confirmação.
-  await createTicket(token, {
-    templateCode: 'admissao',
-    title: `Admissão · ${first.name} · 101`,
-    description: 'Admissão com indicações privadas por setor.',
-    sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
-    sectorInstructions: {
-      rececao: 'Validar documento e entregar horário de visitas.',
-      financeiro: 'Confirmar contrato e responsável financeiro.',
-      manutencao: 'Verificar campainha e cama articulada.',
-      enfermagem: 'Confirmar medicação de entrada.',
-      cuidados: 'Preparar enxoval e apresentar o turno.',
-    },
-    residentId: firstId,
-    residentSafeLabel: first.name,
-    roomCode: '101',
-  })
-  await createCoordinationTicketForTenant(null, {
-    facilityId: FACILITY_ID,
-    actorStaffId: ADMIN_ID,
-    actorSector: 'cuidados',
-    source: 'pda',
-    templateCode: 'avaria',
-    title: 'Avaria do PDA da enfermaria',
-    description: 'O quiosque não lê o crachá. Fecho interno.',
-    sectors: ['manutencao', 'cuidados'],
-    roomCode: 'ENF',
-  })
-  const inspection = await createTicket(token, {
-    templateCode: 'vistoria',
-    title: 'Vistoria mensal de segurança',
-    description: 'Iluminação e acessos dos pisos de alojamento.',
-    sectors: ['manutencao'],
-  })
-  const firstSubtask = inspection.subtasks[0]
-  if (!firstSubtask) throw new Error('a vistoria não tem subtarefa')
-  await updateSubtaskStatus(token, { ticketId: inspection.id, subtaskId: firstSubtask.id, status: 'concluida' })
-  await transitionTicket(token, { ticketId: inspection.id, nextStatus: 'aguardando_confirmacao' })
+  const afterOrderPurchases = await readPurchases(adminToken)
+  const maintBill = must(
+    afterOrderPurchases.bills,
+    (row) => row.invoiceNumber === `MN-${dates.docTag}-01`,
+    'fatura da ordem de manutenção',
+  )
+  await paySupplierBill(adminToken, { billId: maintBill.id, amountCents: maintBill.totalCents })
+
+  // 8. Tickets: admissão, avaria PDA e vistoria concluídos (mais um aberto opcional em --with-pending).
+  await seedTickets(adminToken, { firstName: first.name, firstId, withPending })
 
   // 9. Credenciais de simulação (estritamente fora de produção).
   const link = await issueInitialPasswordLink('admin')
   await consumePasswordLink(link, 'Admin!2026')
 
-  // 10. Verificação final das contagens e integridade.
-  const summary = await verifySimulation(token, dates, operationalStaff.length * dates.scaleDays.length, scaleEntries.length)
+  // 10. Verificação final das contagens e invariantes de histórico fechado.
+  const summary = await verifySimulation(adminToken, dates, operationalStaff.length * dates.scaleDays.length, scaleCellsCount, withPending)
   console.log(
-    `demo aplicada (${dates.today}): ` +
+    `demo aplicada (${dates.today}, modo=${withPending ? 'com-pendentes' : 'fechado'}): ` +
     `${summary.staff} colaboradores, ${summary.permanente} permanentes, ${summary.centroDia} centro de dia, ${summary.fimDeSemana} fim de semana, ` +
     `${summary.floors} pisos, ${summary.monthlyCents} cêntimos/mês, ${summary.scaleMonths} meses na escala (${summary.scaleCells} células), ` +
-    `${summary.closedGates} portarias fechadas, ${summary.openGates} em aberto, ${summary.visits} visitas/saídas, ` +
-    `${summary.invoices} faturas (${summary.payments} pagamentos), ${summary.pendingOvertime} extra pendente, ` +
-    `${summary.tickets} tickets, ${summary.alerts} alertas, ${summary.orders} ordens.`,
+    `ciclo fechado ${dates.lastClosedPayroll.year}-${String(dates.lastClosedPayroll.month).padStart(2, '0')} (${summary.closedLines} linhas), ` +
+    `${summary.closedGates} portarias fechadas, ${summary.visits} visitas/saídas, ` +
+    `${summary.recurringCharges} recorrentes, ${summary.invoices} faturas (${summary.payments} pagamentos), ` +
+    `${summary.bills} contas a pagar, ${summary.tickets} tickets, ${summary.orders} ordens.`,
+  )
+  console.log(
+    `pendentes: rh=${summary.pendingRhApprovals}, extra=${summary.pendingOvertime}, ferias=${summary.pendingVacations}, ` +
+    `baixas=${summary.pendingAbsences}, trocas=${summary.pendingSwaps}, portarias=${summary.openGates}, visitas=${summary.pendingVisits}, ` +
+    `alertas=${summary.openAlerts}, ordens=${summary.openOrders}, tickets=${summary.openTickets}, compras=${summary.pendingPurchases}, ` +
+    `contas=${summary.openBills}, faturas=${summary.openInvoices}, extras=${summary.pendingCharges}.`,
   )
   console.log('Credenciais QA: admin / Admin!2026 · PIN PDA CM01: 1357 · CT01: 2468')
   await closePool()
-}
-
-type Timeline = {
-  today: string
-  launchOn: string
-  hiredOn: string
-  prevMonth: YearMonth
-  currMonth: YearMonth
-  nextMonth: YearMonth
-  scaleMonths: YearMonth[]
-  scaleStart: string
-  scaleEnd: string
-  scaleDays: string[]
-  lateDay: string
-  missedDay: string
-  cutoffBoundaryDay: string
-  swapDay: string
-  vacationStart: string
-  vacationEnd: string
-  secondVacationStart: string
-  secondVacationEnd: string
-  sickStart: string
-  sickEnd: string
-  billNumber: string
-  billIssuedOn: string
-  billDueOn: string
 }
 
 function buildTimeline(today: string): Timeline {
@@ -339,15 +423,24 @@ function buildTimeline(today: string): Timeline {
   const scaleStart = monthBounds(prevMonth.year, prevMonth.month).start
   const scaleEnd = monthBounds(nextMonth.year, nextMonth.month).end
   const currBounds = monthBounds(currMonth.year, currMonth.month)
-  const cutoffBoundaryDay = computePayrollWindow(currMonth.year, currMonth.month, 20).periodStart
-  const vacationStart = nextWeekday(addIsoDays(today, 6), 1)
+
+  const currPayrollRef = payrollRefForDate(today, CUTOFF_DAY)
+  const currPayroll: YearMonth = { year: currPayrollRef.refYear, month: currPayrollRef.refMonth }
+  const lastClosedPayroll = shiftMonth(currPayroll, -1)
+  const lastClosedWindow = computePayrollWindow(lastClosedPayroll.year, lastClosedPayroll.month, CUTOFF_DAY)
+  const historyEnd = addIsoDays(today, -1)
+  const attendanceStart = lastClosedWindow.periodStart < scaleStart ? lastClosedWindow.periodStart : scaleStart
+
+  const vacationStart = nextWeekday(addIsoDays(today, 7), 1)
   const vacationEnd = addIsoDays(vacationStart, 4)
   const secondVacationStart = nextWeekday(addIsoDays(vacationEnd, 1), 1)
   const secondVacationEnd = addIsoDays(secondVacationStart, 2)
-  const sickStart = nextWeekday(addIsoDays(today, 6), 1)
-  const sickEnd = addIsoDays(sickStart, 1)
+  const pendingVacationStart = nextWeekday(addIsoDays(secondVacationEnd, 1), 1)
+  const pendingVacationEnd = addIsoDays(pendingVacationStart, 3)
+
   return {
     today,
+    historyEnd,
     launchOn: monthBounds(launchMonth.year, launchMonth.month).start,
     hiredOn: monthBounds(hiredMonth.year, hiredMonth.month).start,
     prevMonth,
@@ -357,19 +450,29 @@ function buildTimeline(today: string): Timeline {
     scaleStart,
     scaleEnd,
     scaleDays: eachDate(scaleStart, scaleEnd),
-    lateDay: addIsoDays(today, -1),
-    missedDay: addIsoDays(today, -2),
-    cutoffBoundaryDay,
+    currPayroll,
+    lastClosedPayroll,
+    lastClosedWindow,
+    attendanceStart,
+    closedMissedDay: addIsoDays(lastClosedWindow.periodEnd, -7),
+    closedSickStart: addIsoDays(lastClosedWindow.periodEnd, -6),
+    closedSickEnd: addIsoDays(lastClosedWindow.periodEnd, -5),
+    closedOvertimeDay: addIsoDays(lastClosedWindow.periodEnd, -4),
+    closedManualDay1: addIsoDays(lastClosedWindow.periodEnd, -3),
+    closedManualDay2: addIsoDays(lastClosedWindow.periodEnd, -2),
+    closedRectifyDay: addIsoDays(lastClosedWindow.periodEnd, -1),
     swapDay: addIsoDays(today, 4),
     vacationStart,
     vacationEnd,
     secondVacationStart,
     secondVacationEnd,
-    sickStart,
-    sickEnd,
-    billNumber: `SIM-${currMonth.year}-${String(currMonth.month).padStart(2, '0')}`,
+    pendingVacationStart,
+    pendingVacationEnd,
+    visitDay1: addIsoDays(today, -2),
+    visitDay2: addIsoDays(today, -1),
     billIssuedOn: currBounds.start,
-    billDueOn: currBounds.end,
+    billDueOn: currBounds.end > today ? today : currBounds.end,
+    docTag: `${currMonth.year}${String(currMonth.month).padStart(2, '0')}`,
   }
 }
 
@@ -560,7 +663,8 @@ async function seedResidentsAndContracts(
   console.log(`a admitir ${residentPlan.length} utentes`)
   const residentIds = new Map<string, string>()
   const familyIds = new Map<string, string>()
-  for (const person of residentPlan) {
+  for (let i = 0; i < residentPlan.length; i += 1) {
+    const person = residentPlan[i]!
     const board = await saveResident(token, {
       id: null,
       fullName: person.name,
@@ -580,10 +684,10 @@ async function seedResidentsAndContracts(
         id: null,
         fullName: `Familiar ${person.name}`,
         relation: 'filho',
-        phone: '',
+        phone: `91000${String(i + 1).padStart(4, '0')}`,
         email: '',
-        taxId: '',
-        billingAddress: 'Rua do Pinhal 12',
+        taxId: String(210_000_000 + i + 1),
+        billingAddress: 'Rua do Pinhal 12, Lisboa',
         financialResponsible: true,
       }],
     })
@@ -633,6 +737,7 @@ async function seedResidentsAndContracts(
 }
 
 async function seedStaff(token: string, hiredOn: string) {
+  // ADMIN_ID mantém-se o único administrador ativo do lar.
   const posts: { prefix: string; count: number; role: string; shift: Shift; minutes: number; job: string }[] = [
     { prefix: 'CM', count: 24, role: ROLES.aad, shift: 'M', minutes: 480, job: 'Cuidador' },
     { prefix: 'CT', count: 24, role: ROLES.aad, shift: 'T', minutes: 480, job: 'Cuidador' },
@@ -680,7 +785,7 @@ async function seedStaff(token: string, hiredOn: string) {
         dailyShiftMinutes: post.minutes,
         vacationLeft: 22,
         vacationPrevious: 0,
-        baseSalaryCents: null,
+        baseSalaryCents: 95_000,
         username: '',
       })
       const saved = must(board.staff, (row) => row.badgeCode === badge, `colaborador ${badge}`)
@@ -702,38 +807,41 @@ async function seedStaff(token: string, hiredOn: string) {
 }
 
 async function seedScaleAndAttendance(
-  token: string,
+  adminToken: string,
+  dtToken: string,
   operationalStaff: readonly OperationalStaff[],
   staffIds: Map<string, string>,
   dates: Timeline,
-) {
+  pendingFlag: boolean,
+): Promise<number> {
   const cm01 = idOf(staffIds, 'CM01')
   const cm02 = idOf(staffIds, 'CM02')
   const cm03 = idOf(staffIds, 'CM03')
   const cm04 = idOf(staffIds, 'CM04')
+  const cm05 = idOf(staffIds, 'CM05')
   const cm06 = idOf(staffIds, 'CM06')
+  const cm07 = idOf(staffIds, 'CM07')
   const cm10 = idOf(staffIds, 'CM10')
   const ct01 = idOf(staffIds, 'CT01')
   const ct02 = idOf(staffIds, 'CT02')
   const ct10 = idOf(staffIds, 'CT10')
+  const ct11 = idOf(staffIds, 'CT11')
   const en01 = idOf(staffIds, 'EN01')
 
   const scaleOverrides = new Map<string, CellCode>([
-    [`CM01|${dates.lateDay}`, 'M'],
-    [`CM02|${dates.missedDay}`, 'M'],
-    [`CM05|${dates.lateDay}`, 'M'],
-    [`CM06|${dates.cutoffBoundaryDay}`, 'M'],
-    [`CT02|${dates.lateDay}`, 'T'],
+    [`CM01|${dates.closedManualDay1}`, 'M'],
+    [`CM05|${dates.closedManualDay2}`, 'M'],
+    [`CM06|${dates.closedRectifyDay}`, 'M'],
+    [`CT02|${dates.closedOvertimeDay}`, 'T'],
+    [`CM02|${dates.closedMissedDay}`, 'M'],
+    [`EN01|${dates.closedSickStart}`, 'M'],
+    [`EN01|${dates.closedSickEnd}`, 'M'],
     [`CM03|${dates.swapDay}`, 'M'],
     [`CM04|${dates.swapDay}`, 'DSR'],
-    [`EN01|${dates.sickStart}`, 'M'],
-    [`EN01|${dates.sickEnd}`, 'M'],
-    [`PD01|${dates.today}`, 'D'],
-    [`CM01|${dates.today}`, 'M'],
-    [`EN01|${dates.today}`, 'M'],
-    [`CZ01|${dates.today}`, 'D'],
+    [`CM07|${dates.today}`, 'M'],
   ])
 
+  const allDays = eachDate(dates.attendanceStart, dates.scaleEnd)
   const scaleEntries: {
     staffId: string
     badge: string
@@ -743,8 +851,8 @@ async function seedScaleAndAttendance(
     cellCode: CellCode
   }[] = []
   for (const person of operationalStaff) {
-    for (const workDate of dates.scaleDays) {
-      const dayIndex = daysBetween(dates.scaleStart, workDate)
+    for (const workDate of allDays) {
+      const dayIndex = daysBetween(dates.attendanceStart, workDate)
       const cellCode = scaleOverrides.get(`${person.badge}|${workDate}`) ?? plannedCellCode(person, workDate, dayIndex)
       assertManualCell(person.defaultShift, cellCode, null)
       scaleEntries.push({
@@ -758,9 +866,12 @@ async function seedScaleAndAttendance(
     }
   }
 
-  console.log(`a gravar escala (${scaleEntries.length} células em 3 meses)`)
+  const visibleScaleCells = scaleEntries.filter(
+    (entry) => entry.workDate >= dates.scaleStart && entry.workDate <= dates.scaleEnd,
+  ).length
+
+  console.log(`a gravar escala (${visibleScaleCells} células em 3 meses)`)
   await withTransaction(async (tx) => {
-    // ADR-0001 (§2, §4): escala de 3 meses gravada em transação única no lar do contexto.
     for (const item of dates.scaleMonths) {
       await tx.query(
         `INSERT INTO scale_months (facility_id, year, month, status)
@@ -787,15 +898,18 @@ async function seedScaleAndAttendance(
       ],
     )
   })
-  await publishScale(token, dates.prevMonth)
-  await publishScale(token, dates.currMonth)
+  // Mês anterior e atual publicados; mês seguinte fica em rascunho.
+  await publishScale(adminToken, dates.prevMonth)
+  await publishScale(adminToken, dates.currMonth)
 
   const skipHistoryAttendance = new Set([
-    `CM01|${dates.lateDay}`,
-    `CM02|${dates.missedDay}`,
-    `CM05|${dates.lateDay}`,
-    `CM06|${dates.cutoffBoundaryDay}`,
-    `CT02|${dates.lateDay}`,
+    `CM01|${dates.closedManualDay1}`,
+    `CM05|${dates.closedManualDay2}`,
+    `CM06|${dates.closedRectifyDay}`,
+    `CT02|${dates.closedOvertimeDay}`,
+    `CM02|${dates.closedMissedDay}`,
+    `EN01|${dates.closedSickStart}`,
+    `EN01|${dates.closedSickEnd}`,
   ])
   const passDays: string[] = []
   const staffIdsArg: string[] = []
@@ -803,7 +917,7 @@ async function seedScaleAndAttendance(
   const openedAtsArg: string[] = []
   const closedAtsArg: string[] = []
   for (const entry of scaleEntries) {
-    if (entry.workDate > dates.lateDay) continue
+    if (entry.workDate > dates.historyEnd) continue
     if (!WORK_CELLS.has(entry.cellCode)) continue
     if (skipHistoryAttendance.has(`${entry.badge}|${entry.workDate}`)) continue
     const win = shiftWindow(entry.cellCode, entry.dailyShiftMinutes)
@@ -814,9 +928,8 @@ async function seedScaleAndAttendance(
     closedAtsArg.push(lisbonWallToUtc(win.endsNextDay ? addIsoDays(entry.workDate, 1) : entry.workDate, win.outTime).toISOString())
   }
 
-  console.log(`a gravar histórico de portaria/ponto (${passDays.length} movimentos fechados até ${dates.lateDay})`)
+  console.log(`a gravar histórico de portaria/ponto (${passDays.length} movimentos fechados até ${dates.historyEnd})`)
   await withTransaction(async (tx) => {
-    // ADR-0001 (§2, §4): histórico fechado de portaria e ponto gravado em transação única.
     await tx.query(
       `INSERT INTO gate_passes (facility_id, pass_day, person_kind, person_id, person_name, opened_at, closed_at, note, recorded_by)
        SELECT $1, pass_day, 'staff', staff_id, staff_name, opened_at, closed_at, 'Registo de portaria', $6
@@ -833,142 +946,200 @@ async function seedScaleAndAttendance(
     )
   })
 
-  await recordManualAttendance(token, {
-    staffId: cm01,
-    workDate: dates.lateDay,
-    clockInTime: '08:25',
-    clockOutTime: '16:00',
+  // Exemplos auditados no último ciclo concluído (hora manual aprovada, saída manual aprovada, retificação e hora extra decidida).
+  const fullName = (id: string) => must(operationalStaff, (person) => person.id === id, id).fullName
+  const addClosedPass = async (staffId: string, day: string, inTime: string, outTime: string, note: string) => {
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO gate_passes (facility_id, pass_day, person_kind, person_id, person_name, opened_at, closed_at, note, recorded_by)
+         VALUES ($1, $2::date, 'staff', $3::uuid, $4, $5::timestamptz, $6::timestamptz, $7, $8::uuid)`,
+        [
+          FACILITY_ID,
+          day,
+          staffId,
+          fullName(staffId),
+          lisbonWallToUtc(day, inTime).toISOString(),
+          lisbonWallToUtc(day, outTime).toISOString(),
+          note,
+          ADMIN_ID,
+        ],
+      )
+    })
+  }
+
+  const manual1 = await recordAttendanceForTenant(
+    { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+    {
+      staffId: cm01,
+      workDate: dates.closedManualDay1,
+      clockIn: lisbonWallToUtc(dates.closedManualDay1, '07:15').toISOString(),
+      clockOut: lisbonWallToUtc(dates.closedManualDay1, '15:00').toISOString(),
+      originalClockIn: lisbonWallToUtc(dates.closedManualDay1, '07:00').toISOString(),
+      breakMinutes: 0,
+      source: 'portaria',
+      manualReason: 'Esquecimento de picagem na entrada; confirmado pela chefia',
+    },
+  )
+  await addClosedPass(cm01, dates.closedManualDay1, '07:15', '15:00', 'Entrada manual (07:15) aprovada pelo RH')
+  await approveAttendance(dtToken, { attendanceId: manual1.attendanceId, note: 'Confirmado pela direção técnica' })
+
+  const manual2 = await recordAttendanceForTenant(
+    { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+    {
+      staffId: cm05,
+      workDate: dates.closedManualDay2,
+      clockIn: lisbonWallToUtc(dates.closedManualDay2, '07:00').toISOString(),
+      clockOut: lisbonWallToUtc(dates.closedManualDay2, '15:10').toISOString(),
+      originalClockOut: lisbonWallToUtc(dates.closedManualDay2, '15:00').toISOString(),
+      breakMinutes: 0,
+      source: 'portaria',
+      manualReason: 'Atraso no fecho da passagem de turno na portaria',
+    },
+  )
+  await addClosedPass(cm05, dates.closedManualDay2, '07:00', '15:10', 'Saída manual (15:10) aprovada pelo RH')
+  await approveAttendance(dtToken, { attendanceId: manual2.attendanceId, note: 'Passagem confirmada' })
+
+  const toRectify = await recordAttendanceForTenant(
+    { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+    {
+      staffId: cm06,
+      workDate: dates.closedRectifyDay,
+      clockIn: lisbonWallToUtc(dates.closedRectifyDay, '07:20').toISOString(),
+      clockOut: lisbonWallToUtc(dates.closedRectifyDay, '15:00').toISOString(),
+      originalClockIn: lisbonWallToUtc(dates.closedRectifyDay, '07:00').toISOString(),
+      breakMinutes: 0,
+      source: 'portaria',
+      manualReason: 'Hora ajustada na entrada pela portaria',
+    },
+  )
+  await addClosedPass(cm06, dates.closedRectifyDay, '07:10', '15:00', 'Entrada corrigida pelo RH (07:10)')
+  await rectifyAttendance(dtToken, {
+    attendanceId: toRectify.attendanceId,
+    clockInTime: '07:10',
+    clockOutTime: '15:00',
     endsNextDay: false,
     breakMinutes: 0,
-    reason: 'Atraso de 25 minutos',
-    source: 'manual',
+    reason: 'Corrigido conforme registo de acesso da porta principal',
   })
-  await confirmMissedShift(token, { staffId: cm02, workDate: dates.missedDay })
-  await confirmMissedShift(token, { staffId: cm06, workDate: dates.cutoffBoundaryDay })
-  await recordManualAttendance(token, {
-    staffId: ct02,
-    workDate: dates.lateDay,
-    clockInTime: '15:00',
-    clockOutTime: '23:45',
-    endsNextDay: false,
-    breakMinutes: 0,
-    reason: 'Prolongamento de turno na portaria (+45 min)',
-    source: 'portaria',
-  })
-  const ct02Name = must(operationalStaff, (person) => person.id === ct02, 'CT02').fullName
-  await withTransaction(async (tx) => {
-    await tx.query(
-      `INSERT INTO gate_passes (facility_id, pass_day, person_kind, person_id, person_name, opened_at, closed_at, note, recorded_by)
-       VALUES ($1, $2::date, 'staff', $3::uuid, $4, $5::timestamptz, $6::timestamptz, 'Prolongamento de turno (+45 min)', $7::uuid)`,
-      [
-        FACILITY_ID,
-        dates.lateDay,
-        ct02,
-        ct02Name,
-        lisbonWallToUtc(dates.lateDay, '15:00').toISOString(),
-        lisbonWallToUtc(dates.lateDay, '23:45').toISOString(),
-        ADMIN_ID,
-      ],
-    )
-  })
+
+  await recordAttendanceForTenant(
+    { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+    {
+      staffId: ct02,
+      workDate: dates.closedOvertimeDay,
+      clockIn: lisbonWallToUtc(dates.closedOvertimeDay, '15:00').toISOString(),
+      clockOut: lisbonWallToUtc(dates.closedOvertimeDay, '23:45').toISOString(),
+      breakMinutes: 0,
+      source: 'portaria',
+    },
+  )
+  await addClosedPass(ct02, dates.closedOvertimeDay, '15:00', '23:45', 'Prolongamento de turno (+45 min)')
+
+  await confirmMissedShift(dtToken, { staffId: cm02, workDate: dates.closedMissedDay })
 
   const proofPdf = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF').toString('base64')
   await submitOwnAbsence({ facilityId: FACILITY_ID, staffId: en01 }, {
-    startsOn: dates.sickStart,
-    endsOn: dates.sickEnd,
+    startsOn: dates.closedSickStart,
+    endsOn: dates.closedSickEnd,
     kind: 'baixa_medica',
-    notes: 'Baixa pendente com comprovativo',
+    notes: 'Baixa médica com comprovativo',
     attachmentName: 'comprovativo-baixa.pdf',
     attachmentMime: 'application/pdf',
     attachmentBase64: proofPdf,
   })
-  await requestVacation(token, { staffId: cm10, startsOn: dates.vacationStart, endsOn: dates.vacationEnd })
-  await requestVacation(token, { staffId: ct10, startsOn: dates.secondVacationStart, endsOn: dates.secondVacationEnd })
-  await proposeShiftSwap(token, { proposerId: cm03, colleagueId: cm04, workDate: dates.swapDay })
+
+  const closedBoardBefore = await readAttendance(dtToken, {
+    refYear: dates.lastClosedPayroll.year,
+    refMonth: dates.lastClosedPayroll.month,
+  })
+  // Aprovar baixas pendentes com ator distinto (DT01).
+  for (const absence of closedBoardBefore.absences) {
+    if (absence.status === 'pendente') {
+      await reviewAbsence(dtToken, {
+        absenceId: absence.id,
+        decision: 'aprovada',
+        startsOn: absence.startsOn,
+        endsOn: absence.endsOn,
+        kind: absence.kind,
+        notes: absence.notes ?? '',
+        decisionNote: 'Comprovativo validado pelo RH',
+      })
+    }
+  }
+  // Decidir todas as horas extra pendentes do ciclo com admin (ator distinto de CT02/CM01/CM05).
+  for (const ot of closedBoardBefore.overtime) {
+    if (ot.status === 'pendente_aprovacao') {
+      await decideOvertime(adminToken, {
+        overtimeId: ot.id,
+        decision: 'aprovada',
+        approvedMinutes: ot.detectedMinutes,
+        reason: 'Prolongamento validado no fecho do ciclo',
+      })
+    }
+  }
+
+  // Fechar o último ciclo de folha concluído (gera snapshot imutável em timesheet_closings + timesheet_closing_lines).
+  await closeTimesheet(dtToken, {
+    refYear: dates.lastClosedPayroll.year,
+    refMonth: dates.lastClosedPayroll.month,
+  })
+
+  // Férias decididas (1 aprovada, 1 recusada) e troca de turno confirmada.
+  const vacBoard1 = await requestVacation(adminToken, { staffId: cm10, startsOn: dates.vacationStart, endsOn: dates.vacationEnd })
+  const vac1 = must(vacBoard1.requests, (row) => row.staffId === cm10 && row.startsOn === dates.vacationStart, 'férias CM10')
+  await approveVacation(dtToken, { requestId: vac1.id, note: 'Aprovado pela direção técnica' })
+
+  const vacBoard2 = await requestVacation(adminToken, { staffId: ct10, startsOn: dates.secondVacationStart, endsOn: dates.secondVacationEnd })
+  const vac2 = must(vacBoard2.requests, (row) => row.staffId === ct10 && row.startsOn === dates.secondVacationStart, 'férias CT10')
+  await refuseVacation(dtToken, { requestId: vac2.id, note: 'Sobreposição de equipa no turno da tarde' })
+
+  const swapBoard = await proposeShiftSwap(adminToken, { proposerId: cm03, colleagueId: cm04, workDate: dates.swapDay })
+  const swap = must(swapBoard.swaps, (row) => row.proposerId === cm03 && row.workDate === dates.swapDay, 'troca de turno')
+  await acceptShiftSwap(adminToken, { swapId: swap.id })
+  await confirmShiftSwap(dtToken, { swapId: swap.id })
+
   await setOwnPdaPin({ facilityId: FACILITY_ID, staffId: cm01 }, { pin: '1357', confirm: '1357' })
   await setOwnPdaPin({ facilityId: FACILITY_ID, staffId: ct01 }, { pin: '2468', confirm: '2468' })
 
-  return scaleEntries
+  if (pendingFlag) {
+    // Opcional (--with-pending): cria pendências de demonstração para testar fluxos de aprovação.
+    await recordAttendanceForTenant(
+      { facilityId: FACILITY_ID, actorStaffId: ADMIN_ID },
+      {
+        staffId: cm07,
+        workDate: dates.today,
+        clockIn: lisbonWallToUtc(dates.today, '07:20').toISOString(),
+        clockOut: lisbonWallToUtc(dates.today, '15:40').toISOString(),
+        originalClockIn: lisbonWallToUtc(dates.today, '07:00').toISOString(),
+        breakMinutes: 0,
+        source: 'portaria',
+        manualReason: 'Picagem manual pendente de validação pelo RH',
+      },
+    )
+    await addClosedPass(cm07, dates.today, '07:20', '15:40', 'Entrada manual pendente de revisão')
+    await requestVacation(adminToken, {
+      staffId: ct11,
+      startsOn: dates.pendingVacationStart,
+      endsOn: dates.pendingVacationEnd,
+    })
+  }
+
+  return visibleScaleCells
 }
 
 async function seedReception(
-  token: string,
+  _token: string,
   residentPlan: readonly ResidentPlanItem[],
   residentIds: Map<string, string>,
   familyIds: Map<string, string>,
-  staffIds: Map<string, string>,
   dates: Timeline,
 ) {
-  for (const gate of [
-    { staffId: idOf(staffIds, 'PD01'), note: 'Entrada do porteiro' },
-    { staffId: idOf(staffIds, 'CM01'), note: 'Entrada turno manhã' },
-    { staffId: idOf(staffIds, 'EN01'), note: 'Entrada enfermagem' },
-    { staffId: idOf(staffIds, 'CZ01'), note: 'Entrada cozinha' },
-  ]) {
-    await openStaffGate(token, gate)
-  }
-
   const r = (index: number) => residentPlan[index]!
-  await openResidentGate(token, { residentId: idOf(residentIds, r(0).name), note: `Saída com Familiar ${r(0).name} (almoço em família)` })
-  await registerWalkIn(token, {
-    residentId: idOf(residentIds, r(1).name),
-    familyId: idOf(familyIds, r(1).name),
-    visitorName: `Familiar ${r(1).name}`,
-    note: 'Visita familiar da manhã',
-  })
-  await registerWalkIn(token, {
-    residentId: idOf(residentIds, r(2).name),
-    familyId: null,
-    visitorName: 'Padre Manuel Antunes',
-    note: 'Visita pastoral da tarde',
-  })
-
-  const v4Name = `Familiar ${r(3).name}`
-  const visitBoard4 = await requestVisit(token, {
-    residentId: idOf(residentIds, r(3).name),
-    familyId: idOf(familyIds, r(3).name),
-    visitorName: v4Name,
-    kind: 'visita',
-    scheduledAt: `${dates.today}T15:00`,
-    notes: 'Visita familiar agendada para a tarde',
-  })
-  const v4 = must(visitBoard4.visits, (row) => row.visitorName === v4Name && row.status === 'pedido' && row.kind === 'visita', 'visita agendada')
-  await approveVisit(token, { visitId: v4.id })
-
-  const v5Name = `Familiar ${r(4).name}`
-  const visitBoard5 = await requestVisit(token, {
-    residentId: idOf(residentIds, r(4).name),
-    familyId: idOf(familyIds, r(4).name),
-    visitorName: v5Name,
-    kind: 'saida',
-    scheduledAt: `${dates.today}T16:00`,
-    notes: 'Saída de fim de tarde com familiar',
-  })
-  const v5 = must(visitBoard5.visits, (row) => row.visitorName === v5Name && row.status === 'pedido' && row.kind === 'saida', 'saída agendada')
-  await approveVisit(token, { visitId: v5.id })
-
-  await requestVisit(token, {
-    residentId: idOf(residentIds, r(5).name),
-    familyId: idOf(familyIds, r(5).name),
-    visitorName: `Familiar ${r(5).name}`,
-    kind: 'visita',
-    scheduledAt: `${addIsoDays(dates.today, 1)}T11:00`,
-    notes: 'Pedido de visita familiar para amanhã',
-  })
-  await requestVisit(token, {
-    residentId: idOf(residentIds, r(6).name),
-    familyId: idOf(familyIds, r(6).name),
-    visitorName: `Familiar ${r(6).name}`,
-    kind: 'saida',
-    scheduledAt: `${addIsoDays(dates.today, 2)}T10:30`,
-    notes: 'Pedido de saída para consulta e almoço em família',
-  })
-
   const historyVisits = [
-    { day: dates.missedDay, person: r(2), kind: 'visita' as const, personKind: 'family' as const, start: '10:30', end: '11:45', note: 'Visita familiar concluída' },
-    { day: dates.missedDay, person: r(3), kind: 'saida' as const, personKind: 'resident' as const, start: '12:00', end: '16:30', note: 'Saída com familiar concluída' },
-    { day: dates.lateDay, person: r(4), kind: 'visita' as const, personKind: 'family' as const, start: '15:00', end: '16:15', note: 'Visita familiar concluída' },
-    { day: dates.lateDay, person: r(7), kind: 'saida' as const, personKind: 'resident' as const, start: '11:00', end: '15:00', note: 'Saída com familiar concluída' },
+    { day: dates.visitDay1, person: r(2), kind: 'visita' as const, personKind: 'family' as const, start: '10:30', end: '11:45', note: 'Visita familiar concluída' },
+    { day: dates.visitDay1, person: r(3), kind: 'saida' as const, personKind: 'resident' as const, start: '12:00', end: '16:30', note: 'Saída com familiar concluída' },
+    { day: dates.visitDay2, person: r(4), kind: 'visita' as const, personKind: 'family' as const, start: '15:00', end: '16:15', note: 'Visita familiar concluída' },
+    { day: dates.visitDay2, person: r(7), kind: 'saida' as const, personKind: 'resident' as const, start: '11:00', end: '15:00', note: 'Saída com familiar concluída' },
   ]
   await withTransaction(async (tx) => {
     for (const item of historyVisits) {
@@ -1002,74 +1173,26 @@ async function seedFinance(
     first: ResidentPlanItem
     second: ResidentPlanItem
     third: ResidentPlanItem
+    fourth: ResidentPlanItem
     firstId: string
     secondId: string
+    thirdId: string
+    fourthId: string
     dayId: string
     weekendId: string
     contractIds: Map<string, string>
     dates: Timeline
+    withPending: boolean
   },
 ) {
-  // Faturas e pagamentos reais (1 paga na totalidade, 1 parcial, 1 em aberto).
-  const firstBilling = await issueFromContract(token, {
-    contractId: idOf(input.contractIds, input.first.name),
-    refYear: input.dates.prevMonth.year,
-    refMonth: input.dates.prevMonth.month,
-    kind: 'mensalidade',
-  })
-  const firstInvoice = must(
-    firstBilling.invoices,
-    (row) =>
-      row.residentName === input.first.name &&
-      row.docType === 'fatura' &&
-      row.refYear === input.dates.prevMonth.year &&
-      row.refMonth === input.dates.prevMonth.month &&
-      row.status === 'emitida',
-    'fatura do mês anterior',
-  )
-  await registerPayment(token, {
-    invoiceId: firstInvoice.id,
-    amountCents: firstInvoice.totalCents,
-    method: 'transferencia',
-    notes: 'Liquidação total da mensalidade anterior',
-  })
-
-  const secondBilling = await issueFromContract(token, {
-    contractId: idOf(input.contractIds, input.second.name),
-    refYear: input.dates.currMonth.year,
-    refMonth: input.dates.currMonth.month,
-    kind: 'mensalidade',
-  })
-  const secondInvoice = must(
-    secondBilling.invoices,
-    (row) =>
-      row.residentName === input.second.name &&
-      row.docType === 'fatura' &&
-      row.refYear === input.dates.currMonth.year &&
-      row.refMonth === input.dates.currMonth.month &&
-      row.status === 'emitida',
-    'fatura parcial do mês atual',
-  )
-  await registerPayment(token, {
-    invoiceId: secondInvoice.id,
-    amountCents: Math.floor(secondInvoice.totalCents / 2),
-    method: 'mbway',
-    notes: 'Pagamento parcial simulado',
-  })
-
-  await issueFromContract(token, {
-    contractId: idOf(input.contractIds, input.third.name),
-    refYear: input.dates.currMonth.year,
-    refMonth: input.dates.currMonth.month,
-    kind: 'mensalidade',
-  })
-
-  // Catálogo de extras e lançamentos pendentes na data de hoje.
+  // Catálogo de extras: itens recorrentes por defeito + serviços avulsos.
   const catalog = [
-    { name: 'Cabeleireiro', cents: 1_500 },
-    { name: 'Refeição avulsa', cents: 800 },
-    { name: 'Podologia', cents: 1_800 },
-    { name: 'Diária extra', cents: 2_500 },
+    { name: 'Refeições extra', cents: 12_000, recurring: true },
+    { name: 'Lavandaria pessoal', cents: 4_500, recurring: true },
+    { name: 'Pacote de fraldas', cents: 6_500, recurring: true },
+    { name: 'Cabeleireiro', cents: 1_500, recurring: false },
+    { name: 'Podologia', cents: 1_800, recurring: false },
+    { name: 'Transporte clínico', cents: 2_500, recurring: false },
   ]
   const extraIds = new Map<string, string>()
   for (const extra of catalog) {
@@ -1078,65 +1201,314 @@ async function seedFinance(
       name: extra.name,
       defaultCents: extra.cents,
       taxRateBps: 0,
-      exemptionReason: '',
+      exemptionReason: 'Apoio social',
+      isRecurringDefault: extra.recurring,
       active: true,
     })
     extraIds.set(extra.name, must(board.extras, (row) => row.name === extra.name, extra.name).id)
   }
+
+  // Cobranças recorrentes por utente.
+  await saveRecurringCharge(token, {
+    id: null,
+    residentId: input.firstId,
+    catalogItemId: idOf(extraIds, 'Refeições extra'),
+    description: 'Refeições extra',
+    quantityMilli: 1000,
+    unitCents: 12_000,
+    taxRateBps: 0,
+    exemptionReason: 'Apoio social',
+    startsOn: input.dates.launchOn,
+    endsOn: '',
+  })
+  await saveRecurringCharge(token, {
+    id: null,
+    residentId: input.firstId,
+    catalogItemId: idOf(extraIds, 'Lavandaria pessoal'),
+    description: 'Lavandaria pessoal',
+    quantityMilli: 1000,
+    unitCents: 4_500,
+    taxRateBps: 0,
+    exemptionReason: 'Apoio social',
+    startsOn: input.dates.launchOn,
+    endsOn: '',
+  })
+  await saveRecurringCharge(token, {
+    id: null,
+    residentId: input.secondId,
+    catalogItemId: idOf(extraIds, 'Pacote de fraldas'),
+    description: 'Pacote de fraldas',
+    quantityMilli: 1000,
+    unitCents: 6_500,
+    taxRateBps: 0,
+    exemptionReason: 'Apoio social',
+    startsOn: input.dates.launchOn,
+    endsOn: '',
+  })
+  await saveRecurringCharge(token, {
+    id: null,
+    residentId: input.dayId,
+    catalogItemId: idOf(extraIds, 'Refeições extra'),
+    description: 'Refeições extra',
+    quantityMilli: 1000,
+    unitCents: 12_000,
+    taxRateBps: 0,
+    exemptionReason: 'Apoio social',
+    startsOn: input.dates.launchOn,
+    endsOn: '',
+  })
+
+  // Extras avulsos do mês atual (todos incluídos nas faturas emitidas abaixo).
   const makeCharge = (residentId: string, name: string, unitCents: number) => ({
     residentId,
     catalogItemId: idOf(extraIds, name),
-    chargeDate: input.dates.today,
+    chargeDate: input.dates.billIssuedOn,
     description: name,
     quantityMilli: 1000,
     unitCents,
     taxRateBps: 0,
-    exemptionReason: '',
+    exemptionReason: 'Apoio social',
   })
   await saveCharge(token, makeCharge(input.dayId, 'Cabeleireiro', 1_500))
-  await saveCharge(token, makeCharge(input.dayId, 'Refeição avulsa', 800))
+  await saveCharge(token, makeCharge(input.dayId, 'Transporte clínico', 2_500))
   await saveCharge(token, makeCharge(input.firstId, 'Podologia', 1_800))
-  await saveCharge(token, makeCharge(input.weekendId, 'Diária extra', 2_500))
+  await saveCharge(token, makeCharge(input.weekendId, 'Podologia', 1_800))
 
-  // Stock geral, compra faturada e farmácia individual de utentes.
+  // Stock geral e fornecedores / prestadores em várias categorias.
   const diaper = await saveItem(token, { id: null, sku: '', name: 'Fralda adulta', category: 'higiene', unit: 'un', minMilli: 0, active: true, usageScope: 'utente', defaultChargeCents: 35 })
   const cream = await saveItem(token, { id: null, sku: '', name: 'Creme de pele 200 ml', category: 'higiene', unit: 'un', minMilli: 0, active: true, usageScope: 'utente', defaultChargeCents: 320 })
   const gloves = await saveItem(token, { id: null, sku: '', name: 'Luvas', category: 'higiene', unit: 'cx', minMilli: 0, active: true, usageScope: 'interno', defaultChargeCents: null })
   const material = await saveItem(token, { id: null, sku: '', name: 'Material interno', category: 'outros', unit: 'un', minMilli: 0, active: true, usageScope: 'interno', defaultChargeCents: null })
   const diaperId = must(diaper.items, (row) => row.name === 'Fralda adulta', 'fralda').id
   const creamId = must(cream.items, (row) => row.name === 'Creme de pele 200 ml', 'creme').id
+  const materialId = must(material.items, (row) => row.name === 'Material interno', 'material').id
   await adjustStock(token, { supplyItemId: must(gloves.items, (row) => row.name === 'Luvas', 'luvas').id, quantityDeltaMilli: 10_000, reason: 'Stock inicial de trabalho' })
-  await adjustStock(token, { supplyItemId: must(material.items, (row) => row.name === 'Material interno', 'material').id, quantityDeltaMilli: 5_000, reason: 'Stock inicial de trabalho' })
+  await adjustStock(token, { supplyItemId: materialId, quantityDeltaMilli: 5_000, reason: 'Stock inicial de trabalho' })
 
-  const supplier = await saveSupplier(token, { name: 'Higiene do Lar', taxId: '', phone: '', email: '', category: 'higiene' })
-  const supplierId = must(supplier.suppliers, (row) => row.name === 'Higiene do Lar', 'fornecedor').id
-  const notes = `Compra mensal ${input.dates.billNumber}`
+  const suppliersToCreate = [
+    { name: 'Higiene do Lar', taxId: '501234561', phone: '211111001', email: 'encomendas@higienedolar.example', category: 'higiene' },
+    { name: 'Clínica & Manutenção Sul', taxId: '501234562', phone: '211111002', email: 'geral@manutencaosul.example', category: 'manutencao' },
+    { name: 'Energia Atlântica', taxId: '501234563', phone: '211111003', email: 'faturacao@energiaatlantica.example', category: 'energia' },
+    { name: 'Águas de Lisboa', taxId: '501234564', phone: '211111004', email: 'clientes@aguaslisboa.example', category: 'agua' },
+    { name: 'Contabilidade Pinhal', taxId: '501234565', phone: '211111005', email: 'apoio@contabilidadepinhal.example', category: 'servicos' },
+  ]
+  const supplierIds = new Map<string, string>()
+  for (const sup of suppliersToCreate) {
+    const board = await saveSupplier(token, sup)
+    supplierIds.set(sup.name, must(board.suppliers, (row) => row.name === sup.name, sup.name).id)
+  }
+  const hygieneSupplierId = idOf(supplierIds, 'Higiene do Lar')
+  const maintenanceSupplierId = idOf(supplierIds, 'Clínica & Manutenção Sul')
+  const energySupplierId = idOf(supplierIds, 'Energia Atlântica')
+  const waterSupplierId = idOf(supplierIds, 'Águas de Lisboa')
+  const servicesSupplierId = idOf(supplierIds, 'Contabilidade Pinhal')
+
+  // Compra faturada e paga integralmente.
+  const purchaseNotes = `Compra mensal ${input.dates.docTag}`
   const draft = await createPurchase(token, {
-    supplierId,
-    notes,
+    supplierId: hygieneSupplierId,
+    notes: purchaseNotes,
     items: [
       { supplyItemId: diaperId, description: 'Fralda adulta', quantityMilli: 40_000, estUnitCents: 35 },
       { supplyItemId: creamId, description: 'Creme de pele 200 ml', quantityMilli: 4_000, estUnitCents: 320 },
     ],
   })
-  const request = must(draft.requests, (row) => row.notes === notes, 'pedido de compra')
+  const request = must(draft.requests, (row) => row.notes === purchaseNotes, 'pedido de compra')
   await submitPurchase(token, { requestId: request.id, note: '' })
-  await approvePurchase(token, { requestId: request.id, note: 'Aprovação da simulação' })
+  await approvePurchase(token, { requestId: request.id, note: 'Aprovação da direção' })
   await registerSupplierBill(token, {
     requestId: request.id,
-    invoiceNumber: input.dates.billNumber,
+    invoiceNumber: `HG-${input.dates.docTag}-01`,
     issuedOn: input.dates.billIssuedOn,
     dueOn: input.dates.billDueOn,
+    category: 'insumos',
   })
 
-  for (const residentId of [input.firstId, input.secondId]) {
+  // Despesas diretas / serviços (energia, água, contabilidade).
+  await registerDirectBill(token, {
+    supplierId: energySupplierId,
+    category: 'energia',
+    invoiceNumber: `EN-${input.dates.docTag}-01`,
+    issuedOn: input.dates.billIssuedOn,
+    dueOn: input.dates.billDueOn,
+    totalCents: 148_500,
+    notes: 'Fornecimento mensal de eletricidade',
+  })
+  await registerDirectBill(token, {
+    supplierId: waterSupplierId,
+    category: 'agua',
+    invoiceNumber: `AG-${input.dates.docTag}-01`,
+    issuedOn: input.dates.billIssuedOn,
+    dueOn: input.dates.billDueOn,
+    totalCents: 32_400,
+    notes: 'Consumo mensal de água',
+  })
+  await registerDirectBill(token, {
+    supplierId: servicesSupplierId,
+    category: 'servicos',
+    invoiceNumber: `SV-${input.dates.docTag}-01`,
+    issuedOn: input.dates.billIssuedOn,
+    dueOn: input.dates.billDueOn,
+    totalCents: 45_000,
+    notes: 'Avença mensal de contabilidade',
+  })
+
+  // Farmácia individual (stock de família, farmácia utente e farmácia lar).
+  const pharmacyResidents = [input.firstId, input.secondId]
+  for (let idx = 0; idx < pharmacyResidents.length; idx += 1) {
+    const residentId = pharmacyResidents[idx]!
     await receiveResidentGoods(token, residentGoods(residentId, 'Creme da família', 'higiene', 'familia', 0, false, null, ''))
     await receiveResidentGoods(token, residentGoods(residentId, 'Pomada do utente', 'medicacao', 'farmacia_utente', 200, true, null, ''))
-    await receiveResidentGoods(token, residentGoods(residentId, 'Xarope do lar', 'medicacao', 'farmacia_lar', 300, true, supplierId, `FT-${input.dates.billNumber}`))
+    await receiveResidentGoods(token, residentGoods(residentId, 'Xarope do lar', 'medicacao', 'farmacia_lar', 300, true, hygieneSupplierId, `FT-HG-${input.dates.docTag}-${idx + 1}`))
+  }
+
+  const purchaseBoard = await readPurchases(token)
+  for (const bill of purchaseBoard.bills) {
+    if (bill.status !== 'paga') {
+      await paySupplierBill(token, { billId: bill.id, amountCents: bill.totalCents - bill.paidCents })
+    }
+  }
+
+  // Emitir e liquidar faturas agrupadas (mensalidade + recorrentes + extras) via createResidentInvoice.
+  const billingBefore = await readBilling(token)
+  const recurringIdsFor = (residentId: string) =>
+    billingBefore.recurringCharges.filter((item) => item.residentId === residentId && item.active).map((item) => item.id)
+  const pendingChargeIdsFor = (residentId: string) =>
+    billingBefore.charges.filter((item) => item.residentId === residentId && item.status === 'pendente').map((item) => item.id)
+
+  // Utente 1: mês anterior (só base) + mês atual (base + recorrentes + extras).
+  await createResidentInvoice(token, {
+    residentId: input.firstId,
+    refYear: input.dates.prevMonth.year,
+    refMonth: input.dates.prevMonth.month,
+    includeBase: true,
+    recurringChargeIds: [],
+    chargeIds: [],
+    mode: 'emitida',
+  })
+
+  const residentsToInvoice = [input.firstId, input.secondId, input.thirdId, input.dayId, input.weekendId]
+  for (const residentId of residentsToInvoice) {
+    await createResidentInvoice(token, {
+      residentId,
+      refYear: input.dates.currMonth.year,
+      refMonth: input.dates.currMonth.month,
+      includeBase: true,
+      recurringChargeIds: recurringIdsFor(residentId),
+      chargeIds: pendingChargeIdsFor(residentId),
+      mode: 'emitida',
+    })
+  }
+
+  const billingAfter = await readBilling(token)
+  for (const invoice of billingAfter.invoices) {
+    if (invoice.status === 'emitida' || invoice.status === 'paga_parcial' || invoice.status === 'em_atraso') {
+      await registerPayment(token, {
+        invoiceId: invoice.id,
+        amountCents: invoice.totalCents - invoice.paidCents,
+        method: 'transferencia',
+        notes: 'Liquidação histórica da simulação',
+      })
+    }
+  }
+
+  if (input.withPending) {
+    const pendingDraft = await createPurchase(token, {
+      supplierId: hygieneSupplierId,
+      notes: `Pedido pendente QA ${input.dates.docTag}`,
+      items: [{ supplyItemId: diaperId, description: 'Fralda adulta', quantityMilli: 10_000, estUnitCents: 35 }],
+    })
+    const pendingReq = must(pendingDraft.requests, (row) => row.notes === `Pedido pendente QA ${input.dates.docTag}`, 'pedido pendente QA')
+    await submitPurchase(token, { requestId: pendingReq.id, note: 'Aguarda aprovação' })
+
+    await createResidentInvoice(token, {
+      residentId: input.fourthId,
+      refYear: input.dates.currMonth.year,
+      refMonth: input.dates.currMonth.month,
+      includeBase: true,
+      recurringChargeIds: [],
+      chargeIds: [],
+      mode: 'emitida',
+    })
+  }
+
+  return { materialId, maintenanceSupplierId }
+}
+
+async function seedTickets(
+  token: string,
+  input: { firstName: string; firstId: string; withPending: boolean },
+) {
+  const closeAllSubtasks = async (ticketId: string) => {
+    const detail = await readTicketDetail(token, { ticketId })
+    for (const sub of detail.subtasks) {
+      if (sub.status !== 'concluida') {
+        await updateSubtaskStatus(token, { ticketId, subtaskId: sub.id, status: 'concluida' })
+      }
+    }
+  }
+
+  const admission = await createTicket(token, {
+    templateCode: 'admissao',
+    title: `Admissão · ${input.firstName} · 101`,
+    description: 'Admissão com indicações privadas por setor.',
+    sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
+    sectorInstructions: {
+      rececao: 'Validar documento e entregar horário de visitas.',
+      financeiro: 'Confirmar contrato e responsável financeiro.',
+      manutencao: 'Verificar campainha e cama articulada.',
+      enfermagem: 'Confirmar medicação de entrada.',
+      cuidados: 'Preparar enxoval e apresentar o turno.',
+    },
+    residentId: input.firstId,
+    residentSafeLabel: input.firstName,
+    roomCode: '101',
+  })
+  await closeAllSubtasks(admission.id)
+  await transitionTicket(token, { ticketId: admission.id, nextStatus: 'aguardando_confirmacao' })
+  await confirmTicketClosure(token, { ticketId: admission.id })
+
+  const fault = await createCoordinationTicketForTenant(null, {
+    facilityId: FACILITY_ID,
+    actorStaffId: ADMIN_ID,
+    actorSector: 'cuidados',
+    source: 'pda',
+    templateCode: 'avaria',
+    title: 'Avaria do PDA da enfermaria',
+    description: 'O quiosque não lia o crachá; leitor substituído e validado.',
+    sectors: ['manutencao', 'cuidados'],
+    roomCode: 'ENF',
+  })
+  await closeAllSubtasks(fault.id)
+  await transitionTicket(token, { ticketId: fault.id, nextStatus: 'concluido' })
+
+  const inspection = await createTicket(token, {
+    templateCode: 'vistoria',
+    title: 'Vistoria mensal de segurança',
+    description: 'Iluminação e acessos dos pisos de alojamento.',
+    sectors: ['manutencao'],
+  })
+  await closeAllSubtasks(inspection.id)
+  await transitionTicket(token, { ticketId: inspection.id, nextStatus: 'aguardando_confirmacao' })
+  await confirmTicketClosure(token, { ticketId: inspection.id })
+
+  if (input.withPending) {
+    await createTicket(token, {
+      templateCode: 'vistoria',
+      title: 'Vistoria extraordinária de acompanhamento',
+      description: 'Ticket aberto para testes de fluxo.',
+      sectors: ['manutencao', 'enfermagem'],
+    })
   }
 }
 
-async function verifySimulation(token: string, dates: Timeline, expectedScaleCells: number, builtScaleCells: number) {
+async function verifySimulation(
+  token: string,
+  dates: Timeline,
+  expectedScaleCells: number,
+  builtScaleCells: number,
+  pendingFlag: boolean,
+) {
   if (builtScaleCells !== expectedScaleCells) {
     throw new Error(`escala inconsistente: esperava ${expectedScaleCells} células e gerou ${builtScaleCells}`)
   }
@@ -1150,16 +1522,29 @@ async function verifySimulation(token: string, dates: Timeline, expectedScaleCel
     monthly: string
     scale_months: string
     scale_cells: string
-    rectified_cells: string
+    closed_lines: string
     visits: string
     open_gates: string
     closed_gates: string
+    pending_visits: string
+    pending_rh_approvals: string
     pending_overtime: string
+    pending_vacations: string
+    pending_absences: string
+    pending_swaps: string
+    open_alerts: string
+    open_orders: string
+    orders: string
+    open_tickets: string
+    tickets: string
+    pending_purchases: string
+    open_bills: string
+    bills: string
+    open_invoices: string
     invoices: string
     payments: string
-    tickets: string
-    alerts: string
-    orders: string
+    pending_charges: string
+    recurring_charges: string
     admin_password_ok: boolean
     pin_count: string
   }>(
@@ -1175,22 +1560,38 @@ async function verifySimulation(token: string, dates: Timeline, expectedScaleCel
          WHERE c.facility_id = $1 AND c.status = 'ativo' AND r.stay_regime = 'permanente') AS monthly,
        (SELECT count(*) FROM scale_months WHERE facility_id = $1) AS scale_months,
        (SELECT count(*) FROM scale_cells WHERE facility_id = $1 AND work_date BETWEEN $2::date AND $3::date) AS scale_cells,
-       (SELECT count(*) FROM scale_cells WHERE facility_id = $1 AND is_rectified = TRUE) AS rectified_cells,
+       (SELECT count(*)
+          FROM timesheet_closing_lines l
+          JOIN timesheet_closings c ON c.id = l.closing_id AND c.facility_id = l.facility_id
+         WHERE c.facility_id = $1 AND c.ref_year = $4 AND c.ref_month = $5 AND c.status = 'fechado') AS closed_lines,
        (SELECT count(*) FROM visits WHERE facility_id = $1) AS visits,
        (SELECT count(*) FROM gate_passes WHERE facility_id = $1 AND closed_at IS NULL) AS open_gates,
        (SELECT count(*) FROM gate_passes WHERE facility_id = $1 AND closed_at IS NOT NULL) AS closed_gates,
+       (SELECT count(*) FROM visits WHERE facility_id = $1 AND status IN ('pedido', 'aprovado', 'entrou')) AS pending_visits,
+       (SELECT count(*) FROM attendance_records WHERE facility_id = $1 AND approval_status = 'pendente_rh') AS pending_rh_approvals,
        (SELECT count(*) FROM overtime_requests WHERE facility_id = $1 AND status = 'pendente_aprovacao') AS pending_overtime,
+       (SELECT count(*) FROM vacation_requests WHERE facility_id = $1 AND status = 'pedido') AS pending_vacations,
+       (SELECT count(*) FROM staff_absences WHERE facility_id = $1 AND status = 'pendente') AS pending_absences,
+       (SELECT count(*) FROM shift_swaps WHERE facility_id = $1 AND status IN ('proposta', 'aceite')) AS pending_swaps,
+       (SELECT count(*) FROM alerts WHERE facility_id = $1 AND status IN ('aberto', 'visto')) AS open_alerts,
+       (SELECT count(*) FROM maintenance_orders WHERE facility_id = $1 AND status IN ('aberta', 'em_curso')) AS open_orders,
+       (SELECT count(*) FROM maintenance_orders WHERE facility_id = $1) AS orders,
+       (SELECT count(*) FROM tickets WHERE facility_id = $1 AND status NOT IN ('concluido', 'cancelado')) AS open_tickets,
+       (SELECT count(*) FROM tickets WHERE facility_id = $1) AS tickets,
+       (SELECT count(*) FROM purchase_requests WHERE facility_id = $1 AND status IN ('rascunho', 'pendente_aprovacao', 'aprovado')) AS pending_purchases,
+       (SELECT count(*) FROM supplier_bills WHERE facility_id = $1 AND status IN ('aberta', 'paga_parcial', 'atrasada')) AS open_bills,
+       (SELECT count(*) FROM supplier_bills WHERE facility_id = $1) AS bills,
+       (SELECT count(*) FROM invoices WHERE facility_id = $1 AND status IN ('rascunho', 'emitida', 'paga_parcial', 'em_atraso')) AS open_invoices,
        (SELECT count(*) FROM invoices WHERE facility_id = $1) AS invoices,
        (SELECT count(*) FROM payments WHERE facility_id = $1) AS payments,
-       (SELECT count(*) FROM tickets WHERE facility_id = $1) AS tickets,
-       (SELECT count(*) FROM alerts WHERE facility_id = $1) AS alerts,
-       (SELECT count(*) FROM maintenance_orders WHERE facility_id = $1) AS orders,
+       (SELECT count(*) FROM resident_charges WHERE facility_id = $1 AND status = 'pendente') AS pending_charges,
+       (SELECT count(*) FROM resident_recurring_charges WHERE facility_id = $1 AND active = TRUE) AS recurring_charges,
        EXISTS (
          SELECT 1 FROM staff_logins
          WHERE facility_id = $1 AND username = 'admin' AND password_hash IS NOT NULL
        ) AS admin_password_ok,
        (SELECT count(*) FROM staff WHERE facility_id = $1 AND badge_code IN ('CM01', 'CT01') AND pda_pin_hash IS NOT NULL) AS pin_count`,
-    [FACILITY_ID, dates.scaleStart, dates.scaleEnd],
+    [FACILITY_ID, dates.scaleStart, dates.scaleEnd, dates.lastClosedPayroll.year, dates.lastClosedPayroll.month],
   )
   const row = counts.rows[0]
   if (!row) throw new Error('contagem vazia na verificação final')
@@ -1203,16 +1604,29 @@ async function verifySimulation(token: string, dates: Timeline, expectedScaleCel
     monthlyCents: Number(row.monthly),
     scaleMonths: Number(row.scale_months),
     scaleCells: Number(row.scale_cells),
-    rectifiedCells: Number(row.rectified_cells),
+    closedLines: Number(row.closed_lines),
     visits: Number(row.visits),
     openGates: Number(row.open_gates),
     closedGates: Number(row.closed_gates),
+    pendingVisits: Number(row.pending_visits),
+    pendingRhApprovals: Number(row.pending_rh_approvals),
     pendingOvertime: Number(row.pending_overtime),
+    pendingVacations: Number(row.pending_vacations),
+    pendingAbsences: Number(row.pending_absences),
+    pendingSwaps: Number(row.pending_swaps),
+    openAlerts: Number(row.open_alerts),
+    openOrders: Number(row.open_orders),
+    orders: Number(row.orders),
+    openTickets: Number(row.open_tickets),
+    tickets: Number(row.tickets),
+    pendingPurchases: Number(row.pending_purchases),
+    openBills: Number(row.open_bills),
+    bills: Number(row.bills),
+    openInvoices: Number(row.open_invoices),
     invoices: Number(row.invoices),
     payments: Number(row.payments),
-    tickets: Number(row.tickets),
-    alerts: Number(row.alerts),
-    orders: Number(row.orders),
+    pendingCharges: Number(row.pending_charges),
+    recurringCharges: Number(row.recurring_charges),
     adminPasswordOk: row.admin_password_ok,
     pinCount: Number(row.pin_count),
   }
@@ -1226,14 +1640,12 @@ async function verifySimulation(token: string, dates: Timeline, expectedScaleCel
     summary.monthlyCents !== 11_240_000 ||
     summary.scaleMonths !== 3 ||
     summary.scaleCells !== expectedScaleCells ||
-    summary.rectifiedCells !== 0 ||
-    summary.visits !== 11 ||
-    summary.openGates !== 7 ||
-    summary.pendingOvertime < 1 ||
-    summary.invoices < 3 ||
-    summary.payments < 2 ||
+    summary.closedLines < 80 ||
+    summary.invoices < 6 ||
+    summary.payments < 6 ||
+    summary.recurringCharges < 4 ||
+    summary.bills < 5 ||
     summary.tickets < 3 ||
-    summary.alerts < 1 ||
     summary.orders < 1 ||
     !summary.adminPasswordOk ||
     summary.pinCount !== 2
@@ -1241,13 +1653,38 @@ async function verifySimulation(token: string, dates: Timeline, expectedScaleCel
     throw new Error(`contagens inesperadas: ${JSON.stringify(summary)}`)
   }
 
-  const prevAttendance = await readAttendance(token, {
-    refYear: dates.prevMonth.year,
-    refMonth: dates.prevMonth.month,
+  if (!pendingFlag) {
+    const pendingKeys: Array<keyof typeof summary> = [
+      'pendingRhApprovals',
+      'pendingOvertime',
+      'pendingVacations',
+      'pendingAbsences',
+      'pendingSwaps',
+      'openGates',
+      'pendingVisits',
+      'openAlerts',
+      'openOrders',
+      'openTickets',
+      'pendingPurchases',
+      'openBills',
+      'openInvoices',
+      'pendingCharges',
+    ]
+    const nonZero = pendingKeys.filter((key) => summary[key] !== 0)
+    if (nonZero.length > 0) {
+      throw new Error(
+        `modo fechado encontrou pendências inesperadas: ${nonZero.map((key) => `${key}=${summary[key]}`).join(', ')}`,
+      )
+    }
+  }
+
+  const closedCheck = await readAttendance(token, {
+    refYear: dates.lastClosedPayroll.year,
+    refMonth: dates.lastClosedPayroll.month,
   })
-  if (prevAttendance.closing !== null || prevAttendance.divergences.length !== 0) {
+  if (closedCheck.closing?.status !== 'fechado' || closedCheck.divergences.length !== 0) {
     throw new Error(
-      `folha do mês anterior devia estar aberta e sem divergências: closing=${prevAttendance.closing?.status ?? 'null'}, divergences=${prevAttendance.divergences.length}`,
+      `último ciclo concluído devia estar fechado e sem divergências: status=${closedCheck.closing?.status ?? 'null'}, divergences=${closedCheck.divergences.length}`,
     )
   }
 

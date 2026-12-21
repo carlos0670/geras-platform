@@ -91,7 +91,7 @@ function LoginForm() {
             onChange={(event) => setUsername(event.target.value)}
           />
           <Field
-            label="Senha"
+            label="Palavra-passe"
             name="password"
             type="password"
             autoComplete="current-password"

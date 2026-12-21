@@ -18,6 +18,8 @@ import {
   listPharmacyRows,
   cancelCharge,
   findActiveContract,
+  findActiveContractRowTx,
+  hasBaseInvoiceForPeriodTx,
   insertBill,
   insertCharge,
   insertContract,
@@ -26,6 +28,7 @@ import {
   insertItem,
   insertMovement,
   insertPayment,
+  insertRecurringCharge,
   insertRequest,
   insertRequestItem,
   insertSupplier,
@@ -33,10 +36,13 @@ import {
   listBillRows,
   listChargeRows,
   listContractRows,
+  listInvoiceIdsWithBaseLine,
   listInvoiceLineRowsTx,
   listInvoiceRows,
   listItemRows,
   listMovementRows,
+  listRecurringChargeRows,
+  listRecurringChargeRowsByIdsTx,
   listRequestItemRows,
   listRequestRows,
   listSupplierRows,
@@ -47,6 +53,8 @@ import {
   lockItem,
   lockPharmacy,
   lockPendingCharges,
+  lockPendingChargesByIds,
+  lockRecurringCharge,
   lockRequest,
   markChargeInvoiced,
   markInvoiceIssued,
@@ -54,15 +62,18 @@ import {
   nextInvoiceSeq,
   setBillSettlement,
   setInvoiceSettlement,
+  setRecurringChargeState,
   setRequestStatus,
   touchInvoiceNotified,
   updateContract,
   updateItem,
+  updateRecurringCharge,
   updateTemplate,
   type ChargeRow,
   type ContractRow,
   type InvoiceRow,
   type ItemRow,
+  type RecurringChargeRow,
 } from './repo.ts'
 import {
   assertCents,
@@ -93,6 +104,7 @@ import {
   consumeStockSchema,
   contractStatusSchema,
   createPurchaseSchema,
+  createResidentInvoiceSchema,
   creditNoteSchema,
   extrasModeSchema,
   invoiceIdSchema,
@@ -104,18 +116,22 @@ import {
   payBillSchema,
   paymentMethodSchema,
   prepareDraftSchema,
+  previewResidentInvoiceSchema,
   purchaseStatusSchema,
   registerBillSchema,
+  registerDirectBillSchema,
   registerPaymentSchema,
   requestIdSchema,
   saveChargeSchema,
   saveContractSchema,
   saveItemSchema,
+  saveRecurringChargeSchema,
   saveSupplierSchema,
   saveTemplateSchema,
   supplyCategorySchema,
   tenantPayableSchema,
   tenantStockIssueSchema,
+  toggleRecurringChargeSchema,
   type BillLine,
   type BillStatus,
   type BillingBoard,
@@ -127,6 +143,8 @@ import {
   type ContractLine,
   type ContractStatus,
   type ExtrasMode,
+  type InvoicePreview,
+  type InvoicePreviewLine,
   type InvoiceStatus,
   type InvoiceView,
   type MidMonthRule,
@@ -135,6 +153,7 @@ import {
   type PurchaseBoard,
   type PurchaseLine,
   type PurchaseStatus,
+  type RecurringChargeLine,
   type StockBoard,
   type StockMovement,
   type SupplyCategory,
@@ -279,6 +298,11 @@ function monthStart(year: number, month: number): string {
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
 }
 
+function monthEnd(year: number, month: number): string {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+}
+
 function impliedRate(subtotalCents: number, taxAmount: number): number {
   if (subtotalCents <= 0 || taxAmount <= 0) return 0
   const product = taxAmount * 10_000
@@ -392,6 +416,7 @@ async function loadContracts(facilityId: string): Promise<ContractBoard> {
 function chargeLine(row: ChargeRow, residentName: string): ChargeLine {
   return {
     id: row.id,
+    residentId: row.resident_id,
     residentName,
     description: row.description,
     chargeDate: row.charge_date,
@@ -403,24 +428,55 @@ function chargeLine(row: ChargeRow, residentName: string): ChargeLine {
   }
 }
 
+function recurringLine(row: RecurringChargeRow, residentName: string): RecurringChargeLine {
+  const quantityMilli = qtyFromDb(row.quantity)
+  const unitCents = centsFromDb(row.unit_cents)
+  return {
+    id: row.id,
+    residentId: row.resident_id,
+    residentName,
+    catalogItemId: row.catalog_item_id,
+    description: row.description,
+    quantityMilli,
+    unitCents,
+    taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+    exemptionReason: row.exemption_reason,
+    totalCents: lineNetCents(quantityMilli, unitCents),
+    startsOn: row.starts_on,
+    endsOn: row.ends_on,
+    active: row.active === true,
+  }
+}
+
 async function loadBilling(facilityId: string): Promise<BillingBoard> {
-  const [{ residents, reference }, contracts, charges, invoices] = await Promise.all([
+  const [{ residents, reference }, contracts, charges, recurring, invoices, baseInvoiceIds] = await Promise.all([
     directory(facilityId),
     listContractRows(facilityId),
     listChargeRows(facilityId),
+    listRecurringChargeRows(facilityId),
     listInvoiceRows(facilityId),
+    listInvoiceIdsWithBaseLine(facilityId),
   ])
   const byId = new Map(residents.map((resident) => [resident.id, resident]))
+  const baseSet = new Set(baseInvoiceIds)
   return {
     contracts: contracts.map((row) => ({
       id: row.id,
+      residentId: row.resident_id,
       residentName: byId.get(row.resident_id)?.fullName ?? 'Utente',
+      startsOn: row.starts_on,
+      endsOn: row.ends_on,
+      dueDay: row.due_day,
+      billingTiming: asTiming(row.billing_timing),
+      midMonthRule: asMid(row.mid_month_rule),
       monthlyCents: centsFromDb(row.monthly_cents),
       taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+      exemptionReason: row.exemption_reason,
       status: asContractStatus(row.status),
     })),
     charges: charges.map((row) => chargeLine(row, byId.get(row.resident_id)?.fullName ?? 'Utente')),
-    invoices: invoices.map((row) => toInvoice(row, byId.get(row.resident_id))),
+    recurringCharges: recurring.map((row) => recurringLine(row, byId.get(row.resident_id)?.fullName ?? 'Utente')),
+    invoices: invoices.map((row) => toInvoice(row, byId.get(row.resident_id), baseSet.has(row.id))),
     extras: reference.extras
       .filter((extra) => extra.active)
       .map((extra) => ({
@@ -428,16 +484,24 @@ async function loadBilling(facilityId: string): Promise<BillingBoard> {
         name: extra.name,
         defaultCents: extra.defaultCents,
         taxRateBps: extra.taxRateBps,
+        exemptionReason: extra.exemptionReason,
+        isRecurringDefault: extra.isRecurringDefault,
       })),
-    residents: residents.filter(presentResident).map((resident) => ({ id: resident.id, name: resident.fullName })),
+    residents: residents.filter(presentResident).map((resident) => ({
+      id: resident.id,
+      name: resident.fullName,
+      stayRegime: resident.stayRegime,
+      financialResponsibleName: resident.families.find((item) => item.financialResponsible)?.fullName ?? null,
+    })),
   }
 }
 
-function toInvoice(row: InvoiceRow, resident: ResidentFile | undefined): InvoiceView {
+function toInvoice(row: InvoiceRow, resident: ResidentFile | undefined, hasBaseLine: boolean): InvoiceView {
   const family = resident?.families.find((item) => item.id === row.financial_family_id)
   return {
     id: row.id,
     number: invoiceNumber(row),
+    residentId: row.resident_id,
     residentName: resident?.fullName ?? 'Utente',
     familyName: family?.fullName ?? 'Familiar',
     docType: row.doc_type === 'nota_credito' ? 'nota_credito' : 'fatura',
@@ -452,6 +516,7 @@ function toInvoice(row: InvoiceRow, resident: ResidentFile | undefined): Invoice
     status: asInvoiceStatus(row.status),
     taxRateBps: impliedRate(centsFromDb(row.subtotal_cents), centsFromDb(row.tax_cents)),
     phone: family?.phone ?? null,
+    hasBaseLine,
   }
 }
 
@@ -528,7 +593,14 @@ async function loadPurchases(facilityId: string): Promise<PurchaseBoard> {
   ])
   const supplierName = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]))
   return {
-    suppliers: suppliers.map((supplier) => ({ id: supplier.id, name: supplier.name })),
+    suppliers: suppliers.map((supplier) => ({
+      id: supplier.id,
+      name: supplier.name,
+      taxId: supplier.tax_id,
+      phone: supplier.phone,
+      email: supplier.email,
+      category: supplier.category,
+    })),
     items: items.filter((item) => item.active).map((item) => ({ id: item.id, name: item.name })),
     requests: requests.map((row): PurchaseLine => ({
       id: row.id,
@@ -541,6 +613,8 @@ async function loadPurchases(facilityId: string): Promise<PurchaseBoard> {
     bills: bills.map((row): BillLine => ({
       id: row.id,
       supplierName: supplierName.get(row.supplier_id) ?? 'Fornecedor',
+      purchaseRequestId: row.purchase_request_id,
+      maintenanceOrderId: row.maintenance_order_id,
       invoiceNumber: row.invoice_number,
       issuedOn: row.issued_on,
       dueOn: row.due_on,
@@ -984,6 +1058,357 @@ export async function cancelOpenCharge(token: string | null, input: unknown): Pr
     rethrow(error)
   }
   return loadBilling(principal.facilityId)
+}
+
+export async function saveRecurringCharge(token: string | null, input: unknown): Promise<BillingBoard> {
+  const principal = await authorize(token, 'financeiro.charge.manage')
+  const data = parseInput(saveRecurringChargeSchema, input)
+  const facilityId = principal.facilityId
+  const resident = await readResidentFileForTenant({ facilityId }, data.residentId)
+  if (!resident || !presentResident(resident)) throw new HttpError(400, 'utente não encontrado')
+  const reference = await readFinanceReference({ facilityId })
+  if (data.catalogItemId && !reference.extras.some((extra) => extra.id === data.catalogItemId)) {
+    throw new HttpError(400, 'extra não encontrado')
+  }
+  const startsOn = assertIsoDate(data.startsOn)
+  const endsOn = blankToNull(data.endsOn)
+  if (endsOn) assertIsoDate(endsOn)
+  if (endsOn && endsOn < startsOn) throw new HttpError(400, 'a data de fim é anterior ao início')
+  const exemption = blankToNull(data.exemptionReason)
+  const rate = exemption ? 0 : data.taxRateBps
+  const quantity = milliToQty(data.quantityMilli)
+  try {
+    await withTransaction(async (tx) => {
+      let id = data.id ?? null
+      if (id) {
+        const current = await lockRecurringCharge(tx, facilityId, id)
+        if (!current) throw new HttpError(400, 'cobrança recorrente não encontrada')
+        const saved = await updateRecurringCharge(tx, facilityId, id, {
+          catalogItemId: data.catalogItemId,
+          description: data.description,
+          quantity,
+          unitCents: data.unitCents,
+          taxRateBps: rate,
+          exemptionReason: exemption,
+          startsOn,
+          endsOn,
+        })
+        if (!saved) throw new HttpError(400, 'cobrança recorrente não encontrada')
+      } else {
+        id = await insertRecurringCharge(tx, facilityId, {
+          residentId: resident.id,
+          catalogItemId: data.catalogItemId,
+          description: data.description,
+          quantity,
+          unitCents: data.unitCents,
+          taxRateBps: rate,
+          exemptionReason: exemption,
+          startsOn,
+          endsOn,
+          createdBy: principal.staffId,
+        })
+      }
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: data.id ? 'recurring_charge.update' : 'recurring_charge.create',
+        entityType: 'resident_recurring_charge',
+        entityId: id,
+        after: { residentId: resident.id, description: data.description, unitCents: data.unitCents, taxRateBps: rate },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadBilling(facilityId)
+}
+
+export async function toggleRecurringCharge(token: string | null, input: unknown): Promise<BillingBoard> {
+  const principal = await authorize(token, 'financeiro.charge.manage')
+  const data = parseInput(toggleRecurringChargeSchema, input)
+  const facilityId = principal.facilityId
+  const explicitEndsOn = data.endsOn !== undefined ? blankToNull(data.endsOn) : undefined
+  if (explicitEndsOn) assertIsoDate(explicitEndsOn)
+  try {
+    await withTransaction(async (tx) => {
+      const current = await lockRecurringCharge(tx, facilityId, data.recurringChargeId)
+      if (!current) throw new HttpError(400, 'cobrança recorrente não encontrada')
+      const today = todayLisbon()
+      const defaultPauseEnd = today < current.starts_on ? current.starts_on : today
+      const nextEndsOn =
+        explicitEndsOn !== undefined ? explicitEndsOn : data.active ? null : (current.ends_on ?? defaultPauseEnd)
+      if (nextEndsOn && nextEndsOn < current.starts_on) {
+        throw new HttpError(400, 'a data de fim é anterior ao início')
+      }
+      const saved = await setRecurringChargeState(tx, facilityId, current.id, {
+        active: data.active,
+        endsOn: nextEndsOn,
+      })
+      if (!saved) throw new HttpError(400, 'cobrança recorrente não encontrada')
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: data.active ? 'recurring_charge.activate' : 'recurring_charge.pause',
+        entityType: 'resident_recurring_charge',
+        entityId: current.id,
+        before: { active: current.active, endsOn: current.ends_on },
+        after: { active: data.active, endsOn: nextEndsOn },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadBilling(facilityId)
+}
+
+export async function previewResidentInvoice(token: string | null, input: unknown): Promise<InvoicePreview> {
+  const principal = await authorizeFirst(token, ['financeiro.invoice.view', 'financeiro.invoice.issue'])
+  const data = parseInput(previewResidentInvoiceSchema, input)
+  const facilityId = principal.facilityId
+  const [resident, contracts, recurringRows, chargeRows, invoices, baseInvoiceIds] = await Promise.all([
+    readResidentFileForTenant({ facilityId }, data.residentId),
+    listContractRows(facilityId),
+    listRecurringChargeRows(facilityId),
+    listChargeRows(facilityId),
+    listInvoiceRows(facilityId),
+    listInvoiceIdsWithBaseLine(facilityId),
+  ])
+  if (!resident) throw new HttpError(400, 'utente não encontrado')
+  const responsible = resident.families.find((item) => item.financialResponsible) ?? null
+  const activeContract = contracts.find((row) => row.resident_id === resident.id && row.status === 'ativo') ?? null
+  const baseSet = new Set(baseInvoiceIds)
+  const alreadyInvoicedBase = invoices.some(
+    (inv) =>
+      inv.resident_id === resident.id &&
+      inv.ref_year === data.refYear &&
+      inv.ref_month === data.refMonth &&
+      inv.doc_type === 'fatura' &&
+      inv.status !== 'anulada' &&
+      baseSet.has(inv.id),
+  )
+  let baseItem: InvoicePreview['baseItem'] = null
+  let dueOn = dueOnFor(data.refYear, data.refMonth, 8, 'antecipada')
+  if (activeContract) {
+    const terms = contractTerms(activeContract)
+    dueOn = dueOnFor(data.refYear, data.refMonth, terms.dueDay, terms.timing)
+    if (!alreadyInvoicedBase) {
+      const net = monthChargeCents(terms.monthlyCents, data.refYear, data.refMonth, terms.startsOn, terms.endsOn, terms.rule)
+      if (net > 0) {
+        const tax = terms.exemption ? 0 : taxCents(net, terms.taxRateBps)
+        baseItem = {
+          contractId: activeContract.id,
+          description: `Mensalidade ${String(data.refMonth).padStart(2, '0')}/${data.refYear}`,
+          unitCents: net,
+          taxRateBps: terms.exemption ? 0 : terms.taxRateBps,
+          exemptionReason: terms.exemption,
+          netCents: net,
+          taxCents: tax,
+          totalCents: assertCents(net + tax),
+        }
+      }
+    }
+  }
+  const periodStart = monthStart(data.refYear, data.refMonth)
+  const periodEnd = monthEnd(data.refYear, data.refMonth)
+  const recurringItems: InvoicePreviewLine[] = recurringRows
+    .filter(
+      (row) =>
+        row.resident_id === resident.id &&
+        row.active === true &&
+        row.starts_on <= periodEnd &&
+        (row.ends_on === null || row.ends_on >= periodStart),
+    )
+    .map((row) => {
+      const quantityMilli = qtyFromDb(row.quantity)
+      const unitCents = centsFromDb(row.unit_cents)
+      const netCents = lineNetCents(quantityMilli, unitCents)
+      const bps = row.exemption_reason ? 0 : assertTaxRateBps(row.tax_rate_bps)
+      const tax = taxCents(netCents, bps)
+      return {
+        id: row.id,
+        description: row.description,
+        quantityMilli,
+        unitCents,
+        taxRateBps: bps,
+        exemptionReason: row.exemption_reason,
+        netCents,
+        taxCents: tax,
+        totalCents: assertCents(netCents + tax),
+      }
+    })
+  const extraItems: InvoicePreview['extraItems'] = chargeRows
+    .filter((row) => row.resident_id === resident.id && row.status === 'pendente')
+    .map((row) => {
+      const netCents = centsFromDb(row.total_cents)
+      const bps = row.exemption_reason ? 0 : assertTaxRateBps(row.tax_rate_bps)
+      const tax = taxCents(netCents, bps)
+      return {
+        id: row.id,
+        chargeDate: row.charge_date,
+        description: row.description,
+        quantityMilli: qtyFromDb(row.quantity),
+        unitCents: centsFromDb(row.unit_cents),
+        taxRateBps: bps,
+        exemptionReason: row.exemption_reason,
+        netCents,
+        taxCents: tax,
+        totalCents: assertCents(netCents + tax),
+      }
+    })
+  return {
+    residentId: resident.id,
+    residentName: resident.fullName,
+    stayRegime: resident.stayRegime,
+    responsible: responsible
+      ? { name: responsible.fullName, taxId: responsible.taxId, billingAddress: responsible.billingAddress }
+      : null,
+    refYear: data.refYear,
+    refMonth: data.refMonth,
+    dueOn,
+    hasActiveContract: activeContract !== null,
+    alreadyInvoicedBase,
+    baseItem,
+    recurringItems,
+    extraItems,
+  }
+}
+
+export async function createResidentInvoice(token: string | null, input: unknown): Promise<BillingBoard> {
+  const principal = await authorize(token, 'financeiro.invoice.issue')
+  const data = parseInput(createResidentInvoiceSchema, input)
+  const facilityId = principal.facilityId
+  const [resident, reference] = await Promise.all([
+    readResidentFileForTenant({ facilityId }, data.residentId),
+    readFinanceReference({ facilityId }),
+  ])
+  if (!resident) throw new HttpError(400, 'utente não encontrado')
+  const responsible = resident.families.find((item) => item.financialResponsible)
+  if (!responsible) throw new HttpError(400, 'falta o responsável financeiro')
+  const periodStart = monthStart(data.refYear, data.refMonth)
+  const periodEnd = monthEnd(data.refYear, data.refMonth)
+  const uniqueRecurringIds = [...new Set(data.recurringChargeIds)]
+  const uniqueChargeIds = [...new Set(data.chargeIds)]
+  try {
+    await withTransaction(async (tx) => {
+      const contract = await findActiveContractRowTx(tx, facilityId, resident.id)
+      const lines: DraftLine[] = []
+      let dueOn = dueOnFor(data.refYear, data.refMonth, 8, 'antecipada')
+      if (contract) {
+        const terms = contractTerms(contract)
+        dueOn = dueOnFor(data.refYear, data.refMonth, terms.dueDay, terms.timing)
+      }
+      if (data.includeBase) {
+        if (!contract) throw new HttpError(400, 'o utente não tem contrato ativo')
+        if (await hasBaseInvoiceForPeriodTx(tx, facilityId, resident.id, data.refYear, data.refMonth)) {
+          throw new HttpError(400, 'a mensalidade deste mês já foi faturada')
+        }
+        const terms = contractTerms(contract)
+        const net = monthChargeCents(terms.monthlyCents, data.refYear, data.refMonth, terms.startsOn, terms.endsOn, terms.rule)
+        if (net > 0) {
+          lines.push({
+            kind: 'mensalidade',
+            description: `Mensalidade ${String(data.refMonth).padStart(2, '0')}/${data.refYear}`,
+            quantity: milliToQty(1000),
+            unitCents: net,
+            taxRateBps: terms.taxRateBps,
+            exemption: terms.exemption,
+            totalCents: net,
+            chargeId: null,
+          })
+        }
+      }
+      if (uniqueRecurringIds.length > 0) {
+        const recurringRows = await listRecurringChargeRowsByIdsTx(tx, facilityId, resident.id, uniqueRecurringIds)
+        const valid = recurringRows.filter(
+          (row) => row.starts_on <= periodEnd && (row.ends_on === null || row.ends_on >= periodStart),
+        )
+        if (valid.length !== uniqueRecurringIds.length) {
+          throw new HttpError(400, 'cobrança recorrente inválida ou inativa')
+        }
+        for (const row of valid) {
+          lines.push({
+            kind: 'extra',
+            description: row.description,
+            quantity: row.quantity,
+            unitCents: centsFromDb(row.unit_cents),
+            taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+            exemption: row.exemption_reason,
+            totalCents: lineNetCents(qtyFromDb(row.quantity), centsFromDb(row.unit_cents)),
+            chargeId: null,
+          })
+        }
+      }
+      if (uniqueChargeIds.length > 0) {
+        const pendingCharges = await lockPendingChargesByIds(tx, facilityId, resident.id, uniqueChargeIds)
+        if (pendingCharges.length !== uniqueChargeIds.length) {
+          throw new HttpError(400, 'extra já faturado ou inválido')
+        }
+        lines.push(...linesFromCharges(pendingCharges))
+      }
+      if (lines.length === 0) throw new HttpError(400, 'sem valor a faturar')
+      const totals = draftTotals(lines)
+      const seq = await nextInvoiceSeq(tx, facilityId, 'TMP', data.refYear)
+      const invoiceId = await insertInvoice(tx, facilityId, {
+        contractId: contract?.id ?? null,
+        residentId: resident.id,
+        financialFamilyId: responsible.id,
+        docType: 'fatura',
+        originalInvoiceId: null,
+        series: 'TMP',
+        seqNumber: seq,
+        refYear: data.refYear,
+        refMonth: data.refMonth,
+        issuedOn: null,
+        dueOn,
+        subtotalCents: totals.subtotalCents,
+        taxCents: totals.taxCents,
+        totalCents: totals.totalCents,
+        status: 'rascunho',
+        fiscalExternalId: null,
+        createdBy: principal.staffId,
+      })
+      for (const line of lines) {
+        const lineId = await insertInvoiceLine(tx, facilityId, {
+          invoiceId,
+          lineKind: line.kind,
+          description: line.description,
+          quantity: line.quantity,
+          unitCents: line.unitCents,
+          taxRateBps: line.exemption ? 0 : line.taxRateBps,
+          exemptionReason: line.exemption,
+          totalCents: line.totalCents,
+        })
+        if (line.chargeId) {
+          const marked = await markChargeInvoiced(tx, facilityId, line.chargeId, lineId)
+          if (!marked) throw new HttpError(400, 'o extra já foi faturado')
+        }
+      }
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: 'invoice.draft',
+        entityType: 'invoice',
+        entityId: invoiceId,
+        after: {
+          residentId: resident.id,
+          refYear: data.refYear,
+          refMonth: data.refMonth,
+          totalCents: totals.totalCents,
+          mode: data.mode,
+          selectedCharges: uniqueChargeIds.length,
+          selectedRecurring: uniqueRecurringIds.length,
+        },
+      })
+      if (data.mode === 'emitida') {
+        const locked = await lockInvoice(tx, facilityId, invoiceId)
+        if (!locked) throw new HttpError(400, 'fatura não encontrada')
+        await issueLocked(tx, facilityId, principal.staffId, locked, reference.invoiceSeriesPrefix)
+      }
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadBilling(facilityId)
 }
 
 export async function prepareDraft(token: string | null, input: unknown): Promise<BillingBoard> {
@@ -1767,11 +2192,12 @@ export async function registerSupplierBill(token: string | null, input: unknown)
         totalCents = assertCents(totalCents + net)
         return { item, net }
       })
+      const billCategory = data.category ?? 'insumos'
       const billId = await insertBill(tx, facilityId, {
         supplierId: request.supplier_id,
         purchaseRequestId: request.id,
         maintenanceOrderId: null,
-        category: 'insumos',
+        category: billCategory,
         invoiceNumber: data.invoiceNumber,
         issuedOn: assertIsoDate(data.issuedOn),
         dueOn: assertIsoDate(data.dueOn),
@@ -1801,7 +2227,48 @@ export async function registerSupplierBill(token: string | null, input: unknown)
         action: 'purchase.bill',
         entityType: 'supplier_bill',
         entityId: billId,
-        after: { requestId: request.id, totalCents, invoiceNumber: data.invoiceNumber },
+        after: { requestId: request.id, totalCents, invoiceNumber: data.invoiceNumber, category: billCategory },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadPurchases(facilityId)
+}
+
+export async function registerDirectBill(token: string | null, input: unknown): Promise<PurchaseBoard> {
+  const principal = await authorize(token, 'financeiro.bill.manage')
+  const data = parseInput(registerDirectBillSchema, input)
+  const facilityId = principal.facilityId
+  if (data.dueOn < data.issuedOn) throw new HttpError(400, 'o vencimento é anterior à data')
+  const suppliers = await listSupplierRows(facilityId)
+  if (!suppliers.some((supplier) => supplier.id === data.supplierId)) throw new HttpError(400, 'fornecedor não encontrado')
+  try {
+    await withTransaction(async (tx) => {
+      const billId = await insertBill(tx, facilityId, {
+        supplierId: data.supplierId,
+        purchaseRequestId: null,
+        maintenanceOrderId: null,
+        category: data.category,
+        invoiceNumber: data.invoiceNumber,
+        issuedOn: assertIsoDate(data.issuedOn),
+        dueOn: assertIsoDate(data.dueOn),
+        totalCents: data.totalCents,
+        recordedBy: principal.staffId,
+      })
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: principal.staffId,
+        action: 'bill.direct',
+        entityType: 'supplier_bill',
+        entityId: billId,
+        reason: blankToNull(data.notes ?? ''),
+        after: {
+          supplierId: data.supplierId,
+          category: data.category,
+          invoiceNumber: data.invoiceNumber,
+          totalCents: data.totalCents,
+        },
       })
     })
   } catch (error) {

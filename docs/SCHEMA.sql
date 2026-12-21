@@ -293,9 +293,10 @@ CREATE TABLE extra_service_catalog (
   facility_id      UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
   name             TEXT NOT NULL,
   default_cents    BIGINT NOT NULL CHECK (default_cents >= 0),
-  tax_rate_bps     INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps BETWEEN 0 AND 10000),
-  exemption_reason TEXT,
-  active           BOOLEAN NOT NULL DEFAULT TRUE,
+  tax_rate_bps         INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps BETWEEN 0 AND 10000),
+  exemption_reason     TEXT,
+  is_recurring_default BOOLEAN NOT NULL DEFAULT FALSE,
+  active               BOOLEAN NOT NULL DEFAULT TRUE,
   UNIQUE (facility_id, name)
 );
 
@@ -646,6 +647,9 @@ CREATE TABLE attendance_records (
   original_clock_out TIMESTAMPTZ,
   edit_reason        TEXT,
   edited_by          UUID REFERENCES staff(id),
+  approval_status    TEXT NOT NULL DEFAULT 'aprovado' CHECK (approval_status IN ('aprovado', 'pendente_rh', 'rejeitado')),
+  reviewed_by        UUID REFERENCES staff(id),
+  reviewed_at        TIMESTAMPTZ,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_attendance_staff_date ON attendance_records (facility_id, staff_id, work_date);
@@ -816,6 +820,25 @@ CREATE TABLE resident_charges (
   created_by       UUID NOT NULL REFERENCES staff(id),
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE resident_recurring_charges (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  facility_id      UUID NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  resident_id      UUID NOT NULL REFERENCES residents(id),
+  catalog_item_id  UUID REFERENCES extra_service_catalog(id),
+  description      TEXT NOT NULL,
+  quantity         NUMERIC(10,3) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit_cents       BIGINT NOT NULL CHECK (unit_cents >= 0),
+  tax_rate_bps     INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps BETWEEN 0 AND 10000),
+  exemption_reason TEXT,
+  starts_on        DATE NOT NULL,
+  ends_on          DATE,
+  active           BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by       UUID NOT NULL REFERENCES staff(id),
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (ends_on IS NULL OR ends_on >= starts_on)
+);
+CREATE INDEX idx_resident_recurring_active ON resident_recurring_charges (facility_id, resident_id, active);
 
 CREATE TABLE payments (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),

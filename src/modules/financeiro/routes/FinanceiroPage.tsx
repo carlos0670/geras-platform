@@ -17,7 +17,7 @@ const TABS = [
   { id: 'stock', title: 'Stock', permissions: ['financeiro.stock.view', 'financeiro.stock.consume', 'financeiro.stock.manage'] },
   {
     id: 'compras',
-    title: 'Compras',
+    title: 'Compras & Serviços',
     permissions: ['financeiro.purchase.request', 'financeiro.purchase.approve', 'financeiro.bill.manage'],
   },
   { id: 'caixa', title: 'Caixa', permissions: ['financeiro.cashflow.view'] },
@@ -65,6 +65,7 @@ export function FinanceiroPage({ permissions }: { permissions: readonly Permissi
             issue={can('financeiro.invoice.issue')}
             charges={can('financeiro.charge.manage')}
             notify={can('financeiro.whatsapp.notify')}
+            manageCatalog={can('config.pricing.manage')}
           />
         ) : null}
         {current.id === 'stock' ? (

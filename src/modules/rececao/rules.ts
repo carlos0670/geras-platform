@@ -40,6 +40,17 @@ export function todayLisbon(now = new Date()): string {
   return `${pick('year')}-${pick('month')}-${pick('day')}`
 }
 
+export function currentLisbonTime(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Lisbon',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(now)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${pick('hour')}:${pick('minute')}`
+}
+
 export function lisbonWallToUtc(date: string, time: string): Date {
   assertIsoDate(date)
   if (!CLOCK.test(time)) throw new HttpError(400, 'hora inválida')
