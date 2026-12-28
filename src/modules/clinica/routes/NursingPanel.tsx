@@ -83,7 +83,7 @@ export function NursingPanel({
   const [medTime, setMedTime] = useState('')
   const [medSos, setMedSos] = useState(false)
   const [medResident, setMedResident] = useState('')
-  const [reason, setReason] = useState('')
+  const [reasons, setReasons] = useState<Record<string, string>>({})
   const [sys, setSys] = useState('')
   const [dia, setDia] = useState('')
   const [glucose, setGlucose] = useState('')
@@ -132,30 +132,71 @@ export function NursingPanel({
   const vitals = (board?.vitals ?? []).filter((row) => !residentId || row.residentId === residentId)
   const notes = (board?.notes ?? []).filter((row) => !residentId || row.residentId === residentId)
   const activeResidents = (board?.residents ?? []).filter((row) => row.status === 'ativo' || row.status === 'internado')
+  const now = new Date()
+  const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  const dueMinutes = (row: MedLine) => {
+    if (!row.dueTime) return null
+    const [hours, minutes] = row.dueTime.split(':').map(Number)
+    return Number.isFinite(hours) && Number.isFinite(minutes) ? hours! * 60 + minutes! : null
+  }
+  const pendingMeds = meds.filter((row) => row.status === 'aprazado' || row.status === 'sos')
+  const overdueMeds = pendingMeds.filter((row) => row.status === 'aprazado' && (dueMinutes(row) ?? Number.POSITIVE_INFINITY) < nowMinutes)
+  const dueNowMeds = pendingMeds.filter((row) => {
+    const due = dueMinutes(row)
+    return row.status === 'aprazado' && due !== null && due >= nowMinutes && due <= nowMinutes + 60
+  })
+  const scheduledMeds = pendingMeds.filter((row) => {
+    const due = dueMinutes(row)
+    return row.status === 'aprazado' && (due === null || due > nowMinutes + 60)
+  })
+  const sosMeds = pendingMeds.filter((row) => row.status === 'sos')
+  const treatedMeds = meds.filter((row) => row.status === 'administrado' || row.status === 'recusado')
+  const reasonFor = (row: MedLine) => reasons[row.id] ?? ''
+  const requireReason = (row: MedLine, action: string) => {
+    if (reasonFor(row).trim()) return true
+    setNotice({ tone: 'danger', text: `Indique o motivo na linha de ${row.residentName} antes de ${action}.` })
+    return false
+  }
 
   const medColumns: Array<DataTableColumn<MedLine>> = [
-    { key: 'utente', header: 'Utente', cell: (row) => row.residentName },
-    { key: 'nome', header: 'Medicação', cell: (row) => row.name },
-    { key: 'dose', header: 'Dose', cell: (row) => row.dose },
-    { key: 'hora', header: 'Hora', numeric: true, cell: (row) => row.dueTime ?? '—' },
+    { key: 'hora', header: 'Hora', numeric: true, cell: (row) => row.dueTime ?? 'SOS' },
+    { key: 'utente', header: 'Utente', cell: (row) => <span className="font-medium">{row.residentName}</span> },
+    { key: 'nome', header: 'Medicação e dose', cell: (row) => `${row.name} · ${row.dose}` },
     { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={medTone(row.status)}>{medLabel(row.status)}</StatusBadge> },
+    {
+      key: 'motivo',
+      header: 'Motivo desta linha',
+      cell: (row) =>
+        writeMeds && (row.status === 'aprazado' || row.status === 'sos') ? (
+          <label className="block min-w-44 text-xs text-mist">
+            <span className="mb-1 block">Motivo se recusar/remover</span>
+            <input
+              aria-label={`Motivo da recusa ou remoção de ${row.name} para ${row.residentName}`}
+              className="min-h-11 w-full rounded-lg border border-line bg-sand px-3 text-base text-ink sm:min-h-10 sm:text-sm"
+              value={reasonFor(row)}
+              onChange={(event) => setReasons((current) => ({ ...current, [row.id]: event.target.value }))}
+              placeholder="Ex.: recusou, dormia…"
+            />
+          </label>
+        ) : '—',
+    },
     {
       key: 'acoes',
       header: '',
       cell: (row) =>
         writeMeds ? (
-          <span className="flex justify-end gap-2">
+          <span className="flex flex-wrap justify-end gap-2">
             {row.status === 'aprazado' || row.status === 'sos' ? (
               <>
-                <Btn size="sm" disabled={pending} onClick={() => run(() => administer({ data: { medId: row.id, reason } }), 'Medicação administrada.')}>
+                <Btn size="sm" disabled={pending} onClick={() => run(() => administer({ data: { medId: row.id, reason: '' } }), 'Medicação administrada e retirada da ronda.')}>
                   Administrar
                 </Btn>
-                <Btn size="sm" tone="neutral" disabled={pending} onClick={() => run(() => refuse({ data: { medId: row.id, reason } }), 'Medicação recusada.')}>
+                <Btn size="sm" tone="ghost" disabled={pending} onClick={() => { if (requireReason(row, 'recusar')) run(() => refuse({ data: { medId: row.id, reason: reasonFor(row) } }), 'Medicação recusada e retirada da ronda.') }}>
                   Recusar
                 </Btn>
               </>
             ) : null}
-            <Btn size="sm" tone="danger" disabled={pending} onClick={() => run(() => remove({ data: { medId: row.id, reason } }), 'Prescrição movida para o histórico.')}>
+            <Btn size="sm" tone="ghost" disabled={pending} onClick={() => { if (requireReason(row, 'remover')) run(() => remove({ data: { medId: row.id, reason: reasonFor(row) } }), 'Prescrição movida para o histórico.') }}>
               Remover
             </Btn>
           </span>
@@ -163,18 +204,16 @@ export function NursingPanel({
     },
   ]
 
+  const vitalValue = (value: string, abnormal: boolean) => (
+    <span className={abnormal ? 'rounded-md bg-danger-subtle px-2 py-1 font-semibold text-danger' : ''}>{value}</span>
+  )
   const vitalColumns: Array<DataTableColumn<VitalLine>> = [
     { key: 'quando', header: 'Quando', numeric: true, cell: (row) => formatPtDateTime(row.occurredAt) },
     { key: 'utente', header: 'Utente', cell: (row) => row.residentName },
-    { key: 'ta', header: 'TA', align: 'right', numeric: true, cell: (row) => (row.sys !== null && row.dia !== null ? `${row.sys}/${row.dia}` : '—') },
-    { key: 'glicemia', header: 'Glicemia', align: 'right', numeric: true, cell: (row) => (row.glucose === null ? '—' : String(row.glucose)) },
-    {
-      key: 'temp',
-      header: 'Temperatura',
-      align: 'right',
-      numeric: true,
-      cell: (row) => (row.tempTenths === null ? '—' : `${formatCelsius(row.tempTenths)} °C`),
-    },
+    { key: 'ta', header: 'TA (mmHg)', align: 'right', numeric: true, cell: (row) => vitalValue(row.sys !== null && row.dia !== null ? `${row.sys}/${row.dia}` : row.sys !== null ? String(row.sys) : row.dia !== null ? String(row.dia) : '—', row.abnormal.some((item) => item.includes('tensão'))) },
+    { key: 'glicemia', header: 'Glicemia (mg/dL)', align: 'right', numeric: true, cell: (row) => vitalValue(row.glucose === null ? '—' : String(row.glucose), row.abnormal.includes('glicemia')) },
+    { key: 'temp', header: 'Temperatura (°C)', align: 'right', numeric: true, cell: (row) => vitalValue(row.tempTenths === null ? '—' : `${formatCelsius(row.tempTenths)} °C`, row.abnormal.includes('temperatura')) },
+    { key: 'avaliacao', header: 'Avaliação', cell: (row) => row.abnormal.length ? <StatusBadge tone="danger">Fora do limiar: {row.abnormal.join(', ')}</StatusBadge> : <StatusBadge tone="success">Dentro do limiar</StatusBadge> },
   ]
 
   const noteColumns: Array<DataTableColumn<NoteLine>> = [
@@ -230,7 +269,7 @@ export function NursingPanel({
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       {board ? (
         <p className="text-sm text-mist">
-          Modo SOAP {formal ? 'formal' : 'simplificado'}. Limiar de temperatura{' '}
+          Modo SOAP {formal ? 'formal: guardar rascunho, assinar e depois validar' : 'simplificado: guardar rascunho e publicar'}. Limiar de temperatura{' '}
           <span className="tabular-nums">{formatCelsius(board.tempHighTenths)} °C</span>.
         </p>
       ) : (
@@ -249,9 +288,9 @@ export function NursingPanel({
           keywords: resident.fullName,
         }))}
       />
-      <div role="tablist" aria-label="Secções da enfermaria" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Secções da enfermaria" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
         {([
-          ['medicacao', `Medicação (${meds.length})`],
+          ['medicacao', `Ronda (${pendingMeds.length})`],
           ['historico', `Histórico (${history.length})`],
           ['vitais', `Sinais vitais (${vitals.length})`],
           ['notas', `Notas SOAP (${notes.length})`],
@@ -261,7 +300,7 @@ export function NursingPanel({
             type="button"
             role="tab"
             aria-selected={subTab === id}
-            className={`h-10 rounded-lg px-3 text-sm font-medium ${subTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap ${subTab === id ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
             onClick={() => setSubTab(id)}
           >
             {label}
@@ -269,15 +308,40 @@ export function NursingPanel({
         ))}
       </div>
       {subTab === 'medicacao' ? (
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-lg">Medicação</h3>
+      <section className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg">Ronda de medicação</h3>
+            <p className="text-sm text-mist">Ao administrar ou recusar, a linha sai da ronda e fica no registo do utente.</p>
+          </div>
           {writeMeds ? <Btn onClick={() => { setMedResident(residentId); setPrescribeOpen(true) }}>Prescrever</Btn> : null}
         </div>
-        {writeMeds ? (
-          <Field label="Motivo da recusa ou da remoção" name="medReason" value={reason} onChange={(event) => setReason(event.target.value)} />
-        ) : null}
-        <DataTable columns={medColumns} rows={meds} loading={board === null} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          {[
+            ['Em atraso', overdueMeds.length, overdueMeds.length ? 'border-danger bg-danger-subtle text-danger' : 'border-line bg-sand-muted'],
+            ['Agora / próxima hora', dueNowMeds.length, 'border-line bg-sand-muted'],
+            ['Agendadas', scheduledMeds.length, 'border-line bg-sand-muted'],
+            ['SOS', sosMeds.length, 'border-line bg-sand-muted'],
+            ['Tratadas', treatedMeds.length, 'border-line bg-sand-muted'],
+          ].map(([label, count, tone]) => (
+            <div key={String(label)} className={`rounded-2xl border p-3 ${tone}`}>
+              <p className="text-xs font-medium tracking-wide uppercase">{label}</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{count}</p>
+            </div>
+          ))}
+        </div>
+        {[
+          { title: 'Em atraso', rows: overdueMeds, empty: 'Sem medicação em atraso.' },
+          { title: 'Agora / próxima hora', rows: dueNowMeds, empty: 'Nada para administrar na próxima hora.' },
+          { title: 'Agendadas', rows: scheduledMeds, empty: 'Sem medicação agendada para mais tarde.' },
+          { title: 'SOS', rows: sosMeds, empty: 'Sem medicação SOS pendente.' },
+          { title: 'Tratadas', rows: treatedMeds, empty: 'Ainda nada administrado ou recusado nesta lista.' },
+        ].map((group) => (
+          <div key={group.title} className="flex flex-col gap-2">
+            <h4 className="font-medium">{group.title} <span className="text-mist tabular-nums">({group.rows.length})</span></h4>
+            <DataTable columns={medColumns} rows={group.rows} loading={board === null} emptyMessage={group.empty} />
+          </div>
+        ))}
       </section>
       ) : null}
       {subTab === 'historico' ? (
@@ -301,7 +365,7 @@ export function NursingPanel({
         <h3 className="text-lg">Sinais vitais</h3>
         {writeVitals ? (
           <form
-            className="grid gap-4 md:grid-cols-2"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
             onSubmit={(event) => {
               event.preventDefault()
               const target = residentId
@@ -335,9 +399,9 @@ export function NursingPanel({
               )
             }}
           >
-            <Field label="Sistólica" name="sys" inputMode="numeric" className="tabular-nums text-right" value={sys} onChange={(event) => setSys(event.target.value)} />
-            <Field label="Diastólica" name="dia" inputMode="numeric" className="tabular-nums text-right" value={dia} onChange={(event) => setDia(event.target.value)} />
-            <Field label="Glicemia" name="glucose" inputMode="numeric" className="tabular-nums text-right" value={glucose} onChange={(event) => setGlucose(event.target.value)} />
+            <Field label="Sistólica (mmHg)" name="sys" inputMode="numeric" className="tabular-nums text-right" value={sys} onChange={(event) => setSys(event.target.value)} />
+            <Field label="Diastólica (mmHg)" name="dia" inputMode="numeric" className="tabular-nums text-right" value={dia} onChange={(event) => setDia(event.target.value)} />
+            <Field label="Glicemia (mg/dL)" name="glucose" inputMode="numeric" className="tabular-nums text-right" value={glucose} onChange={(event) => setGlucose(event.target.value)} />
             <Field
               label="Temperatura (°C)"
               name="temperature"
@@ -353,12 +417,12 @@ export function NursingPanel({
               }}
             />
             <Field label="Nota do registo" name="vitalNote" value={vitalNote} onChange={(event) => setVitalNote(event.target.value)} />
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-4">
               <Btn type="submit" disabled={pending}>Registar sinais</Btn>
             </div>
           </form>
         ) : null}
-        <DataTable columns={vitalColumns} rows={vitals} loading={board === null} />
+        <DataTable columns={vitalColumns} rows={vitals} loading={board === null} emptyMessage="Sem sinais vitais registados para este filtro." />
       </section>
       ) : null}
       {subTab === 'notas' ? (
@@ -367,7 +431,7 @@ export function NursingPanel({
           <h3 className="text-lg">Notas SOAP</h3>
           {writeNote ? <Btn onClick={openNote}>Nova nota</Btn> : null}
         </div>
-        <DataTable columns={noteColumns} rows={notes} loading={board === null} />
+        <DataTable columns={noteColumns} rows={notes} loading={board === null} emptyMessage="Sem notas SOAP para este filtro." />
       </section>
       ) : null}
       <Sheet open={prescribeOpen} title="Prescrever" side="right" onClose={() => setPrescribeOpen(false)}>
@@ -460,22 +524,22 @@ export function NursingPanel({
                   }))}
                 />
               ) : null}
-              <AreaField label="Subjetivo" name="subjective" rows={3} value={note.subjective} readOnly={!mutable || !writeNote} onChange={(event) => {
+              <AreaField label="S — Subjetivo (o que o utente refere)" name="subjective" rows={3} value={note.subjective} readOnly={!mutable || !writeNote} onChange={(event) => {
                 const next = { ...note, subjective: event.target.value }
                 setNote(next)
                 if (!next.id) writeDraft(staffId, SOAP_SLOT, JSON.stringify(next))
               }} />
-              <AreaField label="Objetivo" name="objective" rows={3} value={note.objective} readOnly={!mutable || !writeNote} onChange={(event) => {
+              <AreaField label="O — Objetivo (o que foi observado/medido)" name="objective" rows={3} value={note.objective} readOnly={!mutable || !writeNote} onChange={(event) => {
                 const next = { ...note, objective: event.target.value }
                 setNote(next)
                 if (!next.id) writeDraft(staffId, SOAP_SLOT, JSON.stringify(next))
               }} />
-              <AreaField label="Avaliação" name="assessment" rows={3} value={note.assessment} readOnly={!mutable || !writeNote} onChange={(event) => {
+              <AreaField label="A — Avaliação (interpretação clínica)" name="assessment" rows={3} value={note.assessment} readOnly={!mutable || !writeNote} onChange={(event) => {
                 const next = { ...note, assessment: event.target.value }
                 setNote(next)
                 if (!next.id) writeDraft(staffId, SOAP_SLOT, JSON.stringify(next))
               }} />
-              <AreaField label="Plano" name="plan" rows={3} value={note.plan} readOnly={!mutable || !writeNote} onChange={(event) => {
+              <AreaField label="P — Plano (próximos passos)" name="plan" rows={3} value={note.plan} readOnly={!mutable || !writeNote} onChange={(event) => {
                 const next = { ...note, plan: event.target.value }
                 setNote(next)
                 if (!next.id) writeDraft(staffId, SOAP_SLOT, JSON.stringify(next))

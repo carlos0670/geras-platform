@@ -11,7 +11,7 @@ const TABS = [
   { id: 'contratos', title: 'Contratos', permissions: ['financeiro.contract_template.manage', 'financeiro.contract.manage'] },
   {
     id: 'faturacao',
-    title: 'Faturação',
+    title: 'Fechos de contabilidade',
     permissions: ['financeiro.invoice.view', 'financeiro.invoice.issue', 'financeiro.charge.manage', 'financeiro.whatsapp.notify'],
   },
   { id: 'stock', title: 'Stock', permissions: ['financeiro.stock.view', 'financeiro.stock.consume', 'financeiro.stock.manage'] },
@@ -24,10 +24,12 @@ const TABS = [
 ] as const
 
 export function FinanceiroPage({
+  staffId,
   permissions,
   tab,
   onTabChange,
 }: {
+  staffId: string
   permissions: readonly Permission[]
   tab?: 'contratos' | 'faturacao' | 'stock' | 'compras' | 'caixa'
   onTabChange?: (tab: 'contratos' | 'faturacao' | 'stock' | 'compras' | 'caixa') => void
@@ -42,12 +44,12 @@ export function FinanceiroPage({
   const can = (permission: Permission) => permissions.includes(permission)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <div className="flex items-center gap-2">
         <Wallet className="size-5 text-pine" aria-hidden="true" />
-        <h1 className="text-2xl">Financeiro</h1>
+        <div><p className="text-xs font-semibold tracking-wider text-mist uppercase">Financeiro</p><h1 className="text-2xl sm:text-3xl">{current.title}</h1></div>
       </div>
-      <div role="tablist" aria-label="Financeiro" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Financeiro" className="flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((tab) => {
           const active = tab.id === current.id
           return (
@@ -58,7 +60,7 @@ export function FinanceiroPage({
               id={`financeiro-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`financeiro-panel-${tab.id}`}
-              className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`-mb-px min-h-12 shrink-0 border-b-[3px] px-3 text-sm font-medium whitespace-nowrap ${active ? 'border-pine text-pine' : 'border-transparent text-mist hover:text-ink'}`}
               onClick={() => {
                 setSelected(tab.id)
                 onTabChange?.(tab.id)
@@ -69,13 +71,13 @@ export function FinanceiroPage({
           )
         })}
       </div>
-      <section role="tabpanel" id={`financeiro-panel-${current.id}`} aria-labelledby={`financeiro-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-6">
-        <h2 className="mb-4 text-xl">{current.title}</h2>
+      <section role="tabpanel" id={`financeiro-panel-${current.id}`} aria-labelledby={`financeiro-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-4 sm:p-6">
         {current.id === 'contratos' ? (
           <ContratosPanel templates={can('financeiro.contract_template.manage')} contracts={can('financeiro.contract.manage')} />
         ) : null}
         {current.id === 'faturacao' ? (
           <FaturacaoPanel
+            staffId={staffId}
             issue={can('financeiro.invoice.issue')}
             charges={can('financeiro.charge.manage')}
             notify={can('financeiro.whatsapp.notify')}

@@ -3,6 +3,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { Btn } from '../../../ui/Btn.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
+import { LoadingState } from '../../../ui/DataTable.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import type { HandoverView, ShiftCode } from '../schemas.ts'
 import { currentShift } from '../rules.ts'
@@ -77,7 +78,7 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
   return (
     <div className="mt-6 flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      {loading ? <p className="text-sm text-mist">A carregar passagem de turno…</p> : null}
+      {loading ? <LoadingState>A carregar passagem de turno…</LoadingState> : null}
       {!loading ? (
       <>
       <div className="flex flex-wrap items-end gap-4">
@@ -91,7 +92,7 @@ export function HandoverPanel({ staffId }: { staffId: string }) {
       </div>
       {view?.approvedAt ? <p className="text-sm text-mist tabular-nums">Aprovado em {formatPtDateTime(view.approvedAt)}</p> : null}
       <AreaField
-        label="Texto da passagem"
+        label="Texto da passagem (ocorrências, medicação, alertas e pendentes)"
         name="handoverBody"
         rows={12}
         value={body}

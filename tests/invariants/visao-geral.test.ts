@@ -47,6 +47,7 @@ function emptySources(): ShiftSources {
     cash: null,
     stockLow: null,
     invoices: null,
+    closings: null,
     facility: null,
     clinicalTenths: null,
     fieldResidents: null,
@@ -125,24 +126,24 @@ test('ADR-0001: o painel reduz os serviços a indicadores sem identificadores', 
         { status: 'alta', watch: false },
       ],
       alerts: [
-        { level: 'aviso', status: 'resolvido', title: 'Já tratado', residentName: 'Ana', createdAt: '2026-12-05T08:00:00.000Z' },
-        { level: 'critico', status: 'aberto', title: 'Queda', residentName: 'Ana', createdAt: '2026-12-05T09:00:00.000Z' },
-        { level: 'aviso', status: 'aberto', title: 'Sono agitado', residentName: null, createdAt: '2026-12-05T09:30:00.000Z' },
+        { level: 'aviso', status: 'resolvido', title: 'Já tratado', residentName: 'Ana', ownerName: 'Enfermeira Carla', createdAt: '2026-12-05T08:00:00.000Z' },
+        { level: 'critico', status: 'aberto', title: 'Queda', residentName: 'Ana', ownerName: 'Enfermeira Carla', createdAt: '2026-12-05T09:00:00.000Z' },
+        { level: 'aviso', status: 'aberto', title: 'Sono agitado', residentName: null, ownerName: null, createdAt: '2026-12-05T09:30:00.000Z' },
       ],
       nursing: {
         tempHighTenths: 378,
-        meds: [{ status: 'aprazado' }, { status: 'sos' }, { status: 'administrado' }],
+        meds: [{ status: 'aprazado', residentName: 'Ana', name: 'Paracetamol', dueTime: '08:00' }, { status: 'sos', residentName: 'Ana', name: 'SOS', dueTime: null }, { status: 'administrado', residentName: 'Ana', name: 'Feito', dueTime: '07:00' }],
         vitals: [
           { residentName: 'Ana', occurredAt: '2026-12-05T08:00:00.000Z', tempTenths: 372 },
           { residentName: 'Bruno', occurredAt: '2026-12-05T09:15:00.000Z', tempTenths: 385 },
         ],
       },
       handover: { status: 'rascunho' },
-      map: { occupiedRooms: 3, lodgingRooms: 4, occupancyBps: 7500 },
+      map: { occupiedRooms: 3, lodgingRooms: 4, occupiedBeds: 6, lodgingBeds: 8, occupancyBps: 7500 },
       orders: [
-        { title: 'Torneira', place: 'Piso 1', status: 'aberta', priority: 'alta', totalCents: 150 },
-        { title: 'Fechada', place: 'Piso 0', status: 'concluida', priority: 'normal', totalCents: 900 },
-        { title: 'Luz', place: 'Piso 2', status: 'em_curso', priority: 'normal', totalCents: 50 },
+        { title: 'Torneira', place: 'Piso 1', status: 'aberta', priority: 'alta', totalCents: 150, openedAt: '2026-12-04T10:00:00.000Z', providerName: 'Canalizador' },
+        { title: 'Fechada', place: 'Piso 0', status: 'concluida', priority: 'normal', totalCents: 900, openedAt: '2026-12-01T10:00:00.000Z', providerName: null },
+        { title: 'Luz', place: 'Piso 2', status: 'em_curso', priority: 'normal', totalCents: 50, openedAt: '2026-12-05T09:00:00.000Z', providerName: null },
       ],
       gate: {
         day: '2026-12-05',
@@ -151,7 +152,7 @@ test('ADR-0001: o painel reduz os serviços a indicadores sem identificadores', 
           { personName: 'Dinis', personKind: 'visitor', openedAt: '2026-12-05T09:10:00.000Z', closedAt: '2026-12-05T10:00:00.000Z' },
         ],
       },
-      visits: [{ status: 'pedido' }, { status: 'entrou' }],
+      visits: [{ status: 'pedido', visitorName: 'Maria', residentName: 'Ana', scheduledAt: '2026-12-05T09:00' }, { status: 'entrou', visitorName: 'João', residentName: 'Ana', scheduledAt: '2026-12-05T08:00' }],
       scale: [
         { staffName: 'Eva', workDate: '2026-12-05', cellCode: 'M' },
         { staffName: 'Filipe', workDate: '2026-12-05', cellCode: 'T' },
@@ -162,12 +163,13 @@ test('ADR-0001: o painel reduz os serviços a indicadores sem identificadores', 
         overtime: [{ status: 'pendente_aprovacao' }, { status: 'aprovada' }],
       },
       vacations: [{ status: 'pedido' }, { status: 'aprovado' }],
-      cash: { receivableCents: 1000, payableCents: 250, stockCents: 80 },
+      cash: { receivableCents: 1000, closingReceivableCents: 700, legacyReceivableCents: 300, payableCents: 250, netOpenCents: 750, stockCents: 80 },
       stockLow: 2,
       invoices: [
         { status: 'em_atraso', totalCents: 1000, paidCents: 250 },
         { status: 'paga', totalCents: 500, paidCents: 500 },
       ],
+      closings: [{ status: 'exportado', residentName: 'Ana', dueDate: '2026-12-01', openCents: 200 }],
       facility: {
         visitHoursStart: '09:00',
         visitHoursEnd: '19:00',
@@ -193,24 +195,27 @@ test('ADR-0001: o painel reduz os serviços a indicadores sem identificadores', 
   const kpiCore = (label: string) => {
     const item = kpi(label)
     if (!item) return item
-    const { link: _link, ...core } = item
+    const { link: _link, group: _group, ...core } = item
     return core
   }
   assert.deepEqual(kpi('Alertas abertos'), {
     label: 'Alertas abertos',
+    group: 'clinico',
     kind: 'count',
     value: 2,
     detail: null,
     link: { to: '/clinica', search: { tab: 'alertas', status: 'aberto' } },
   })
-  assert.deepEqual(kpiCore('Ocupação'), { label: 'Ocupação', kind: 'bps', value: 7500, detail: '3 de 4 quartos' })
+  assert.deepEqual(kpiCore('Ocupação'), { label: 'Ocupação', kind: 'bps', value: 7500, detail: '6 de 8 camas · 3 de 4 quartos' })
   assert.deepEqual(kpiCore('Utentes ativos'), { label: 'Utentes ativos', kind: 'count', value: 2, detail: null })
   assert.deepEqual(kpiCore('Em vigilância'), { label: 'Em vigilância', kind: 'count', value: 1, detail: null })
   assert.deepEqual(kpiCore('Limiar de temperatura'), { label: 'Limiar de temperatura', kind: 'celsius', tenths: 378, detail: null })
   assert.deepEqual(kpiCore('Última temperatura'), { label: 'Última temperatura', kind: 'celsius', tenths: 385, detail: 'Bruno' })
   assert.deepEqual(kpiCore('Custo das ordens'), { label: 'Custo das ordens', kind: 'cents', value: 200, detail: null })
-  assert.deepEqual(kpiCore('Em atraso'), { label: 'Em atraso', kind: 'cents', value: 750, detail: '1 fatura' })
-  assert.deepEqual(kpiCore('A receber'), { label: 'A receber', kind: 'cents', value: 1000, detail: null })
+  assert.deepEqual(kpiCore('Em atraso'), { label: 'Em atraso', kind: 'cents', value: 950, detail: '1 fechos · 1 faturas antigas' })
+  assert.equal(board.urgencies[0]?.tone, 'danger')
+  assert.equal(board.alerts?.[0]?.ownerName, 'Enfermeira Carla')
+  assert.deepEqual(kpiCore('A receber'), { label: 'A receber', kind: 'cents', value: 1000, detail: 'Fechos e faturas antigas reconciliados na Caixa' })
   assert.deepEqual(kpiCore('Utentes no PDA'), { label: 'Utentes no PDA', kind: 'count', value: 6, detail: null })
   assert.equal(JSON.stringify(board).includes('00000000-0000-4000-8000'), false)
   const hidden = composeShiftBoard(emptySources(), now)

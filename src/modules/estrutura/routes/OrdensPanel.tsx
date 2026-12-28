@@ -116,6 +116,7 @@ export function OrdensPanel({
   const columns: Array<DataTableColumn<OrderLine>> = [
     { key: 'titulo', header: 'Ordem', cell: (row) => row.title },
     { key: 'local', header: 'Local', cell: (row) => row.place },
+    { key: 'prestadorNome', header: 'Prestador', cell: (row) => row.providerName ?? 'Por atribuir' },
     { key: 'prioridade', header: 'Prioridade', cell: (row) => priorityLabel(row.priority) },
     {
       key: 'estado',
@@ -125,16 +126,18 @@ export function OrdensPanel({
     ...(viewValues
       ? [
           { key: 'insumos', header: 'Insumos', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.stockCostCents) },
-          { key: 'prestador', header: 'Prestador', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.externalCostCents) },
+          { key: 'prestador', header: 'Custo prestador', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.externalCostCents) },
           { key: 'total', header: 'Total', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.totalCents) },
         ]
       : []),
+    { key: 'idade', header: 'Idade', numeric: true, cell: (row) => { const days = Math.max(0, Math.floor((Date.now() - new Date(row.openedAt).getTime()) / 86400000)); return row.status === 'aberta' || row.status === 'em_curso' ? `${days} d` : '—' } },
     { key: 'aberta', header: 'Aberta', numeric: true, cell: (row) => formatLisbonDateTime(row.openedAt) },
     {
       key: 'acao',
       header: '',
+      align: 'right',
       cell: (row) => (
-        <Btn size="sm" tone="neutral" type="button" onClick={() => openTreat(row)}>
+        <Btn size="sm" tone="ghost" type="button" onClick={() => openTreat(row)}>
           Abrir
         </Btn>
       ),
@@ -187,11 +190,11 @@ export function OrdensPanel({
 
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const needle = normalize(search)
-  const filteredOrders = (board?.orders ?? []).filter((row) => {
+  const filteredOrders = [...(board?.orders ?? [])].sort((a, b) => ((a.status === 'aberta' || a.status === 'em_curso' ? 0 : 1) - (b.status === 'aberta' || b.status === 'em_curso' ? 0 : 1)) || ({ urgente: 0, alta: 1, normal: 2, baixa: 3 }[a.priority] - { urgente: 0, alta: 1, normal: 2, baixa: 3 }[b.priority]) || a.openedAt.localeCompare(b.openedAt)).filter((row) => {
     if (floorFilter && row.floorId !== floorFilter) return false
     if (statusFilter && row.status !== statusFilter) return false
     if (priorityFilter && row.priority !== priorityFilter) return false
-    if (needle && !normalize(`${row.title} ${row.description} ${row.place}`).includes(needle)) return false
+    if (needle && !normalize(`${row.title} ${row.description} ${row.place} ${row.providerName ?? ''}`).includes(needle)) return false
     return true
   })
 

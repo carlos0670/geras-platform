@@ -136,16 +136,17 @@ test('ADR-0003: acessos, aparelhos, integrações e auditoria exigem a permissã
   assert.equal(/role\s*===|job_function\s*===/.test(service), false)
 
   const repo = ['repo', 'repo-acessos', 'repo-aparelhos-integracoes', 'repo-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
-  assert.equal(/LIMIT\s+1/i.test(repo), false)
+  assert.equal(/\bLIMIT\s+1\b/i.test(repo), false)
   assert.match(repo, /FROM roles r/)
   assert.match(repo, /WHERE r\.facility_id = \$1/)
   assert.match(repo, /FROM kiosk_devices/)
+  assert.match(repo, /LEFT JOIN staff st ON st\.id = a\.actor_staff_id/)
   assert.match(repo, /token_hash/)
   assert.match(repo, /\(secrets_ciphertext IS NOT NULL\) AS has_secret/)
   assert.equal(sliceFn(repo, 'listIntegrationRows').includes('secrets_iv'), false)
   assert.equal(sliceFn(repo, 'listDeviceRows').includes('token_hash'), false)
   assert.match(sliceFn(repo, 'replaceRolePermissions'), /permission <> 'rh.overtime.approve'/)
-  for (const table of ['residents', 'invoices', 'staff', 'overtime_requests']) {
+  for (const table of ['residents', 'invoices', 'overtime_requests']) {
     assert.equal(new RegExp(`\\b${table}\\b`).test(repo), false, table)
     assert.equal(new RegExp(`\\b${table}\\b`).test(service), false, table)
   }

@@ -7,9 +7,9 @@ type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
 }
 
 const heights = {
-  sm: 'h-8',
-  md: 'h-10',
-  lg: 'h-12',
+  sm: 'min-h-11 sm:min-h-9',
+  md: 'min-h-12 sm:min-h-10',
+  lg: 'min-h-12',
 } as const
 
 export function Field({ label, hint, size = 'md', id, className = '', ...props }: FieldProps) {
@@ -20,7 +20,7 @@ export function Field({ label, hint, size = 'md', id, className = '', ...props }
       <span className="mb-1.5 block font-medium">{label}</span>
       <input
         id={fieldId}
-        className={`w-full rounded-lg border border-line bg-sand px-3 text-ink disabled:cursor-not-allowed disabled:bg-sand-muted disabled:opacity-70 ${heights[size]} ${className}`}
+        className={`w-full rounded-lg border border-line bg-sand px-3 text-base text-ink sm:text-sm disabled:cursor-not-allowed disabled:bg-sand-muted disabled:opacity-70 ${heights[size]} ${className}`}
         {...props}
       />
       {hint ? <span className="mt-1.5 block text-mist">{hint}</span> : null}

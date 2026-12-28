@@ -34,12 +34,12 @@ export function EstruturaPage({
   const can = (permission: Permission) => permissions.includes(permission)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <div className="flex items-center gap-2">
         <Building2 className="size-5 text-pine" aria-hidden="true" />
-        <h1 className="text-2xl">Instalações</h1>
+        <div><p className="text-xs font-semibold tracking-wider text-mist uppercase">Instalações</p><h1 className="text-2xl sm:text-3xl">{current.title}</h1></div>
       </div>
-      <div role="tablist" aria-label="Instalações" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Instalações" className="flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((tab) => {
           const active = tab.id === current.id
           return (
@@ -50,7 +50,7 @@ export function EstruturaPage({
               id={`estrutura-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`estrutura-panel-${tab.id}`}
-              className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`-mb-px min-h-12 shrink-0 border-b-[3px] px-3 text-sm font-medium whitespace-nowrap ${active ? 'border-pine text-pine' : 'border-transparent text-mist hover:text-ink'}`}
               onClick={() => {
                 setSelected(tab.id)
                 onTabChange?.(tab.id)
@@ -65,9 +65,8 @@ export function EstruturaPage({
         role="tabpanel"
         id={`estrutura-panel-${current.id}`}
         aria-labelledby={`estrutura-tab-${current.id}`}
-        className="rounded-xl border border-line bg-sand p-6"
+        className="rounded-xl border border-line bg-sand p-4 sm:p-6"
       >
-        <h2 className="mb-4 text-xl">{current.title}</h2>
         {current.id === 'mapa' ? (
           <MapaPanel canViewOrders={can('maintenance.order.create') || can('maintenance.order.manage')} />
         ) : null}

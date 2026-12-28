@@ -110,6 +110,7 @@ async function loadNursing(facilityId: string): Promise<NursingBoard> {
   return {
     mode: reference.clinicalNoteMode,
     tempHighTenths: reference.vitalTempHighTenths,
+    vitalLimits: limitsOf(reference),
     residents: residents.map((row) => ({ id: row.id, fullName: row.full_name, status: asResidentStatus(row.status) })),
     meds: meds.map((row) => ({
       id: row.id,
@@ -141,6 +142,7 @@ async function loadNursing(facilityId: string): Promise<NursingBoard> {
         glucose: reading.glucose,
         tempTenths: reading.tempTenths,
         summary: row.summary,
+        abnormal: vitalFindings(reading, limitsOf(reference)),
       }
     }),
     notes: notes.map((row): NoteLine => ({

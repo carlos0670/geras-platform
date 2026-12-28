@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { LogOut, Menu, Smartphone } from 'lucide-react'
+import { ClipboardList, LayoutDashboard, LogOut, Menu, Smartphone, Stethoscope, Users } from 'lucide-react'
 import { logoutWork } from '../core/auth/login.ts'
 import type { WorkFacility, WorkStaff } from '../core/auth/work-context.ts'
 import type { Permission } from '../core/rbac/permissions.ts'
@@ -38,7 +38,7 @@ function NavList({
               to={item.to}
               aria-current={current ? 'page' : undefined}
               onClick={onNavigate}
-              className={`flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${current ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
             >
               <Icon className="size-4 shrink-0" />
               <span className="truncate">{item.label}</span>
@@ -78,6 +78,28 @@ function PdaShortcut({
         Abrir modo PDA
       </Link>
     </div>
+  )
+}
+
+function MobileNav({ permissions, pathname, openTicketsCount, mode }: {
+  permissions: readonly Permission[]; pathname: string; openTicketsCount: number; mode: 'work' | 'pda'
+}) {
+  const item = (current: boolean) => `relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium ${current ? 'text-sand' : 'text-sand/70'}`
+  if (mode === 'pda') return (
+    <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-pine-deep bg-pine pb-[env(safe-area-inset-bottom)] text-sand md:hidden print:hidden">
+      <Link to="/pda" aria-current={pathname === '/pda' ? 'page' : undefined} className={item(pathname === '/pda')}><Smartphone className="size-5" />PDA</Link>
+      <Link to="/pessoal" aria-current={pathname === '/pessoal' ? 'page' : undefined} className={item(pathname === '/pessoal')}><Users className="size-5" />Pessoal</Link>
+    </nav>
+  )
+  const has = (prefix: string) => permissions.some((permission) => permission.startsWith(prefix))
+  return (
+    <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-pine-deep bg-pine pb-[env(safe-area-inset-bottom)] text-sand md:hidden print:hidden">
+      {has('dashboard.') ? <Link to="/visao-geral" aria-current={pathname === '/visao-geral' ? 'page' : undefined} className={item(pathname === '/visao-geral')}><LayoutDashboard className="size-5" />Início</Link> : null}
+      {has('clinica.') ? <Link to="/clinica" search={{ tab: 'enfermaria' }} aria-current={pathname === '/clinica' ? 'page' : undefined} className={item(pathname === '/clinica')}><Stethoscope className="size-5" />Enfermaria</Link> : null}
+      {has('rh.') ? <Link to="/rh" search={{ tab: 'ponto' }} aria-current={pathname === '/rh' ? 'page' : undefined} className={item(pathname === '/rh')}><Users className="size-5" />Presenças</Link> : null}
+      {has('tickets.') ? <Link to="/tickets" aria-current={pathname === '/tickets' ? 'page' : undefined} className={item(pathname === '/tickets')}><ClipboardList className="size-5" />Tickets{openTicketsCount > 0 ? <span className="absolute top-1 right-[calc(50%-1.4rem)] rounded-full bg-sand px-1.5 text-[10px] font-bold text-pine tabular-nums">{openTicketsCount}</span> : null}</Link> : null}
+      {permissions.includes('pda.record.create') ? <Link to="/pda" aria-current={pathname === '/pda' ? 'page' : undefined} className={item(pathname === '/pda')}><Smartphone className="size-5" />PDA</Link> : null}
+    </nav>
   )
 }
 
@@ -187,7 +209,7 @@ export function AppShell({
       </Sheet>
       <div className="md:pl-64">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-sand px-4">
-          <button type="button" className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>
+          <button type="button" className="flex size-11 cursor-pointer items-center justify-center rounded-lg md:hidden" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>
             <Menu className="size-5" />
           </button>
           <span className="truncate font-medium">{facility.name}</span>
@@ -218,10 +240,11 @@ export function AppShell({
             </Btn>
           </div>
         </header>
-        <main key={staff.id} id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-4 py-6 outline-none md:px-8`}>
+        <main key={staff.id} id="conteudo-principal" tabIndex={-1} className={`${wide ? 'w-full max-w-none' : 'mx-auto max-w-7xl'} px-3 pt-4 pb-24 outline-none sm:px-4 md:px-8 md:py-6`}>
           {children}
         </main>
       </div>
+      <MobileNav permissions={permissions} pathname={pathname} openTicketsCount={openTicketsCount} mode={mode} />
     </div>
   )
 }

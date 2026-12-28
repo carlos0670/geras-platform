@@ -1,14 +1,19 @@
 import { HttpError } from '../../core/auth/http-error.ts'
+import { listSecondAuthorizers } from '../../core/auth/dual-authorization.ts'
 import { requirePermission, type Principal } from '../../core/auth/require-permission.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { listResidentsForTenant, type ResidentFile } from '../clinica/service.ts'
-import { readFinanceReference, type FinanceReference } from '../gestao/service.ts'
+import { readFinanceReference, readStaffNamesReference, type FinanceReference } from '../gestao/service.ts'
 import {
+  listAccountingClosingLineRows,
+  listAccountingClosingRows,
   listChargeRows,
   listContractRows,
   listInvoiceIdsWithBaseLine,
   listInvoiceRows,
   listRecurringChargeRows,
+  type AccountingClosingLineRow,
+  type AccountingClosingRow,
   type ChargeRow,
   type InvoiceRow,
   type RecurringChargeRow,
@@ -33,6 +38,9 @@ import {
   extrasModeSchema,
   invoiceStatusSchema,
   midMonthRuleSchema,
+  type AccountingClosingLine,
+  type AccountingClosingStatus,
+  type AccountingClosingView,
   type BillingBoard,
   type BillingTiming,
   type ChargeLine,
@@ -128,7 +136,7 @@ export function asInvoiceStatus(value: string): InvoiceStatus {
 }
 
 export function asChargeStatus(value: string): ChargeStatus {
-  if (value === 'pendente' || value === 'faturado' || value === 'cancelado') return value
+  if (value === 'pendente' || value === 'faturado' || value === 'fechado' || value === 'cancelado') return value
   throw new HttpError(400, 'dados inválidos')
 }
 
@@ -195,17 +203,106 @@ export function recurringLine(row: RecurringChargeRow, residentName: string): Re
   }
 }
 
+
+function asClosingStatus(value: string): AccountingClosingStatus {
+  if (value === 'em_revisao' || value === 'fechado' || value === 'exportado') return value
+  throw new HttpError(400, 'dados inválidos')
+}
+
+function asClosingKind(value: string): AccountingClosingLine['kind'] {
+  if (value === 'mensalidade' || value === 'recorrente' || value === 'extra' || value === 'acerto') return value
+  throw new HttpError(400, 'dados inválidos')
+}
+
+function instant(value: Date | string | null): string | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+function closingLine(row: AccountingClosingLineRow): AccountingClosingLine {
+  return {
+    id: row.id,
+    kind: asClosingKind(row.line_kind),
+    description: row.description,
+    quantityMilli: qtyFromDb(row.quantity),
+    unitCents: centsFromDb(row.unit_cents),
+    taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+    exemptionReason: row.exemption_reason,
+    netCents: centsFromDb(row.net_cents),
+    taxCents: centsFromDb(row.tax_cents),
+    totalCents: centsFromDb(row.total_cents),
+    chargeDate: row.charge_date,
+  }
+}
+
+function toClosing(
+  row: AccountingClosingRow,
+  resident: ResidentFile | undefined,
+  lines: AccountingClosingLine[],
+  staffNames: Map<string, string>,
+): AccountingClosingView {
+  const family = resident?.families.find((item) => item.id === row.financial_family_id)
+  const totalCents = centsFromDb(row.total_cents)
+  const paidCents = centsFromDb(row.paid_cents)
+  const sumKind = (kind: AccountingClosingLine['kind']) =>
+    moneySum(lines.filter((line) => line.kind === kind).map((line) => line.totalCents))
+  return {
+    id: row.id,
+    residentId: row.resident_id,
+    residentName: resident?.fullName ?? 'Utente',
+    responsibleName: family?.fullName ?? 'Responsável financeiro',
+    responsibleTaxId: family?.taxId ?? null,
+    responsibleAddress: family?.billingAddress ?? null,
+    refYear: row.ref_year,
+    refMonth: row.ref_month,
+    status: asClosingStatus(row.status),
+    dueOn: row.due_on,
+    subtotalCents: centsFromDb(row.subtotal_cents),
+    taxCents: centsFromDb(row.tax_cents),
+    totalCents,
+    paidCents,
+    openCents: Math.max(0, totalCents - paidCents),
+    baseCents: sumKind('mensalidade'),
+    recurringCents: sumKind('recorrente'),
+    extrasCents: moneySum(lines.filter((line) => line.kind === 'extra' || line.kind === 'acerto').map((line) => line.totalCents)),
+    closedByName: row.closed_by ? (staffNames.get(row.closed_by) ?? 'Colaborador') : null,
+    closedAt: instant(row.closed_at),
+    exportedByName: row.exported_by ? (staffNames.get(row.exported_by) ?? 'Colaborador') : null,
+    exportedAt: instant(row.exported_at),
+    exportBatchId: row.export_batch_id,
+    reopenedCount: Number(row.reopened_count ?? 0),
+    lastReopenedByName: row.last_reopened_by ? (staffNames.get(row.last_reopened_by) ?? 'Colaborador') : null,
+    lastReopenedAt: instant(row.last_reopened_at),
+    lastReopenReason: row.last_reopen_reason,
+    lines,
+  }
+}
+
 export async function loadBilling(facilityId: string): Promise<BillingBoard> {
-  const [{ residents, reference }, contracts, charges, recurring, invoices, baseInvoiceIds] = await Promise.all([
+  const [{ residents, reference }, contracts, charges, recurring, invoices, baseInvoiceIds, closingRows, closingLineRows, closingAuthorizers] = await Promise.all([
     directory(facilityId),
     listContractRows(facilityId),
     listChargeRows(facilityId),
     listRecurringChargeRows(facilityId),
     listInvoiceRows(facilityId),
     listInvoiceIdsWithBaseLine(facilityId),
+    listAccountingClosingRows(facilityId),
+    listAccountingClosingLineRows(facilityId),
+    listSecondAuthorizers({ facilityId, permission: 'financeiro.invoice.issue' }),
   ])
   const byId = new Map(residents.map((resident) => [resident.id, resident]))
   const baseSet = new Set(baseInvoiceIds)
+  const staffNames = await readStaffNamesReference(
+    { facilityId },
+    closingRows.flatMap((row) => [row.closed_by ?? '', row.exported_by ?? '', row.last_reopened_by ?? '']),
+  )
+  const linesByClosing = new Map<string, AccountingClosingLine[]>()
+  for (const row of closingLineRows) {
+    const list = linesByClosing.get(row.closing_id) ?? []
+    list.push(closingLine(row))
+    linesByClosing.set(row.closing_id, list)
+  }
   return {
     contracts: contracts.map((row) => ({
       id: row.id,
@@ -224,6 +321,8 @@ export async function loadBilling(facilityId: string): Promise<BillingBoard> {
     charges: charges.map((row) => chargeLine(row, byId.get(row.resident_id)?.fullName ?? 'Utente')),
     recurringCharges: recurring.map((row) => recurringLine(row, byId.get(row.resident_id)?.fullName ?? 'Utente')),
     invoices: invoices.map((row) => toInvoice(row, byId.get(row.resident_id), baseSet.has(row.id))),
+    closings: closingRows.map((row) => toClosing(row, byId.get(row.resident_id), linesByClosing.get(row.id) ?? [], staffNames)),
+    closingAuthorizers,
     extras: reference.extras
       .filter((extra) => extra.active)
       .map((extra) => ({

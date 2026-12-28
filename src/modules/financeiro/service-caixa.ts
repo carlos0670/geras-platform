@@ -12,10 +12,28 @@ async function loadCash(facilityId: string): Promise<CashBoard> {
     (invoice) => invoice.docType === 'fatura' && (invoice.status === 'emitida' || invoice.status === 'paga_parcial' || invoice.status === 'em_atraso'),
   )
   const openBills = purchases.bills.filter((bill) => bill.status === 'aberta' || bill.status === 'paga_parcial' || bill.status === 'atrasada')
+  const openClosings = billing.closings.filter(
+    (closing) => (closing.status === 'fechado' || closing.status === 'exportado') && closing.openCents > 0,
+  )
+  const closingReceivableCents = moneySum(openClosings.map((closing) => closing.openCents))
+  const legacyReceivableCents = moneySum(openInvoices.map((invoice) => invoice.totalCents - invoice.paidCents))
+  const payableCents = moneySum(openBills.map((bill) => bill.totalCents - bill.paidCents))
   return {
-    receivableCents: moneySum(openInvoices.map((invoice) => invoice.totalCents - invoice.paidCents)),
-    payableCents: moneySum(openBills.map((bill) => bill.totalCents - bill.paidCents)),
+    receivableCents: moneySum([closingReceivableCents, legacyReceivableCents]),
+    closingReceivableCents,
+    legacyReceivableCents,
+    payableCents,
     stockCents: moneySum(stock.items.map((item) => stockValueCents(item.quantityMilli, item.avgUnitCents))),
+    netOpenCents: closingReceivableCents + legacyReceivableCents - payableCents,
+    closings: openClosings.map((closing) => ({
+      id: closing.id,
+      residentName: closing.residentName,
+      responsibleName: closing.responsibleName,
+      period: `${String(closing.refMonth).padStart(2, '0')}/${closing.refYear}`,
+      dueOn: closing.dueOn,
+      openCents: closing.openCents,
+      status: closing.status,
+    })),
     invoices: openInvoices.map((invoice) => ({
       number: invoice.number ?? 'Rascunho',
       residentName: invoice.residentName,

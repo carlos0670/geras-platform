@@ -5,6 +5,8 @@ export type ScaleMonthRow = {
   year: number
   month: number
   status: string
+  published_by_name: string | null
+  published_at: Date | string | null
 }
 
 export async function readScaleMonth(
@@ -14,7 +16,7 @@ export async function readScaleMonth(
 ): Promise<ScaleMonthRow | null> {
   const rows = await query<ScaleMonthRow>(
     { facilityId },
-    `SELECT year, month, status FROM scale_months WHERE facility_id = $1 AND year = $2 AND month = $3`,
+    `SELECT m.year, m.month, m.status, s.full_name AS published_by_name, m.published_at FROM scale_months m LEFT JOIN staff s ON s.id = m.published_by AND s.facility_id = m.facility_id WHERE m.facility_id = $1 AND m.year = $2 AND m.month = $3`,
     [year, month],
   )
   return rows.length === 1 ? rows[0]! : null
@@ -32,7 +34,7 @@ export async function ensureScaleMonth(
     `INSERT INTO scale_months (facility_id, year, month, status)
      VALUES ($1, $2, $3, 'rascunho')
      ON CONFLICT (facility_id, year, month) DO UPDATE SET status = scale_months.status
-     RETURNING year, month, status`,
+     RETURNING year, month, status, NULL AS published_by_name, published_at`,
     [year, month],
   )
   return rows[0]!
@@ -51,7 +53,7 @@ export async function publishScaleMonth(
     `UPDATE scale_months
      SET status = 'publicado', published_by = $4, published_at = now()
      WHERE facility_id = $1 AND year = $2 AND month = $3
-     RETURNING year, month, status`,
+     RETURNING year, month, status, NULL AS published_by_name, published_at`,
     [year, month, staffId],
   )
   return rows[0] ?? null

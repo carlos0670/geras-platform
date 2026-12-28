@@ -79,4 +79,4 @@ export { readPricing, saveExtra, savePrice, saveResidentType } from './service-p
 export { readClinicalSettings, readRhConfig, saveClinicalSettings, saveRhConfig } from './service-config-clinica-rh.ts'
 export { readDevices, readIntegrations, registerDevice, saveIntegration, setDeviceStatus } from './service-aparelhos-integracoes.ts'
 export { addFacilityHoliday, readAuditTrail, readFacilityIdentity, removeFacilityHoliday, saveFacilityIdentity } from './service-identidade.ts'
-export { readClinicalReference, readFinanceReference, readRhReference, readStructureReference } from './service-referencias.ts'
+export { readClinicalReference, readFinanceReference, readRhReference, readStaffNamesReference, readStructureReference } from './service-referencias.ts'

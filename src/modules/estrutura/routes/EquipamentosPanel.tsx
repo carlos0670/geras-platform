@@ -68,11 +68,13 @@ export function EquipamentosPanel() {
       header: 'Estado',
       cell: (row) => <StatusBadge tone={equipmentStatusTone(row.status)}>{equipmentStatusLabel(row.status)}</StatusBadge>,
     },
+    { key: 'atencao', header: 'Atenção', cell: (row) => row.status === 'avariado' ? <StatusBadge tone="danger">Avariado — tratar</StatusBadge> : row.status === 'em_manutencao' ? <StatusBadge tone="warn">Em manutenção</StatusBadge> : '—' },
     {
       key: 'acao',
       header: '',
+      align: 'right',
       cell: (row) => (
-        <Btn size="sm" tone="neutral" type="button" onClick={() => begin(row)}>
+        <Btn size="sm" tone="ghost" type="button" onClick={() => begin(row)}>
           Editar
         </Btn>
       ),
@@ -109,7 +111,8 @@ export function EquipamentosPanel() {
 
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const needle = normalize(search)
-  const filteredItems = (board?.items ?? []).filter((item) => {
+  const attentionCount = (board?.items ?? []).filter((item) => item.status === 'avariado' || item.status === 'em_manutencao').length
+  const filteredItems = [...(board?.items ?? [])].sort((a, b) => ({ avariado: 0, em_manutencao: 1, operacional: 2, desativado: 3 }[a.status] - { avariado: 0, em_manutencao: 1, operacional: 2, desativado: 3 }[b.status]) || a.name.localeCompare(b.name)).filter((item) => {
     if (statusFilter && item.status !== statusFilter) return false
     if (floorFilter && item.floorId !== floorFilter) return false
     if (needle && !normalize(`${item.name} ${item.serialNo ?? ''} ${item.place}`).includes(needle)) return false
@@ -124,6 +127,7 @@ export function EquipamentosPanel() {
           Novo equipamento
         </Btn>
       </div>
+      <p className="text-sm text-mist"><strong className="text-ink tabular-nums">{attentionCount}</strong> equipamentos avariados ou em manutenção aparecem primeiro. Não há data de próxima manutenção registada, por isso não se inventa um vencimento.</p>
       <div className="grid gap-3 md:grid-cols-3">
         <SearchField value={search} onChange={setSearch} placeholder="Pesquisar nome, série ou local" ariaLabel="Pesquisar equipamentos" />
         <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | EquipmentStatus)}>

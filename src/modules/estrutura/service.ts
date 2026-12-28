@@ -5,7 +5,7 @@ import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { countActiveResidentsByRoom } from '../clinica/service.ts'
-import { openPayableForTenant, readMaintenanceCatalog, recordStockIssueForTenant } from '../financeiro/service.ts'
+import { openPayableForTenant, readMaintenanceCatalog, readMaintenanceOrderProviders, recordStockIssueForTenant } from '../financeiro/service.ts'
 import { readStructureReference, type StructureReference } from '../gestao/service.ts'
 import { createCoordinationTicketForTenant } from '../tickets/service.ts'
 import {
@@ -235,7 +235,7 @@ function toMap(
       openOrders: open.filter((order) => order.floor_id === floor.id && !order.room_id).length,
     }
   })
-  return { floors, occupiedRooms, lodgingRooms, occupancyBps: occupancyBps(occupiedBeds, lodgingBeds) }
+  return { floors, occupiedRooms, lodgingRooms, occupiedBeds, lodgingBeds, occupancyBps: occupancyBps(occupiedBeds, lodgingBeds) }
 }
 
 function toEquipmentBoard(reference: StructureReference, rows: EquipmentRow[]): EquipmentBoard {
@@ -267,7 +267,7 @@ function toEquipmentLine(row: EquipmentRow, reference: StructureReference): Equi
   }
 }
 
-function toOrderLine(row: OrderRow, reference: StructureReference, equipment: EquipmentRow[]): OrderLine {
+function toOrderLine(row: OrderRow, reference: StructureReference, equipment: EquipmentRow[], providers: Record<string, string> = {}): OrderLine {
   const stockCostCents = centsFromDb(row.stock_cost_cents)
   const externalCostCents = centsFromDb(row.external_cost_cents)
   return {
@@ -281,6 +281,7 @@ function toOrderLine(row: OrderRow, reference: StructureReference, equipment: Eq
     priority: asPriority(row.priority),
     status: asOrderStatus(row.status),
     place: placeOf(row, reference, equipment),
+    providerName: providers[row.id] ?? null,
     stockCostCents,
     externalCostCents,
     totalCents: addCents(stockCostCents, externalCostCents),
@@ -306,14 +307,15 @@ async function loadEquipment(facilityId: string): Promise<EquipmentBoard> {
 }
 
 async function loadOrders(facilityId: string, includeCatalog: boolean): Promise<OrderBoard> {
-  const [reference, equipment, orders, catalog] = await Promise.all([
+  const [reference, equipment, orders, catalog, providers] = await Promise.all([
     readStructureReference({ facilityId }),
     listEquipment(facilityId),
     listOrders(facilityId),
     includeCatalog ? readMaintenanceCatalog({ facilityId }) : Promise.resolve({ items: [], suppliers: [] }),
+    readMaintenanceOrderProviders({ facilityId }),
   ])
   return {
-    orders: orders.map((row) => toOrderLine(row, reference, equipment)),
+    orders: orders.map((row) => toOrderLine(row, reference, equipment, providers)),
     floors: reference.floors.map((floor) => ({ id: floor.id, label: `${floor.code} · ${floor.name}` })),
     rooms: reference.rooms.map((room) => ({
       id: room.id,

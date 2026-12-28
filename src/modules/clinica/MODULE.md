@@ -41,3 +41,10 @@ A ficha guarda NIF, SNS, documento, tipo, regime de estadia, quarto e familiares
 - SOAP formal: rascunho, assinada, validada. Simplificado: rascunho, publicada. Depois disso, só adenda.
 - A passagem aprovada não volta a rascunho. A ocorrência de campo com o mesmo identificador não se duplica.
 - Prova: `tests/invariants/clinica.test.ts`.
+
+
+## Enfermaria (2026-12-28)
+
+- Medicação em ronda por atraso/agora/agendada/SOS/tratadas; motivo de recusa/remoção fica na linha e é obrigatório nessas ações; administrar/recusar retira da ronda sem apagar o registo.
+- Sinais vitais mostram unidades e destacam valores fora dos limiares configurados.
+- Alertas têm idade, prioridade e dono (`assigned_to`, migration `0004`); “Assumir” regista responsável e auditoria.

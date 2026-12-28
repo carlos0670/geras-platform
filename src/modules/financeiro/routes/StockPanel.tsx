@@ -149,7 +149,7 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
         {manage ? <Btn tone="neutral" type="button" onClick={() => { setItemId(board?.items[0]?.id ?? ''); setFormError(null); setEditor('acerto') }}>Acerto de inventário</Btn> : null}
         {manage ? <Btn tone="neutral" type="button" onClick={() => { setResidentId(board?.residents[0]?.id ?? ''); setOwnership('familia'); setChargeAccount(false); setFormError(null); setEditor('farmacia') }}>Entrada na farmácia do utente</Btn> : null}
       </div>
-      <div role="tablist" aria-label="Secções de stock" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Secções de stock" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
         {([
           ['geral', 'Stock geral'],
           ['movimentos', 'Movimentos'],
@@ -160,7 +160,7 @@ export function StockPanel({ consume, manage }: { consume: boolean; manage: bool
             type="button"
             role="tab"
             aria-selected={activeTab === id}
-            className={`h-10 rounded-lg px-3 text-sm font-medium ${activeTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap ${activeTab === id ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
             onClick={() => setActiveTab(id)}
           >
             {label}

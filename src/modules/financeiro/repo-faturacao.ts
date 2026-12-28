@@ -648,3 +648,372 @@ export async function insertPayment(
   if (!id) throw new Error('pagamento não gravado')
   return id
 }
+
+export type AccountingClosingRow = {
+  id: string
+  resident_id: string
+  financial_family_id: string
+  contract_id: string | null
+  ref_year: number
+  ref_month: number
+  status: string
+  due_on: string
+  subtotal_cents: string
+  tax_cents: string
+  total_cents: string
+  paid_cents: string
+  closed_by: string | null
+  closed_at: Date | null
+  exported_by: string | null
+  exported_at: Date | null
+  export_batch_id: string | null
+  reopened_count: number
+  last_reopened_by: string | null
+  last_reopened_at: Date | null
+  last_reopen_reason: string | null
+}
+
+export type AccountingClosingLineRow = {
+  id: string
+  closing_id: string
+  line_kind: string
+  source_type: string
+  source_id: string | null
+  description: string
+  quantity: string
+  unit_cents: string
+  tax_rate_bps: number
+  exemption_reason: string | null
+  net_cents: string
+  tax_cents: string
+  total_cents: string
+  charge_date: string | null
+  status: string
+}
+
+const closingColumns = `id, resident_id, financial_family_id, contract_id, ref_year, ref_month, status,
+  to_char(due_on, 'YYYY-MM-DD') AS due_on,
+  subtotal_cents::text AS subtotal_cents, tax_cents::text AS tax_cents,
+  total_cents::text AS total_cents, paid_cents::text AS paid_cents,
+  closed_by, closed_at, exported_by, exported_at, export_batch_id,
+  reopened_count, last_reopened_by, last_reopened_at, last_reopen_reason`
+
+export async function listAccountingClosingRows(facilityId: string): Promise<AccountingClosingRow[]> {
+  return query<AccountingClosingRow>(
+    { facilityId },
+    `SELECT ${closingColumns}
+     FROM accounting_closings
+     WHERE facility_id = $1
+     ORDER BY ref_year DESC, ref_month DESC, status, id`,
+  )
+}
+
+export async function listAccountingClosingLineRows(facilityId: string): Promise<AccountingClosingLineRow[]> {
+  return query<AccountingClosingLineRow>(
+    { facilityId },
+    `SELECT id, closing_id, line_kind, source_type, source_id, description,
+            quantity::text AS quantity, unit_cents::text AS unit_cents, tax_rate_bps,
+            exemption_reason, net_cents::text AS net_cents, tax_cents::text AS tax_cents,
+            total_cents::text AS total_cents, to_char(charge_date, 'YYYY-MM-DD') AS charge_date, status
+     FROM accounting_closing_lines
+     WHERE facility_id = $1 AND status = 'ativa'
+     ORDER BY created_at, id`,
+  )
+}
+
+export async function lockAccountingClosingForPeriod(
+  tx: Transaction,
+  facilityId: string,
+  residentId: string,
+  refYear: number,
+  refMonth: number,
+): Promise<AccountingClosingRow | null> {
+  const rows = await queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `SELECT ${closingColumns}
+     FROM accounting_closings
+     WHERE facility_id = $1 AND resident_id = $2::uuid AND ref_year = $3 AND ref_month = $4
+     FOR UPDATE`,
+    [residentId, refYear, refMonth],
+  )
+  return rows[0] ?? null
+}
+
+export async function lockAccountingClosing(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+): Promise<AccountingClosingRow | null> {
+  const rows = await queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `SELECT ${closingColumns}
+     FROM accounting_closings
+     WHERE facility_id = $1 AND id = $2::uuid
+     FOR UPDATE`,
+    [closingId],
+  )
+  return rows[0] ?? null
+}
+
+export async function lockAccountingClosingsByIds(
+  tx: Transaction,
+  facilityId: string,
+  closingIds: readonly string[],
+): Promise<AccountingClosingRow[]> {
+  if (closingIds.length === 0) return []
+  return queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `SELECT ${closingColumns}
+     FROM accounting_closings
+     WHERE facility_id = $1 AND id = ANY($2::uuid[])
+     ORDER BY ref_year, ref_month, id
+     FOR UPDATE`,
+    [closingIds],
+  )
+}
+
+export async function insertAccountingClosing(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    residentId: string
+    financialFamilyId: string
+    contractId: string | null
+    refYear: number
+    refMonth: number
+    dueOn: string
+    subtotalCents: number
+    taxCents: number
+    totalCents: number
+    actorId: string
+  },
+): Promise<AccountingClosingRow> {
+  const rows = await queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `INSERT INTO accounting_closings (
+       facility_id, resident_id, financial_family_id, contract_id, ref_year, ref_month,
+       status, due_on, subtotal_cents, tax_cents, total_cents, paid_cents,
+       closed_by, closed_at, created_by
+     ) VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6, 'fechado', $7::date, $8, $9, $10, 0, $11::uuid, now(), $11::uuid)
+     RETURNING ${closingColumns}`,
+    [
+      input.residentId,
+      input.financialFamilyId,
+      input.contractId,
+      input.refYear,
+      input.refMonth,
+      input.dueOn,
+      input.subtotalCents,
+      input.taxCents,
+      input.totalCents,
+      input.actorId,
+    ],
+  )
+  const row = rows[0]
+  if (!row) throw new Error('fecho não gravado')
+  return row
+}
+
+export async function updateAccountingClosingClosed(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+  input: {
+    financialFamilyId: string
+    contractId: string | null
+    dueOn: string
+    subtotalCents: number
+    taxCents: number
+    totalCents: number
+    actorId: string
+  },
+): Promise<AccountingClosingRow | null> {
+  const rows = await queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `UPDATE accounting_closings
+     SET financial_family_id = $3::uuid, contract_id = $4::uuid, status = 'fechado',
+         due_on = $5::date, subtotal_cents = $6, tax_cents = $7, total_cents = $8,
+         closed_by = $9::uuid, closed_at = now(), exported_by = NULL, exported_at = NULL,
+         export_batch_id = NULL, updated_at = now()
+     WHERE facility_id = $1 AND id = $2::uuid AND status = 'em_revisao'
+     RETURNING ${closingColumns}`,
+    [
+      closingId,
+      input.financialFamilyId,
+      input.contractId,
+      input.dueOn,
+      input.subtotalCents,
+      input.taxCents,
+      input.totalCents,
+      input.actorId,
+    ],
+  )
+  return rows[0] ?? null
+}
+
+export async function insertAccountingClosingLine(
+  tx: Transaction,
+  facilityId: string,
+  input: {
+    closingId: string
+    lineKind: string
+    sourceType: string
+    sourceId: string | null
+    description: string
+    quantity: string
+    unitCents: number
+    taxRateBps: number
+    exemptionReason: string | null
+    netCents: number
+    taxCents: number
+    totalCents: number
+    chargeDate: string | null
+  },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO accounting_closing_lines (
+       facility_id, closing_id, line_kind, source_type, source_id, description, quantity,
+       unit_cents, tax_rate_bps, exemption_reason, net_cents, tax_cents, total_cents, charge_date, status
+     ) VALUES ($1, $2::uuid, $3, $4, $5::uuid, $6, $7::numeric, $8, $9, $10, $11, $12, $13, $14::date, 'ativa')
+     RETURNING id`,
+    [
+      input.closingId,
+      input.lineKind,
+      input.sourceType,
+      input.sourceId,
+      input.description,
+      input.quantity,
+      input.unitCents,
+      input.taxRateBps,
+      input.exemptionReason,
+      input.netCents,
+      input.taxCents,
+      input.totalCents,
+      input.chargeDate,
+    ],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('linha do fecho não gravada')
+  return id
+}
+
+export async function markChargeClosed(
+  tx: Transaction,
+  facilityId: string,
+  chargeId: string,
+  closingLineId: string,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE resident_charges
+     SET status = 'fechado', accounting_closing_line_id = $3::uuid
+     WHERE facility_id = $1 AND id = $2::uuid AND status = 'pendente'
+     RETURNING id`,
+    [chargeId, closingLineId],
+  )
+  return rows.length === 1
+}
+
+export async function reopenAccountingClosingRow(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+  actorId: string,
+  reason: string,
+): Promise<AccountingClosingRow | null> {
+  await queryInTransaction(
+    tx,
+    { facilityId },
+    `UPDATE resident_charges c
+     SET status = 'pendente', accounting_closing_line_id = NULL
+     FROM accounting_closing_lines l
+     WHERE c.facility_id = $1 AND l.facility_id = $1
+       AND l.closing_id = $2::uuid AND l.status = 'ativa'
+       AND c.accounting_closing_line_id = l.id AND c.status = 'fechado'`,
+    [closingId],
+  )
+  await queryInTransaction(
+    tx,
+    { facilityId },
+    `UPDATE accounting_closing_lines
+     SET status = 'substituida'
+     WHERE facility_id = $1 AND closing_id = $2::uuid AND status = 'ativa'`,
+    [closingId],
+  )
+  const rows = await queryInTransaction<AccountingClosingRow>(
+    tx,
+    { facilityId },
+    `UPDATE accounting_closings
+     SET status = 'em_revisao', reopened_count = reopened_count + 1,
+         last_reopened_by = $3::uuid, last_reopened_at = now(), last_reopen_reason = $4,
+         updated_at = now()
+     WHERE facility_id = $1 AND id = $2::uuid AND status IN ('fechado', 'exportado')
+     RETURNING ${closingColumns}`,
+    [closingId, actorId, reason],
+  )
+  return rows[0] ?? null
+}
+
+export async function markAccountingClosingExported(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+  actorId: string,
+  batchId: string,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE accounting_closings
+     SET status = 'exportado', exported_by = $3::uuid, exported_at = now(),
+         export_batch_id = $4::uuid, updated_at = now()
+     WHERE facility_id = $1 AND id = $2::uuid AND status = 'fechado'
+     RETURNING id`,
+    [closingId, actorId, batchId],
+  )
+  return rows.length === 1
+}
+
+export async function setAccountingClosingPaid(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+  paidCents: number,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE accounting_closings
+     SET paid_cents = $3, updated_at = now()
+     WHERE facility_id = $1 AND id = $2::uuid AND status IN ('fechado', 'exportado')
+     RETURNING id`,
+    [closingId, paidCents],
+  )
+  return rows.length === 1
+}
+
+export async function insertClosingPayment(
+  tx: Transaction,
+  facilityId: string,
+  input: { closingId: string; amountCents: number; method: string; notes: string | null; recordedBy: string },
+): Promise<string> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `INSERT INTO payments (facility_id, invoice_id, accounting_closing_id, amount_cents, method, notes, recorded_by)
+     VALUES ($1, NULL, $2::uuid, $3, $4, $5, $6::uuid)
+     RETURNING id`,
+    [input.closingId, input.amountCents, input.method, input.notes, input.recordedBy],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('pagamento não gravado')
+  return id
+}

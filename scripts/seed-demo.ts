@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -28,7 +29,8 @@ import {
   adjustStock,
   approvePurchase,
   createPurchase,
-  createResidentInvoice,
+  closeAccounting,
+  exportAccountingClosings,
   paySupplierBill,
   readBilling,
   readPurchases,
@@ -328,7 +330,7 @@ async function main(): Promise<void> {
   await saveHandover(adminToken, { shiftDate: dates.historyEnd, shiftCode: 'M', body: handoverBody })
   await approveHandover(adminToken, { shiftDate: dates.historyEnd, shiftCode: 'M', body: handoverBody })
 
-  // 6. Financeiro: catálogo (recorrentes + avulsos), stock, fornecedores, compras, despesas diretas, recorrentes e faturas pagas.
+  // 6. Financeiro: catálogo (recorrentes + avulsos), stock, fornecedores, compras, despesas diretas, recorrentes e fechos de contabilidade.
   const { materialId, maintenanceSupplierId } = await seedFinance(adminToken, {
     first,
     second,
@@ -401,14 +403,14 @@ async function main(): Promise<void> {
     `${summary.floors} pisos, ${summary.monthlyCents} cêntimos/mês, ${summary.scaleMonths} meses na escala (${summary.scaleCells} células), ` +
     `ciclo fechado ${dates.lastClosedPayroll.year}-${String(dates.lastClosedPayroll.month).padStart(2, '0')} (${summary.closedLines} linhas), ` +
     `${summary.closedGates} portarias fechadas, ${summary.visits} visitas/saídas, ` +
-    `${summary.recurringCharges} recorrentes, ${summary.invoices} faturas (${summary.payments} pagamentos), ` +
+    `${summary.recurringCharges} recorrentes, ${summary.invoices} fechos de contabilidade (${summary.payments} pagamentos), ` +
     `${summary.bills} contas a pagar, ${summary.tickets} tickets, ${summary.orders} ordens.`,
   )
   console.log(
     `pendentes: rh=${summary.pendingRhApprovals}, extra=${summary.pendingOvertime}, ferias=${summary.pendingVacations}, ` +
     `baixas=${summary.pendingAbsences}, trocas=${summary.pendingSwaps}, portarias=${summary.openGates}, visitas=${summary.pendingVisits}, ` +
     `alertas=${summary.openAlerts}, ordens=${summary.openOrders}, tickets=${summary.openTickets}, compras=${summary.pendingPurchases}, ` +
-    `contas=${summary.openBills}, faturas=${summary.openInvoices}, extras=${summary.pendingCharges}.`,
+    `contas=${summary.openBills}, fechos em aberto=${summary.openInvoices}, extras=${summary.pendingCharges}.`,
   )
   console.log('Credenciais QA: admin / Admin!2026 · PIN PDA CM01: 1357 · CT01: 2468')
   await closePool()
@@ -492,35 +494,34 @@ async function bootstrapDatabase(reset: boolean): Promise<boolean> {
       }
     }
 
-    const schemaCheck = await client.query<{ reg: string | null }>('SELECT to_regclass($1) AS reg', ['public.facilities'])
-    if (!schemaCheck.rows[0]?.reg) {
-      const migrationSql = readFileSync(resolve(root, 'db/migrations/0001_initial.sql'), 'utf8')
-      await client.query('BEGIN')
-      try {
-        await client.query(migrationSql)
-        await client.query('COMMIT')
-        console.log('migração 0001 aplicada automaticamente')
-      } catch (error) {
-        await client.query('ROLLBACK')
-        throw error
-      }
-    }
+    client.release()
+    const migrated = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/migrate.ts'], {
+      cwd: root,
+      stdio: 'inherit',
+      env: process.env,
+    })
+    if (migrated.status !== 0) throw new Error('migrações falharam no seed demo')
+    const client2 = await pool.connect()
+    try {
 
-    const facilitiesCheck = await client.query<{ n: string }>('SELECT count(*)::text AS n FROM facilities')
+    const facilitiesCheck = await client2.query<{ n: string }>('SELECT count(*)::text AS n FROM facilities')
     if (Number(facilitiesCheck.rows[0]?.n) === 0) {
       const seedSql = readFileSync(resolve(root, 'db/seed/0001_minimo.sql'), 'utf8')
-      await client.query('BEGIN')
+      await client2.query('BEGIN')
       try {
-        await client.query(seedSql)
-        await client.query('COMMIT')
+        await client2.query(seedSql)
+        await client2.query('COMMIT')
         console.log('seed mínimo aplicado automaticamente')
       } catch (error) {
-        await client.query('ROLLBACK')
+        await client2.query('ROLLBACK')
         throw error
       }
     }
-  } finally {
-    client.release()
+    } finally {
+      client2.release()
+    }
+  } catch (error) {
+    throw error
   }
 
   const existing = await pool.query<{ residents: string; staff: string }>(
@@ -1258,7 +1259,7 @@ async function seedFinance(
     endsOn: '',
   })
 
-  // Extras avulsos do mês atual (todos incluídos nas faturas emitidas abaixo).
+  // Extras avulsos do mês atual (todos incluídos nos fechos abaixo).
   const makeCharge = (residentId: string, name: string, unitCents: number) => ({
     residentId,
     catalogItemId: idOf(extraIds, name),
@@ -1369,7 +1370,7 @@ async function seedFinance(
     }
   }
 
-  // Emitir e liquidar faturas agrupadas (mensalidade + recorrentes + extras) via createResidentInvoice.
+  // Fechar e liquidar contabilidade agrupada (mensalidade + recorrentes + extras) para faturação externa.
   const billingBefore = await readBilling(token)
   const recurringIdsFor = (residentId: string) =>
     billingBefore.recurringCharges.filter((item) => item.residentId === residentId && item.active).map((item) => item.id)
@@ -1377,35 +1378,36 @@ async function seedFinance(
     billingBefore.charges.filter((item) => item.residentId === residentId && item.status === 'pendente').map((item) => item.id)
 
   // Utente 1: mês anterior (só base) + mês atual (base + recorrentes + extras).
-  await createResidentInvoice(token, {
+  await closeAccounting(token, {
     residentId: input.firstId,
     refYear: input.dates.prevMonth.year,
     refMonth: input.dates.prevMonth.month,
     includeBase: true,
     recurringChargeIds: [],
     chargeIds: [],
-    mode: 'emitida',
   })
 
   const residentsToInvoice = [input.firstId, input.secondId, input.thirdId, input.dayId, input.weekendId]
   for (const residentId of residentsToInvoice) {
-    await createResidentInvoice(token, {
+    await closeAccounting(token, {
       residentId,
       refYear: input.dates.currMonth.year,
       refMonth: input.dates.currMonth.month,
       includeBase: true,
       recurringChargeIds: recurringIdsFor(residentId),
       chargeIds: pendingChargeIdsFor(residentId),
-      mode: 'emitida',
     })
   }
 
   const billingAfter = await readBilling(token)
-  for (const invoice of billingAfter.invoices) {
-    if (invoice.status === 'emitida' || invoice.status === 'paga_parcial' || invoice.status === 'em_atraso') {
+  const exportable = billingAfter.closings.filter((closing) => closing.status === 'fechado').map((closing) => closing.id)
+  if (exportable.length > 0) await exportAccountingClosings(token, { closingIds: exportable })
+  const billingExported = await readBilling(token)
+  for (const closing of billingExported.closings) {
+    if (closing.openCents > 0) {
       await registerPayment(token, {
-        invoiceId: invoice.id,
-        amountCents: invoice.totalCents - invoice.paidCents,
+        closingId: closing.id,
+        amountCents: closing.openCents,
         method: 'transferencia',
         notes: 'Liquidação histórica da simulação',
       })
@@ -1421,14 +1423,13 @@ async function seedFinance(
     const pendingReq = must(pendingDraft.requests, (row) => row.notes === `Pedido pendente QA ${input.dates.docTag}`, 'pedido pendente QA')
     await submitPurchase(token, { requestId: pendingReq.id, note: 'Aguarda aprovação' })
 
-    await createResidentInvoice(token, {
+    await closeAccounting(token, {
       residentId: input.fourthId,
       refYear: input.dates.currMonth.year,
       refMonth: input.dates.currMonth.month,
       includeBase: true,
       recurringChargeIds: [],
       chargeIds: [],
-      mode: 'emitida',
     })
   }
 
@@ -1581,8 +1582,8 @@ async function verifySimulation(
        (SELECT count(*) FROM purchase_requests WHERE facility_id = $1 AND status IN ('rascunho', 'pendente_aprovacao', 'aprovado')) AS pending_purchases,
        (SELECT count(*) FROM supplier_bills WHERE facility_id = $1 AND status IN ('aberta', 'paga_parcial', 'atrasada')) AS open_bills,
        (SELECT count(*) FROM supplier_bills WHERE facility_id = $1) AS bills,
-       (SELECT count(*) FROM invoices WHERE facility_id = $1 AND status IN ('rascunho', 'emitida', 'paga_parcial', 'em_atraso')) AS open_invoices,
-       (SELECT count(*) FROM invoices WHERE facility_id = $1) AS invoices,
+       (SELECT count(*) FROM accounting_closings WHERE facility_id = $1 AND status IN ('fechado', 'exportado') AND total_cents > paid_cents) AS open_invoices,
+       (SELECT count(*) FROM accounting_closings WHERE facility_id = $1) AS invoices,
        (SELECT count(*) FROM payments WHERE facility_id = $1) AS payments,
        (SELECT count(*) FROM resident_charges WHERE facility_id = $1 AND status = 'pendente') AS pending_charges,
        (SELECT count(*) FROM resident_recurring_charges WHERE facility_id = $1 AND active = TRUE) AS recurring_charges,

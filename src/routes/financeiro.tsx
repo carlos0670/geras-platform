@@ -27,6 +27,7 @@ function FinanceiroRoute() {
     <AppShell facility={gate.context.facility} staff={gate.context.staff} permissions={gate.context.permissions}>
       {gate.access === 'forbidden' ? <Notice>Acesso recusado.</Notice> : (
         <FinanceiroPage
+          staffId={gate.context.staff.id}
           permissions={gate.context.permissions}
           tab={search.tab}
           onTabChange={(tab) => void navigate({ search: (previous) => ({ ...previous, tab }), replace: true })}

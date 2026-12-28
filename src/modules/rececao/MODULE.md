@@ -41,3 +41,4 @@ No ecrã escolhe-se o dia, para trás e para a frente. A folha separa em três s
 - A mensagem de WhatsApp grava o canal e a caixa de saída na mesma transação. Sem telefone, recusa.
 - Datas na interface em português. A interface não mostra nomes de permissões nem identificadores.
 - Prova: `tests/invariants/rececao.test.ts`.
+- UI: Portaria reconcilia escala/entradas; visitas pendentes por urgência/idade; famílias por responder primeiro com última mensagem (sem marca de leitura registada).

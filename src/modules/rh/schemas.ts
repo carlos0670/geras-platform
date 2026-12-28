@@ -181,6 +181,18 @@ export const closeTimesheetSchema = z.strictObject({
   refMonth: z.number().int().min(1).max(12),
 })
 
+export const confirmMissedBulkSchema = z.strictObject({
+  items: z.array(confirmMissedSchema).min(1).max(200),
+})
+
+export const reopenTimesheetSchema = z.strictObject({
+  refYear: z.number().int().min(2000).max(2100),
+  refMonth: z.number().int().min(1).max(12),
+  reason: z.string().trim().min(3).max(500),
+  authorizerStaffId: uuidSchema,
+  authorizerPassword: z.string().min(1).max(200),
+})
+
 export const adjustmentSchema = z.strictObject({
   staffId: uuidSchema,
   originalDate: isoDate,
@@ -271,6 +283,8 @@ export type ScaleBoard = {
   year: number
   month: number
   status: ScaleStatus
+  publishedByName: string | null
+  publishedAt: string | null
   periodStart: string
   periodEnd: string
   retroactiveDays: number
@@ -391,6 +405,7 @@ export type OvertimeView = {
 }
 
 export type ClosingLineView = {
+  staffId: string
   staffName: string
   daysWorked: number
   normalMinutes: number
@@ -400,6 +415,7 @@ export type ClosingLineView = {
   vacationDays: number
   justifiedAbsenceDays: number
   unjustifiedAbsenceDays: number
+  absenceDeductionCents: number | null
   estimatedCostCents: number | null
 }
 
@@ -409,6 +425,12 @@ export type ClosingView = {
   periodStart: string
   periodEnd: string
   status: ClosingStatus
+  closedByName: string | null
+  closedAt: string | null
+  reopenedCount: number
+  lastReopenedByName: string | null
+  lastReopenedAt: string | null
+  lastReopenReason: string | null
   lines: ClosingLineView[]
 }
 
@@ -430,6 +452,8 @@ export type AttendanceBoard = {
   overtime: OvertimeView[]
   absences: AbsenceView[]
   closing: ClosingView | null
+  closingPreview: ClosingLineView[]
+  closingBlockers: string[]
   divergences: DivergenceView[]
   staff: { id: string; fullName: string; active: boolean }[]
   salaryVisible: boolean

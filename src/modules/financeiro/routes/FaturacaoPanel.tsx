@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { Btn } from '../../../ui/Btn.tsx'
-import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
+import { DataTable, LoadingState, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
@@ -9,12 +9,13 @@ import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { MonthNav } from '../../../ui/MonthNav.tsx'
 import { monthChargeCents, taxCents } from '../rules.ts'
 import type {
+  AccountingClosingStatus,
+  AccountingClosingView,
   BillingBoard,
   CatalogExtra,
   ChargeLine,
   ChargeStatus,
   InvoicePreview,
-  InvoiceStatus,
   InvoiceView,
   PaymentMethod,
   RecurringChargeLine,
@@ -34,23 +35,21 @@ import {
 import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import {
   cancelChargeFn,
-  createResidentInvoiceFn,
-  creditNoteFn,
-  issueInvoiceFn,
+  closeAccountingFn,
+  exportAccountingFn,
   loadBillingFn,
-  notifyInvoiceFn,
   previewResidentInvoiceFn,
   registerPaymentFn,
+  reopenAccountingFn,
   saveBillingCatalogExtraFn,
   saveChargeFn,
   saveRecurringChargeFn,
-  syncOverdueFn,
   toggleRecurringChargeFn,
 } from './financeiro-fns.ts'
 import { fullMonthLabel, invoiceLabel, invoiceTone, stayRegimeLabel } from './labels.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
-type SubTab = 'a_faturar' | 'emitidas' | 'extras'
+type SubTab = 'a_fechar' | 'fechos' | 'extras'
 
 type PendingBillingRow = {
   id: string
@@ -58,7 +57,9 @@ type PendingBillingRow = {
   responsibleName: string | null
   stayRegime: 'permanente' | 'centro_dia' | 'fim_de_semana'
   baseCents: number
-  baseInvoiced: boolean
+  baseClosed: boolean
+  closingStatus: AccountingClosingStatus | null
+  closingId: string | null
   hasActiveContract: boolean
   recurringCents: number
   recurringCount: number
@@ -78,14 +79,15 @@ function plain(value: string): string {
 }
 
 export function FaturacaoPanel({
+  staffId,
   issue,
   charges,
-  notify,
   manageCatalog = false,
 }: {
+  staffId: string
   issue: boolean
   charges: boolean
-  notify: boolean
+  notify?: boolean
   manageCatalog?: boolean
 }) {
   const load = useServerFn(loadBillingFn)
@@ -94,25 +96,30 @@ export function FaturacaoPanel({
   const saveRecurring = useServerFn(saveRecurringChargeFn)
   const toggleRecurring = useServerFn(toggleRecurringChargeFn)
   const loadPreview = useServerFn(previewResidentInvoiceFn)
-  const createInvoice = useServerFn(createResidentInvoiceFn)
-  const issueOne = useServerFn(issueInvoiceFn)
+  const closeAccounting = useServerFn(closeAccountingFn)
+  const reopenAccounting = useServerFn(reopenAccountingFn)
+  const exportAccounting = useServerFn(exportAccountingFn)
   const pay = useServerFn(registerPaymentFn)
-  const credit = useServerFn(creditNoteFn)
-  const warn = useServerFn(notifyInvoiceFn)
-  const overdue = useServerFn(syncOverdueFn)
   const saveCatalogExtra = useServerFn(saveBillingCatalogExtraFn)
 
   const today = lisbonToday()
   const [refYear, setRefYear] = useState(() => lisbonYear())
   const [refMonth, setRefMonth] = useState(() => lisbonMonth())
-  const [subTab, setSubTab] = useState<SubTab>('a_faturar')
+  const [subTab, setSubTab] = useState<SubTab>('a_fechar')
   const [board, setBoard] = useState<BillingBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
 
-  // Filter state — Faturas emitidas
+  // Filter state — Fechos
   const [invoiceSearch, setInvoiceSearch] = useState('')
-  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<'' | InvoiceStatus>('')
+  const [closingStatusFilter, setClosingStatusFilter] = useState<'' | AccountingClosingStatus>('')
+  const [selectedClosingIds, setSelectedClosingIds] = useState<string[]>([])
+  const [detailClosing, setDetailClosing] = useState<AccountingClosingView | null>(null)
+  const [reopenTarget, setReopenTarget] = useState<AccountingClosingView | null>(null)
+  const [reopenReason, setReopenReason] = useState('')
+  const [authorizerStaffId, setAuthorizerStaffId] = useState('')
+  const [authorizerPassword, setAuthorizerPassword] = useState('')
+  const [payClosingTarget, setPayClosingTarget] = useState<AccountingClosingView | null>(null)
 
   // Filter state — Extras avulsos
   const [chargeResidentFilter, setChargeResidentFilter] = useState('')
@@ -140,7 +147,7 @@ export function FaturacaoPanel({
   const [recExemption, setRecExemption] = useState('')
   const [recStartsOn, setRecStartsOn] = useState(today)
 
-  // Sheet: Preview / Emitir fatura por utente
+  // Sheet: prévia e fecho de contabilidade por cliente
   const [preview, setPreview] = useState<InvoicePreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [includeBase, setIncludeBase] = useState(true)
@@ -151,7 +158,6 @@ export function FaturacaoPanel({
   const [payTarget, setPayTarget] = useState<InvoiceView | null>(null)
   const [payEuros, setPayEuros] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('transferencia')
-  const [creditReason, setCreditReason] = useState('')
 
   // Sheet: Item do catálogo do lar (requer permissão de preçário)
   const [catalogOpen, setCatalogOpen] = useState(false)
@@ -172,6 +178,11 @@ export function FaturacaoPanel({
     setRecurringOpen(false)
     setPreview(null)
     setPayTarget(null)
+    setPayClosingTarget(null)
+    setDetailClosing(null)
+    setReopenTarget(null)
+    setAuthorizerPassword('')
+    setSelectedClosingIds([])
     setCatalogOpen(false)
     setNotice({ tone: 'success', text: success })
   }
@@ -264,7 +275,10 @@ export function FaturacaoPanel({
     const rows: PendingBillingRow[] = []
     for (const resident of board.residents) {
       const contract = board.contracts.find((item) => item.residentId === resident.id && item.status === 'ativo') ?? null
-      const baseInvoiced = board.invoices.some(
+      const closing = board.closings.find(
+        (item) => item.residentId === resident.id && item.refYear === refYear && item.refMonth === refMonth,
+      ) ?? null
+      const legacyBase = board.invoices.some(
         (inv) =>
           inv.residentId === resident.id &&
           inv.refYear === refYear &&
@@ -273,8 +287,9 @@ export function FaturacaoPanel({
           inv.status !== 'anulada' &&
           inv.hasBaseLine,
       )
+      const baseClosed = legacyBase || Boolean(closing && closing.status !== 'em_revisao' && closing.baseCents > 0)
       const baseNet =
-        contract && !baseInvoiced
+        contract && !baseClosed
           ? monthChargeCents(contract.monthlyCents, refYear, refMonth, contract.startsOn, contract.endsOn, contract.midMonthRule)
           : 0
       const baseGross =
@@ -299,7 +314,9 @@ export function FaturacaoPanel({
         responsibleName: resident.financialResponsibleName,
         stayRegime: resident.stayRegime,
         baseCents: baseGross,
-        baseInvoiced,
+        baseClosed,
+        closingStatus: closing?.status ?? null,
+        closingId: closing?.id ?? null,
         hasActiveContract: contract !== null,
         recurringCents,
         recurringCount: activeRec.length,
@@ -312,36 +329,47 @@ export function FaturacaoPanel({
   }, [board, bounds.end, bounds.start, refMonth, refYear])
 
   const kpis = useMemo(() => {
+    const closings = board?.closings ?? []
     const invoices = board?.invoices ?? []
-    const toBillCents = pendingRows.reduce((sum, row) => sum + row.totalEstimatedCents, 0)
-    const openIssuedCents = invoices
-      .filter((inv) => inv.docType === 'fatura' && (inv.status === 'emitida' || inv.status === 'paga_parcial'))
-      .reduce((sum, inv) => sum + (inv.totalCents - inv.paidCents), 0)
-    const overdueCents = invoices
-      .filter(
-        (inv) =>
-          inv.docType === 'fatura' &&
-          (inv.status === 'em_atraso' || ((inv.status === 'emitida' || inv.status === 'paga_parcial') && inv.dueOn < today)),
-      )
-      .reduce((sum, inv) => sum + (inv.totalCents - inv.paidCents), 0)
-    const receivedMonthCents = invoices
-      .filter((inv) => inv.docType === 'fatura' && inv.refYear === refYear && inv.refMonth === refMonth && inv.status !== 'anulada')
-      .reduce((sum, inv) => sum + inv.paidCents, 0)
-    return { toBillCents, openIssuedCents, overdueCents, receivedMonthCents }
-  }, [board?.invoices, pendingRows, refMonth, refYear, today])
+    const periodClosings = closings.filter((closing) => closing.refYear === refYear && closing.refMonth === refMonth)
+    const toCloseCents = pendingRows
+      .filter((row) => row.closingStatus !== 'fechado' && row.closingStatus !== 'exportado')
+      .reduce((sum, row) => sum + row.totalEstimatedCents, 0)
+    const closedToExportCents = periodClosings
+      .filter((closing) => closing.status === 'fechado')
+      .reduce((sum, closing) => sum + closing.totalCents, 0)
+    const exportedOpenCents = periodClosings
+      .filter((closing) => closing.status === 'exportado')
+      .reduce((sum, closing) => sum + closing.openCents, 0)
+    const receivedMonthCents =
+      periodClosings.reduce((sum, closing) => sum + closing.paidCents, 0) +
+      invoices
+        .filter((inv) => inv.docType === 'fatura' && inv.refYear === refYear && inv.refMonth === refMonth && inv.status !== 'anulada')
+        .reduce((sum, inv) => sum + inv.paidCents, 0)
+    return { toCloseCents, closedToExportCents, exportedOpenCents, receivedMonthCents }
+  }, [board?.closings, board?.invoices, pendingRows, refMonth, refYear])
+
+  const filteredClosings = useMemo(() => {
+    const rows = (board?.closings ?? []).filter((row) => row.refYear === refYear && row.refMonth === refMonth)
+    const needle = plain(invoiceSearch)
+    return rows.filter((row) => {
+      if (closingStatusFilter && row.status !== closingStatusFilter) return false
+      if (needle && !plain(`${row.residentName} ${row.responsibleName} ${row.responsibleTaxId ?? ''}`).includes(needle)) return false
+      return true
+    })
+  }, [board?.closings, closingStatusFilter, invoiceSearch, refMonth, refYear])
 
   const filteredInvoices = useMemo(() => {
     const rows = board?.invoices ?? []
     const needle = plain(invoiceSearch)
     return rows.filter((row) => {
-      if (invoiceStatusFilter && row.status !== invoiceStatusFilter) return false
       if (needle) {
         const hay = plain(`${row.number ?? 'rascunho'} ${row.residentName} ${row.familyName}`)
         if (!hay.includes(needle)) return false
       }
       return true
     })
-  }, [board?.invoices, invoiceSearch, invoiceStatusFilter])
+  }, [board?.invoices, invoiceSearch])
 
   const filteredCharges = useMemo(() => {
     const rows = board?.charges ?? []
@@ -395,7 +423,7 @@ export function FaturacaoPanel({
       align: 'right',
       numeric: true,
       cell: (row) => {
-        if (row.baseInvoiced) return <StatusBadge tone="success">Faturada</StatusBadge>
+        if (row.baseClosed) return <StatusBadge tone="success">Fechada</StatusBadge>
         if (!row.hasActiveContract) return <span className="text-mist">—</span>
         return formatEuros(row.baseCents)
       },
@@ -432,10 +460,19 @@ export function FaturacaoPanel({
     },
     {
       key: 'total',
-      header: 'Total previsto',
+      header: 'Total a fechar',
       align: 'right',
       numeric: true,
       cell: (row) => <strong className="font-semibold text-ink">{formatEuros(row.totalEstimatedCents)}</strong>,
+    },
+    {
+      key: 'estado',
+      header: 'Fecho',
+      cell: (row) =>
+        row.closingStatus === 'exportado' ? <StatusBadge tone="brand">Exportado</StatusBadge>
+        : row.closingStatus === 'fechado' ? <StatusBadge tone="success">Fechado</StatusBadge>
+        : row.closingStatus === 'em_revisao' ? <StatusBadge tone="warn">Em revisão</StatusBadge>
+        : <StatusBadge tone="neutral">Por fechar</StatusBadge>,
     },
     {
       key: 'acoes',
@@ -443,13 +480,85 @@ export function FaturacaoPanel({
       cell: (row) => (
         <span className="flex flex-wrap justify-end gap-2">
           {charges ? (
-            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => openExtraModal(row.id)}>
+            <Btn size="sm" tone="ghost" disabled={pending} onClick={() => openExtraModal(row.id)}>
               + Extra
             </Btn>
           ) : null}
-          {issue ? (
+          {issue && row.closingStatus !== 'fechado' && row.closingStatus !== 'exportado' ? (
             <Btn size="sm" disabled={pending || previewLoading} onClick={() => openInvoicePreview(row.id)}>
-              Emitir fatura
+              Analisar e fechar
+            </Btn>
+          ) : null}
+          {row.closingId && (row.closingStatus === 'fechado' || row.closingStatus === 'exportado') ? (
+            <Btn size="sm" tone="neutral" onClick={() => setSubTab('fechos')}>
+              Ver fecho
+            </Btn>
+          ) : null}
+        </span>
+      ),
+    },
+  ]
+
+  const closingColumns: Array<DataTableColumn<AccountingClosingView>> = [
+    {
+      key: 'selecionar',
+      header: 'Exportar',
+      cell: (row) =>
+        row.status === 'fechado' ? (
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              aria-label={`Selecionar fecho de ${row.residentName} para exportar`}
+              checked={selectedClosingIds.includes(row.id)}
+              onChange={(event) =>
+                setSelectedClosingIds((current) =>
+                  event.target.checked ? [...current, row.id] : current.filter((id) => id !== row.id),
+                )
+              }
+            />
+            <span>Selecionar</span>
+          </label>
+        ) : '—',
+    },
+    {
+      key: 'cliente',
+      header: 'Cliente / responsável',
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span className="font-medium text-ink">{row.residentName}</span>
+          <span className="text-xs text-mist">{row.responsibleName}{row.responsibleTaxId ? ` · NIF ${row.responsibleTaxId}` : ''}</span>
+        </span>
+      ),
+    },
+    { key: 'mensalidade', header: 'Mensalidade', align: 'right', numeric: true, cell: (row) => formatEuros(row.baseCents) },
+    { key: 'recorrentes', header: 'Recorrentes', align: 'right', numeric: true, cell: (row) => formatEuros(row.recurringCents) },
+    { key: 'extras', header: 'Extras', align: 'right', numeric: true, cell: (row) => formatEuros(row.extrasCents) },
+    { key: 'total', header: 'Total a faturar fora', align: 'right', numeric: true, cell: (row) => <strong>{formatEuros(row.totalCents)}</strong> },
+    { key: 'recebido', header: 'Recebido', align: 'right', numeric: true, cell: (row) => formatEuros(row.paidCents) },
+    { key: 'aberto', header: 'Em aberto', align: 'right', numeric: true, cell: (row) => formatEuros(row.openCents) },
+    { key: 'vencimento', header: 'Vencimento', numeric: true, cell: (row) => formatIsoDate(row.dueOn) },
+    {
+      key: 'estado',
+      header: 'Estado',
+      cell: (row) =>
+        row.status === 'exportado' ? <StatusBadge tone="brand">Exportado</StatusBadge>
+        : row.status === 'fechado' ? <StatusBadge tone="success">Fechado</StatusBadge>
+        : <StatusBadge tone="warn">Em revisão</StatusBadge>,
+    },
+    {
+      key: 'acoes',
+      header: '',
+      cell: (row) => (
+        <span className="flex flex-wrap justify-end gap-2">
+          <Btn size="sm" tone="neutral" onClick={() => setDetailClosing(row)}>Detalhe</Btn>
+          {issue && row.status !== 'em_revisao' && row.openCents > 0 ? (
+            <Btn size="sm" tone="ghost" onClick={() => { setPayClosingTarget(row); setPayEuros(formatEuros(row.openCents).replace(' €', '')) }}>
+              Receber
+            </Btn>
+          ) : null}
+          {issue && row.status !== 'em_revisao' ? (
+            <Btn size="sm" tone="ghost" onClick={() => { setReopenTarget(row); setReopenReason(''); setAuthorizerStaffId(''); setAuthorizerPassword('') }}>
+              Reabrir
             </Btn>
           ) : null}
         </span>
@@ -458,11 +567,7 @@ export function FaturacaoPanel({
   ]
 
   const invoiceColumns: Array<DataTableColumn<InvoiceView>> = [
-    {
-      key: 'numero',
-      header: 'Documento',
-      cell: (row) => <span className="tabular-nums">{row.number ?? 'Rascunho'}</span>,
-    },
+    { key: 'numero', header: 'Fatura antiga', cell: (row) => <span className="tabular-nums">{row.number ?? 'Rascunho antigo'}</span> },
     {
       key: 'utente',
       header: 'Utente',
@@ -473,20 +578,8 @@ export function FaturacaoPanel({
         </span>
       ),
     },
-    {
-      key: 'periodo',
-      header: 'Período',
-      numeric: true,
-      cell: (row) => `${String(row.refMonth).padStart(2, '0')}/${row.refYear}`,
-    },
+    { key: 'periodo', header: 'Período', numeric: true, cell: (row) => `${String(row.refMonth).padStart(2, '0')}/${row.refYear}` },
     { key: 'vencimento', header: 'Vencimento', numeric: true, cell: (row) => formatIsoDate(row.dueOn) },
-    {
-      key: 'iva',
-      header: 'IVA',
-      align: 'right',
-      numeric: true,
-      cell: (row) => (row.taxRateBps === null ? '—' : formatPercent(row.taxRateBps)),
-    },
     { key: 'total', header: 'Total', align: 'right', numeric: true, cell: (row) => formatEuros(row.totalCents) },
     {
       key: 'aberto',
@@ -497,58 +590,20 @@ export function FaturacaoPanel({
     },
     {
       key: 'estado',
-      header: 'Estado',
+      header: 'Estado antigo',
       cell: (row) => <StatusBadge tone={invoiceTone(row.status)}>{invoiceLabel(row.status, row.dueOn, today)}</StatusBadge>,
     },
     {
       key: 'acoes',
       header: '',
-      cell: (row) => (
-        <span className="flex flex-wrap justify-end gap-2">
-          {issue && row.status === 'rascunho' ? (
-            <Btn
-              size="sm"
-              disabled={pending}
-              onClick={() => {
-                setPending(true)
-                void issueOne({ data: { invoiceId: row.id } })
-                  .then((result) => apply(result, 'Fatura emitida.'))
-                  .finally(() => setPending(false))
-              }}
-            >
-              Emitir
-            </Btn>
-          ) : null}
-          {issue && row.docType === 'fatura' && (row.status === 'emitida' || row.status === 'paga_parcial' || row.status === 'em_atraso') ? (
-            <Btn
-              size="sm"
-              tone="neutral"
-              onClick={() => {
-                setPayTarget(row)
-                setPayEuros(formatEuros(row.totalCents - row.paidCents).replace(' €', ''))
-                setCreditReason('')
-              }}
-            >
+      cell: (row) =>
+        issue && row.docType === 'fatura' && (row.status === 'emitida' || row.status === 'paga_parcial' || row.status === 'em_atraso') ? (
+          <span className="flex justify-end">
+            <Btn size="sm" tone="ghost" onClick={() => { setPayTarget(row); setPayEuros(formatEuros(row.totalCents - row.paidCents).replace(' €', '')) }}>
               Receber
             </Btn>
-          ) : null}
-          {notify && row.number && row.status !== 'rascunho' && row.status !== 'anulada' && row.phone ? (
-            <Btn
-              size="sm"
-              tone="neutral"
-              disabled={pending}
-              onClick={() => {
-                setPending(true)
-                void warn({ data: { invoiceId: row.id } })
-                  .then((result) => apply(result, 'Aviso colocado na fila.'))
-                  .finally(() => setPending(false))
-              }}
-            >
-              Avisar
-            </Btn>
-          ) : null}
-        </span>
-      ),
+          </span>
+        ) : null,
     },
   ]
 
@@ -603,8 +658,8 @@ export function FaturacaoPanel({
       key: 'estado',
       header: 'Estado',
       cell: (row) => (
-        <StatusBadge tone={row.status === 'faturado' ? 'brand' : row.status === 'cancelado' ? 'neutral' : 'warn'}>
-          {row.status === 'faturado' ? 'Faturado' : row.status === 'cancelado' ? 'Cancelado' : 'Pendente'}
+        <StatusBadge tone={row.status === 'faturado' || row.status === 'fechado' ? 'brand' : row.status === 'cancelado' ? 'neutral' : 'warn'}>
+          {row.status === 'faturado' ? 'Faturado antigo' : row.status === 'fechado' ? 'Fechado' : row.status === 'cancelado' ? 'Cancelado' : 'Pendente'}
         </StatusBadge>
       ),
     },
@@ -654,35 +709,21 @@ export function FaturacaoPanel({
               + Lançar extra
             </Btn>
           ) : null}
-          {issue ? (
-            <Btn
-              tone="neutral"
-              disabled={pending}
-              onClick={() => {
-                setPending(true)
-                void overdue()
-                  .then((result) => apply(result, 'Atrasos atualizados.'))
-                  .finally(() => setPending(false))
-              }}
-            >
-              Marcar atrasos
-            </Btn>
-          ) : null}
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-line bg-sand-muted p-4">
-          <p className="text-xs font-medium text-mist">Por faturar</p>
-          <p className="mt-1 text-2xl font-semibold text-pine tabular-nums">{formatEuros(kpis.toBillCents)}</p>
+          <p className="text-xs font-medium text-mist">Por fechar</p>
+          <p className="mt-1 text-2xl font-semibold text-pine tabular-nums">{formatEuros(kpis.toCloseCents)}</p>
         </div>
         <div className="rounded-xl border border-line bg-sand-muted p-4">
-          <p className="text-xs font-medium text-mist">Emitido em aberto</p>
-          <p className="mt-1 text-2xl font-semibold text-ink tabular-nums">{formatEuros(kpis.openIssuedCents)}</p>
+          <p className="text-xs font-medium text-mist">Fechado por exportar</p>
+          <p className="mt-1 text-2xl font-semibold text-ink tabular-nums">{formatEuros(kpis.closedToExportCents)}</p>
         </div>
         <div className="rounded-xl border border-line bg-sand-muted p-4">
-          <p className="text-xs font-medium text-mist">Em atraso</p>
-          <p className="mt-1 text-2xl font-semibold text-danger tabular-nums">{formatEuros(kpis.overdueCents)}</p>
+          <p className="text-xs font-medium text-mist">Exportado em aberto</p>
+          <p className="mt-1 text-2xl font-semibold text-danger tabular-nums">{formatEuros(kpis.exportedOpenCents)}</p>
         </div>
         <div className="rounded-xl border border-line bg-sand-muted p-4">
           <p className="text-xs font-medium text-mist">Recebido no mês</p>
@@ -690,10 +731,10 @@ export function FaturacaoPanel({
         </div>
       </div>
 
-      <div role="tablist" aria-label="Secções de faturação" className="flex flex-wrap gap-2 border-b border-line pb-3">
+      <div role="tablist" aria-label="Secções de fechos de contabilidade" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
         {([
-          { id: 'a_faturar', label: 'A faturar' },
-          { id: 'emitidas', label: 'Faturas emitidas' },
+          { id: 'a_fechar', label: 'A fechar' },
+          { id: 'fechos', label: 'Fechos e exportação' },
           { id: 'extras', label: 'Extras e recorrentes' },
         ] as const).map((tab) => {
           const active = subTab === tab.id
@@ -703,7 +744,7 @@ export function FaturacaoPanel({
               type="button"
               role="tab"
               aria-selected={active}
-              className={`h-9 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap ${active ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
               onClick={() => setSubTab(tab.id)}
             >
               {tab.label}
@@ -713,49 +754,89 @@ export function FaturacaoPanel({
       </div>
 
       {!board ? (
-        <p className="text-mist">A carregar faturação...</p>
+        <LoadingState>A carregar fechos de contabilidade…</LoadingState>
       ) : null}
 
-      {board && subTab === 'a_faturar' ? (
+      {board && subTab === 'a_fechar' ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-mist">
-            Resumo mensal por utente para <strong className="font-medium text-ink">{fullMonthLabel(refYear, refMonth)}</strong>.
+            Fecho mensal por cliente para analisar antes de fechar — <strong className="font-medium text-ink">{fullMonthLabel(refYear, refMonth)}</strong>.
           </p>
-          <DataTable columns={pendingColumns} rows={pendingRows} density="compact" />
+          <DataTable columns={pendingColumns} rows={pendingRows} density="compact" emptyMessage="Sem clientes para fechar neste mês." />
         </div>
       ) : null}
 
-      {board && subTab === 'emitidas' ? (
-        <div className="flex flex-col gap-3">
-          <search className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-sand-muted p-3" aria-label="Filtrar faturas emitidas">
-            <div className="min-w-60 flex-1">
-              <Field
-                id="invoice-search"
-                label="Pesquisar"
-                size="sm"
-                placeholder="Documento, utente ou responsável..."
-                value={invoiceSearch}
-                onChange={(event) => setInvoiceSearch(event.target.value)}
-              />
+      {board && subTab === 'fechos' ? (
+        <div className="flex flex-col gap-6">
+          <section className="flex flex-col gap-3" aria-labelledby="fechos-contabilidade">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 id="fechos-contabilidade" className="text-lg font-semibold text-ink">Fechos para faturação externa</h3>
+                <p className="text-sm text-mist">Fechado é fechado. Selecione fechos fechados e exporte o CSV para o sistema que emite a fatura.</p>
+              </div>
+              {issue ? (
+                <Btn
+                  disabled={pending || selectedClosingIds.length === 0}
+                  onClick={() => {
+                    setPending(true)
+                    void exportAccounting({ data: { closingIds: selectedClosingIds } })
+                      .then((result) => {
+                        if (!result.ok) {
+                          setNotice({ tone: 'danger', text: result.message })
+                          return
+                        }
+                        const blob = new Blob([result.board.csv], { type: 'text/csv;charset=utf-8' })
+                        const url = URL.createObjectURL(blob)
+                        const link = document.createElement('a')
+                        link.href = url
+                        link.download = result.board.filename
+                        link.click()
+                        URL.revokeObjectURL(url)
+                        setBoard(result.board.board)
+                        setSelectedClosingIds([])
+                        setNotice({ tone: 'success', text: `Exportados ${result.board.closingIds.length} fecho(s), ${formatEuros(result.board.totalCents)}.` })
+                      })
+                      .finally(() => setPending(false))
+                  }}
+                >
+                  Exportar selecionados ({selectedClosingIds.length})
+                </Btn>
+              ) : null}
             </div>
-            <div className="w-48">
-              <SelectField
-                id="invoice-status-filter"
-                label="Estado"
-                value={invoiceStatusFilter}
-                onChange={(event) => setInvoiceStatusFilter(event.target.value as '' | InvoiceStatus)}
-              >
-                <option value="">Todas</option>
-                <option value="rascunho">Rascunho</option>
-                <option value="emitida">Emitida</option>
-                <option value="paga_parcial">Paga parcial</option>
-                <option value="em_atraso">Em atraso</option>
-                <option value="paga">Paga</option>
-                <option value="anulada">Anulada</option>
-              </SelectField>
+            <search className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-sand-muted p-3" aria-label="Filtrar fechos">
+              <div className="min-w-60 flex-1">
+                <Field
+                  id="closing-search"
+                  label="Pesquisar cliente ou responsável"
+                  size="sm"
+                  placeholder="Utente, responsável ou NIF..."
+                  value={invoiceSearch}
+                  onChange={(event) => setInvoiceSearch(event.target.value)}
+                />
+              </div>
+              <div className="w-48">
+                <SelectField
+                  id="closing-status-filter"
+                  label="Estado do fecho"
+                  value={closingStatusFilter}
+                  onChange={(event) => setClosingStatusFilter(event.target.value as '' | AccountingClosingStatus)}
+                >
+                  <option value="">Todos</option>
+                  <option value="em_revisao">Em revisão</option>
+                  <option value="fechado">Fechado</option>
+                  <option value="exportado">Exportado</option>
+                </SelectField>
+              </div>
+            </search>
+            <DataTable columns={closingColumns} rows={filteredClosings} density="compact" emptyMessage="Sem fechos neste mês. Feche um cliente em “A fechar”." />
+          </section>
+          <section className="flex flex-col gap-3" aria-labelledby="faturas-antigas">
+            <div>
+              <h3 id="faturas-antigas" className="text-lg font-semibold text-ink">Faturas antigas (histórico)</h3>
+              <p className="text-sm text-mist">Documentos emitidos antes desta mudança ficam legíveis e recebíveis; não se emitem novas faturas aqui.</p>
             </div>
-          </search>
-          <DataTable columns={invoiceColumns} rows={filteredInvoices} density="compact" />
+            <DataTable columns={invoiceColumns} rows={filteredInvoices} density="compact" emptyMessage="Sem faturas antigas." />
+          </section>
         </div>
       ) : null}
 
@@ -772,7 +853,7 @@ export function FaturacaoPanel({
                 </Btn>
               ) : null}
             </div>
-            <DataTable columns={recurringColumns} rows={board.recurringCharges} density="compact" />
+            <DataTable columns={recurringColumns} rows={board.recurringCharges} density="compact" emptyMessage="Sem cobranças recorrentes." />
           </section>
 
           <section aria-labelledby="faturacao-extras-avulsos" className="flex flex-col gap-3">
@@ -811,12 +892,13 @@ export function FaturacaoPanel({
                 >
                   <option value="">Todos</option>
                   <option value="pendente">Pendente</option>
-                  <option value="faturado">Faturado</option>
+                  <option value="fechado">Fechado</option>
+                  <option value="faturado">Faturado antigo</option>
                   <option value="cancelado">Cancelado</option>
                 </SelectField>
               </div>
             </search>
-            <DataTable columns={chargeColumns} rows={filteredCharges} density="compact" />
+            <DataTable columns={chargeColumns} rows={filteredCharges} density="compact" emptyMessage="Sem extras para este filtro." />
           </section>
 
           <section aria-labelledby="faturacao-catalogo" className="flex flex-col gap-3">
@@ -883,7 +965,7 @@ export function FaturacaoPanel({
         </div>
       ) : null}
 
-      <Sheet open={preview !== null} title="Emitir fatura" side="right" onClose={() => setPreview(null)}>
+      <Sheet open={preview !== null} title="Analisar e fechar contabilidade" side="right" onClose={() => setPreview(null)}>
         {preview ? (
           <FormStack>
             <div className="rounded-lg border border-line bg-sand-muted p-3 text-sm">
@@ -909,7 +991,7 @@ export function FaturacaoPanel({
             <div className="flex flex-col gap-2">
               <h4 className="text-xs font-semibold tracking-wider text-mist uppercase">Mensalidade base</h4>
               {preview.alreadyInvoicedBase ? (
-                <p className="text-xs text-mist">A mensalidade deste período já foi faturada.</p>
+                <p className="text-xs text-mist">A mensalidade deste período já está fechada ou numa fatura antiga.</p>
               ) : preview.baseItem ? (
                 <label className="flex items-start justify-between gap-3 rounded-lg border border-line bg-sand p-2.5 text-sm">
                   <span className="flex items-start gap-2">
@@ -1014,13 +1096,15 @@ export function FaturacaoPanel({
               </div>
             </div>
 
+            {preview.closingStatus === 'fechado' || preview.closingStatus === 'exportado' ? (
+              <Notice tone="warn">Este fecho já está {preview.closingStatus}. Para corrigir, reabra com duas autorizações em “Fechos e exportação”.</Notice>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Btn
-                tone="neutral"
-                disabled={pending || !preview.responsible || previewTotals.count === 0}
+                disabled={pending || !preview.responsible || previewTotals.count === 0 || preview.closingStatus === 'fechado' || preview.closingStatus === 'exportado'}
                 onClick={() => {
                   setPending(true)
-                  void createInvoice({
+                  void closeAccounting({
                     data: {
                       residentId: preview.residentId,
                       refYear: preview.refYear,
@@ -1028,35 +1112,13 @@ export function FaturacaoPanel({
                       includeBase: Boolean(includeBase && preview.baseItem),
                       recurringChargeIds: selectedRecurringIds,
                       chargeIds: selectedChargeIds,
-                      mode: 'rascunho',
                     },
                   })
-                    .then((result) => apply(result, 'Rascunho guardado.'))
+                    .then((result) => apply(result, 'Fecho de contabilidade fechado. Já pode exportar para faturação externa.'))
                     .finally(() => setPending(false))
                 }}
               >
-                Guardar rascunho
-              </Btn>
-              <Btn
-                disabled={pending || !preview.responsible || previewTotals.count === 0}
-                onClick={() => {
-                  setPending(true)
-                  void createInvoice({
-                    data: {
-                      residentId: preview.residentId,
-                      refYear: preview.refYear,
-                      refMonth: preview.refMonth,
-                      includeBase: Boolean(includeBase && preview.baseItem),
-                      recurringChargeIds: selectedRecurringIds,
-                      chargeIds: selectedChargeIds,
-                      mode: 'emitida',
-                    },
-                  })
-                    .then((result) => apply(result, 'Fatura emitida.'))
-                    .finally(() => setPending(false))
-                }}
-              >
-                Emitir fatura
+                Fechar contabilidade
               </Btn>
             </div>
           </FormStack>
@@ -1213,7 +1275,7 @@ export function FaturacaoPanel({
         ) : null}
       </Sheet>
 
-      <Sheet open={payTarget !== null} title="Receber e acerto" side="right" onClose={() => setPayTarget(null)}>
+      <Sheet open={payTarget !== null} title="Receber fatura antiga" side="right" onClose={() => setPayTarget(null)}>
         {payTarget ? (
           <FormStack>
             <p className="text-sm text-mist tabular-nums">
@@ -1230,7 +1292,7 @@ export function FaturacaoPanel({
                 }
                 setPending(true)
                 void pay({ data: { invoiceId: payTarget.id, amountCents: cents, method, notes: '' } })
-                  .then((result) => apply(result, 'Pagamento registado.'))
+                  .then((result) => apply(result, 'Pagamento da fatura antiga registado.'))
                   .finally(() => setPending(false))
               }}
             >
@@ -1243,30 +1305,134 @@ export function FaturacaoPanel({
                 <option value="debito_direto">Débito direto</option>
                 <option value="cartao">Cartão</option>
               </SelectField>
-              <Btn type="submit" disabled={pending}>
-                Registar pagamento
-              </Btn>
+              <Btn type="submit" disabled={pending}>Registar pagamento</Btn>
             </form>
+          </FormStack>
+        ) : null}
+      </Sheet>
+
+      <Sheet open={payClosingTarget !== null} title="Receber fecho" side="right" onClose={() => setPayClosingTarget(null)}>
+        {payClosingTarget ? (
+          <FormStack>
+            <p className="text-sm text-mist tabular-nums">
+              {payClosingTarget.residentName} · {String(payClosingTarget.refMonth).padStart(2, '0')}/{payClosingTarget.refYear} · Em aberto {formatEuros(payClosingTarget.openCents)}
+            </p>
             <form
-              className="flex flex-col gap-3 border-t border-line pt-4"
+              className="flex flex-col gap-3"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (!creditReason.trim()) {
-                  setNotice({ tone: 'danger', text: 'indique o motivo da nota de crédito' })
+                const cents = eurosToCents(payEuros)
+                if (!cents) {
+                  setNotice({ tone: 'danger', text: 'valor inválido' })
                   return
                 }
                 setPending(true)
-                void credit({ data: { invoiceId: payTarget.id, reason: creditReason } })
-                  .then((result) => apply(result, 'Nota de crédito emitida.'))
+                void pay({ data: { closingId: payClosingTarget.id, amountCents: cents, method, notes: '' } })
+                  .then((result) => apply(result, 'Pagamento do fecho registado.'))
                   .finally(() => setPending(false))
               }}
             >
-              <Field label="Motivo da nota de crédito" value={creditReason} onChange={(event) => setCreditReason(event.target.value)} />
-              <Btn type="submit" tone="danger" disabled={pending}>
-                Emitir nota de crédito
-              </Btn>
+              <Field label="Valor (€)" inputMode="decimal" className="tabular-nums" value={payEuros} onChange={(event) => setPayEuros(event.target.value)} />
+              <SelectField label="Método" value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)}>
+                <option value="transferencia">Transferência</option>
+                <option value="mbway">MB Way</option>
+                <option value="multibanco">Multibanco</option>
+                <option value="numerario">Numerário</option>
+                <option value="debito_direto">Débito direto</option>
+                <option value="cartao">Cartão</option>
+              </SelectField>
+              <Btn type="submit" disabled={pending}>Registar pagamento</Btn>
             </form>
           </FormStack>
+        ) : null}
+      </Sheet>
+
+      <Sheet open={detailClosing !== null} title="Detalhe do fecho" side="right" onClose={() => setDetailClosing(null)}>
+        {detailClosing ? (
+          <FormStack>
+            <div className="rounded-lg border border-line bg-sand-muted p-3 text-sm">
+              <p className="font-semibold text-ink">{detailClosing.residentName}</p>
+              <p className="text-xs text-mist">{detailClosing.responsibleName}{detailClosing.responsibleTaxId ? ` · NIF ${detailClosing.responsibleTaxId}` : ''}</p>
+              {detailClosing.responsibleAddress ? <p className="text-xs text-mist">{detailClosing.responsibleAddress}</p> : null}
+              <p className="mt-2 text-xs tabular-nums">
+                {String(detailClosing.refMonth).padStart(2, '0')}/{detailClosing.refYear} · Vencimento {formatIsoDate(detailClosing.dueOn)} · {detailClosing.status}
+              </p>
+              {detailClosing.closedByName ? <p className="text-xs text-mist">Fechado por {detailClosing.closedByName}{detailClosing.closedAt ? ` em ${detailClosing.closedAt.slice(0, 10)}` : ''}</p> : null}
+              {detailClosing.exportedByName ? <p className="text-xs text-mist">Exportado por {detailClosing.exportedByName}{detailClosing.exportedAt ? ` em ${detailClosing.exportedAt.slice(0, 10)}` : ''}</p> : null}
+              {detailClosing.reopenedCount > 0 ? (
+                <p className="text-xs text-mist">
+                  Reaberto {detailClosing.reopenedCount} vez(es){detailClosing.lastReopenedByName ? `; última por ${detailClosing.lastReopenedByName}` : ''}{detailClosing.lastReopenReason ? `: ${detailClosing.lastReopenReason}` : ''}
+                </p>
+              ) : null}
+            </div>
+            <DataTable
+              density="compact"
+              rows={detailClosing.lines}
+              emptyMessage="Fecho em revisão sem linhas ativas; volte a analisar e fechar."
+              columns={[
+                { key: 'tipo', header: 'Tipo', cell: (row) => row.kind },
+                { key: 'descricao', header: 'Descrição', cell: (row) => row.description },
+                { key: 'qtd', header: 'Qtd.', align: 'right', numeric: true, cell: (row) => formatQty(row.quantityMilli) },
+                { key: 'unit', header: 'Unitário', align: 'right', numeric: true, cell: (row) => formatEuros(row.unitCents) },
+                { key: 'iva', header: 'IVA', align: 'right', numeric: true, cell: (row) => formatPercent(row.taxRateBps) },
+                { key: 'total', header: 'Total', align: 'right', numeric: true, cell: (row) => formatEuros(row.totalCents) },
+              ]}
+            />
+            <div className="rounded-lg border border-line bg-sand-muted p-3 text-sm tabular-nums">
+              <div className="flex justify-between"><span className="text-mist">Subtotal</span><span>{formatEuros(detailClosing.subtotalCents)}</span></div>
+              <div className="flex justify-between"><span className="text-mist">IVA</span><span>{formatEuros(detailClosing.taxCents)}</span></div>
+              <div className="mt-2 flex justify-between border-t border-line pt-2 font-semibold"><span>Total</span><span>{formatEuros(detailClosing.totalCents)}</span></div>
+              <div className="flex justify-between"><span className="text-mist">Recebido</span><span>{formatEuros(detailClosing.paidCents)}</span></div>
+              <div className="flex justify-between"><span className="text-mist">Em aberto</span><span>{formatEuros(detailClosing.openCents)}</span></div>
+            </div>
+          </FormStack>
+        ) : null}
+      </Sheet>
+
+      <Sheet open={reopenTarget !== null} title="Reabrir fecho com duas autorizações" side="right" onClose={() => setReopenTarget(null)}>
+        {reopenTarget && board ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!reopenReason.trim() || !authorizerStaffId || !authorizerPassword) {
+                setNotice({ tone: 'danger', text: 'indique motivo, segunda pessoa e palavra-passe dela' })
+                return
+              }
+              setPending(true)
+              void reopenAccounting({
+                data: {
+                  closingId: reopenTarget.id,
+                  reason: reopenReason,
+                  authorizerStaffId,
+                  authorizerPassword,
+                },
+              })
+                .then((result) => apply(result, 'Fecho reaberto em revisão com duas autorizações registadas.'))
+                .finally(() => setPending(false))
+            }}
+          >
+            <FormStack>
+              <Notice tone="warn">
+                Fechado é fechado. Reabrir {reopenTarget.residentName} ({String(reopenTarget.refMonth).padStart(2, '0')}/{reopenTarget.refYear}) exige outra pessoa autorizada a confirmar com a própria palavra-passe. Fica em auditoria.
+              </Notice>
+              <Field label="Motivo da reabertura" required value={reopenReason} onChange={(event) => setReopenReason(event.target.value)} />
+              <SelectField label="Segunda autorização (outra pessoa)" required value={authorizerStaffId} onChange={(event) => setAuthorizerStaffId(event.target.value)}>
+                <option value="">Escolha a segunda pessoa</option>
+                {board.closingAuthorizers.filter((person) => person.staffId !== staffId).map((person) => (
+                  <option key={person.staffId} value={person.staffId}>{person.fullName}</option>
+                ))}
+              </SelectField>
+              <Field
+                label="Palavra-passe da segunda pessoa"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={authorizerPassword}
+                onChange={(event) => setAuthorizerPassword(event.target.value)}
+              />
+              <Btn type="submit" tone="danger" disabled={pending}>Reabrir com duas autorizações</Btn>
+            </FormStack>
+          </form>
         ) : null}
       </Sheet>
 

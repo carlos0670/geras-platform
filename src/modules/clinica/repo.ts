@@ -66,6 +66,10 @@ export type AlertRow = {
   title: string
   details: string | null
   created_at: Date
+  assigned_to: string | null
+  assigned_at: Date | null
+  resolved_by: string | null
+  resolved_at: Date | null
 }
 
 export type NoteRow = {
@@ -375,7 +379,7 @@ export async function listMedRows(facilityId: string): Promise<MedRow[]> {
     `SELECT id, resident_id, name, dose, due_time, status
      FROM meds
      WHERE facility_id = $1
-     ORDER BY name`,
+     ORDER BY CASE status WHEN 'aprazado' THEN 0 WHEN 'sos' THEN 1 ELSE 2 END, due_time NULLS LAST, name`,
   )
 }
 
@@ -564,10 +568,13 @@ export async function listCareInWindow(facilityId: string, start: string, end: s
 export async function listAlertRows(facilityId: string): Promise<AlertRow[]> {
   return query<AlertRow>(
     { facilityId },
-    `SELECT id, resident_id, level, status, title, details, created_at
+    `SELECT id, resident_id, level, status, title, details, created_at, assigned_to, assigned_at, resolved_by, resolved_at
      FROM alerts
      WHERE facility_id = $1 AND category = 'clinico'
-     ORDER BY CASE status WHEN 'aberto' THEN 0 WHEN 'visto' THEN 1 ELSE 2 END, created_at DESC
+     ORDER BY CASE WHEN status = 'resolvido' THEN 1 ELSE 0 END,
+              CASE level WHEN 'critico' THEN 0 WHEN 'prioridade' THEN 1 ELSE 2 END,
+              CASE WHEN status = 'resolvido' THEN created_at END DESC,
+              created_at ASC
      LIMIT 100`,
   )
 }
@@ -576,7 +583,7 @@ export async function lockAlert(tx: Transaction, facilityId: string, alertId: st
   const rows = await queryInTransaction<AlertRow>(
     tx,
     { facilityId },
-    `SELECT id, resident_id, level, status, title, details, created_at
+    `SELECT id, resident_id, level, status, title, details, created_at, assigned_to, assigned_at, resolved_by, resolved_at
      FROM alerts
      WHERE facility_id = $1 AND id = $2::uuid
      FOR UPDATE`,
@@ -621,10 +628,12 @@ export async function updateAlertStatus(
     { facilityId },
     `UPDATE alerts
      SET status = $3,
+         assigned_to = CASE WHEN $3 = 'visto' THEN $4::uuid ELSE COALESCE(assigned_to, $4::uuid) END,
+         assigned_at = CASE WHEN $3 = 'visto' OR assigned_to IS NULL THEN now() ELSE assigned_at END,
          resolved_by = CASE WHEN $3 = 'resolvido' THEN $4::uuid ELSE resolved_by END,
          resolved_at = CASE WHEN $3 = 'resolvido' THEN now() ELSE resolved_at END
      WHERE facility_id = $1 AND id = $2::uuid
-     RETURNING id, resident_id, level, status, title, details, created_at`,
+     RETURNING id, resident_id, level, status, title, details, created_at, assigned_to, assigned_at, resolved_by, resolved_at`,
     [alertId, status, actorId],
   )
   return rows[0] ?? null

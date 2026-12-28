@@ -36,12 +36,12 @@ export function ClinicaPage({
   const can = (permission: Permission) => permissions.includes(permission)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <div className="flex items-center gap-2">
         <Stethoscope className="size-5 text-pine" aria-hidden="true" />
-        <h1 className="text-2xl">Utentes e Clínica</h1>
+        <div><p className="text-xs font-semibold tracking-wider text-mist uppercase">Utentes e Clínica</p><h1 className="text-2xl sm:text-3xl">{current.title}</h1></div>
       </div>
-      <div role="tablist" aria-label="Utentes e clínica" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Utentes e clínica" className="flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((tab) => {
           const active = tab.id === current.id
           return (
@@ -52,7 +52,7 @@ export function ClinicaPage({
               id={`clinica-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`clinica-panel-${tab.id}`}
-              className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`-mb-px min-h-12 shrink-0 border-b-[3px] px-3 text-sm font-medium whitespace-nowrap ${active ? 'border-pine text-pine' : 'border-transparent text-mist hover:text-ink'}`}
               onClick={() => {
                 setSelected(tab.id)
                 onTabChange?.(tab.id)
@@ -63,8 +63,7 @@ export function ClinicaPage({
           )
         })}
       </div>
-      <section role="tabpanel" id={`clinica-panel-${current.id}`} aria-labelledby={`clinica-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-6">
-        <h2 className="text-xl">{current.title}</h2>
+      <section role="tabpanel" id={`clinica-panel-${current.id}`} aria-labelledby={`clinica-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-4 sm:p-6">
         {current.id === 'utentes' ? (
           <ResidentsPanel staffId={staffId} writeResident={can('clinica.resident.write')} watchResident={can('clinica.resident.watch')} />
         ) : null}

@@ -1,4 +1,5 @@
 import { writeAudit } from '../../core/audit/write-audit.ts'
+import { verifySecondAuthorizer } from '../../core/auth/dual-authorization.ts'
 import { HttpError } from '../../core/auth/http-error.ts'
 import { requireFacilityId, type TenantContext } from '../../core/db/query.ts'
 import type { Transaction } from '../../core/db/transaction.ts'
@@ -38,6 +39,7 @@ import {
   lockOvertimeByAttendance,
   lockStaff,
   markClosingClosed,
+  markClosingReopened,
   readClosing,
   replaceClosingLines,
   updateAbsence,
@@ -50,8 +52,11 @@ import {
   type ClosingLineRow,
   type ClosingRow,
   type OvertimeRow,
+  type StaffRow,
+  type VacationRow,
 } from './repo.ts'
 import {
+  absenceDeductionCents,
   addIsoDays,
   blankToNull,
   centsFromDb,
@@ -75,6 +80,8 @@ import {
   attendanceSourceSchema,
   cellCodeSchema,
   closeTimesheetSchema,
+  confirmMissedBulkSchema,
+  reopenTimesheetSchema,
   decideOvertimeSchema,
   manualAttendanceSchema,
   overtimeStatusSchema,
@@ -89,6 +96,7 @@ import {
   type AttendanceBoard,
   type AttendanceView,
   type ClosingStatus,
+  type ClosingLineView,
   type ClosingView,
   type DivergenceView,
   type OvertimeView,
@@ -250,7 +258,14 @@ function toClosing(row: ClosingRow, lines: ClosingLineRow[], salaryVisible: bool
     periodStart: row.period_start,
     periodEnd: row.period_end,
     status: status ?? 'aberto',
+    closedByName: row.closed_by_name,
+    closedAt: instant(row.closed_at),
+    reopenedCount: Number(row.reopened_count ?? 0),
+    lastReopenedByName: row.last_reopened_by_name,
+    lastReopenedAt: instant(row.last_reopened_at),
+    lastReopenReason: row.last_reopen_reason,
     lines: lines.map((line) => ({
+      staffId: line.staff_id,
       staffName: line.staff_name,
       daysWorked: Number(line.days_worked),
       normalMinutes: Number(line.normal_minutes),
@@ -260,10 +275,127 @@ function toClosing(row: ClosingRow, lines: ClosingLineRow[], salaryVisible: bool
       vacationDays: Number(line.vacation_days),
       justifiedAbsenceDays: Number(line.justified_absence_days),
       unjustifiedAbsenceDays: Number(line.unjustified_absence_days),
+      absenceDeductionCents: salaryVisible ? centsFromDb(line.absence_deduction_cents) : null,
       estimatedCostCents: salaryVisible ? centsFromDb(line.estimated_cost_cents) : null,
     })),
   }
 }
+
+type ClosingBuildLine = ClosingLineView & { absenceDeductionCents: number | null; estimatedCostCents: number | null }
+
+function buildClosingPreview(input: {
+  staff: StaffRow[]
+  records: AttendanceRow[]
+  overtime: OvertimeRow[]
+  absences: AbsenceRow[]
+  vacations: VacationRow[]
+  cells: CellRow[]
+  adjustments: Array<{ staff_id: string; delta_minutes: number; kind: string }>
+  reference: RhReference
+  periodStart: string
+  periodEnd: string
+  salaryVisible: boolean
+}): { lines: ClosingBuildLine[]; plannedMinutes: number } {
+  const people = new Map<string, MinuteBucket>()
+  const salaries = new Map<string, number | null>()
+  const durationByStaff = new Map(input.staff.map((row) => [row.id, Number(row.daily_shift_minutes)]))
+  const cellByDay = new Map(input.cells.map((row) => [`${row.staff_id}|${row.work_date}`, row.cell_code]))
+  let plannedTotal = 0
+  for (const row of input.staff) {
+    salaries.set(row.id, centsFromDb(row.base_salary_cents))
+    if (row.active === true) bucketFor(people, row.id)
+  }
+  for (const row of input.records) {
+    if (!row.clock_out) continue
+    plannedTotal += plannedMinutes(
+      cellByDay.get(`${row.staff_id}|${row.work_date}`) ?? null,
+      durationByStaff.get(row.staff_id) ?? 480,
+    )
+    const worked = classifyWorkedMinutes({
+      clockIn: row.clock_in,
+      clockOut: row.clock_out,
+      breakMinutes: Number(row.break_minutes),
+      nightStart: input.reference.nightShiftStart,
+      nightEnd: input.reference.nightShiftEnd,
+      holidays: holidayDates(input.reference),
+    })
+    const item = bucketFor(people, row.staff_id)
+    item.days.add(row.work_date)
+    item.normal += worked.normal
+    item.night += worked.night
+    item.sunday += worked.sundayHoliday
+  }
+  for (const row of input.overtime) {
+    if (row.status !== 'aprovada' && row.status !== 'aprovada_parcial') continue
+    bucketFor(people, row.staff_id).approvedOt += Number(row.approved_minutes ?? 0)
+  }
+  for (const row of input.vacations) {
+    if (row.status !== 'aprovado') continue
+    const days = businessInPeriod(row.starts_on, row.ends_on, input.periodStart, input.periodEnd, holidayDates(input.reference))
+    if (days.length > 0) bucketFor(people, row.staff_id).vacation += days.length
+  }
+  for (const row of input.absences) {
+    if (row.status !== 'aprovada') continue
+    const days = businessInPeriod(row.starts_on, row.ends_on, input.periodStart, input.periodEnd, holidayDates(input.reference))
+    const item = bucketFor(people, row.staff_id)
+    if (row.kind === 'falta_injustificada') item.unjustified += days.length
+    else item.justified += days.length
+  }
+  for (const row of input.adjustments) {
+    const item = bucketFor(people, row.staff_id)
+    const delta = Number(row.delta_minutes)
+    if (row.kind === 'falta') item.unjustified += 1
+    if (row.kind === 'normal') item.normal = Math.max(0, item.normal + delta)
+    if (row.kind === 'noturno') item.night = Math.max(0, item.night + delta)
+    if (row.kind === 'extra') item.approvedOt = Math.max(0, item.approvedOt + delta)
+    if (row.kind === 'feriado') item.sunday = Math.max(0, item.sunday + delta)
+  }
+  const nameByStaff = new Map(input.staff.map((row) => [row.id, row.full_name]))
+  const lines = [...people.values()]
+    .map((item) => {
+      const paid = item.normal + item.night + item.sunday + (input.reference.overtimeDestination === 'payment' ? item.approvedOt : 0)
+      const salary = salaries.get(item.staffId) ?? null
+      return {
+        staffId: item.staffId,
+        staffName: nameByStaff.get(item.staffId) ?? 'Colaborador',
+        daysWorked: item.days.size,
+        normalMinutes: item.normal,
+        nightMinutes: item.night,
+        sundayHolidayMinutes: item.sunday,
+        approvedOvertimeMin: item.approvedOt,
+        vacationDays: item.vacation,
+        justifiedAbsenceDays: item.justified,
+        unjustifiedAbsenceDays: item.unjustified,
+        absenceDeductionCents: input.salaryVisible
+          ? absenceDeductionCents(salary, item.unjustified, durationByStaff.get(item.staffId) ?? 480)
+          : null,
+        estimatedCostCents: input.salaryVisible ? estimateCostCents(salary, paid) : null,
+      }
+    })
+    .sort((a, b) => a.staffName.localeCompare(b.staffName, 'pt-PT'))
+  return { lines, plannedMinutes: plannedTotal }
+}
+
+function closingBlockersOf(input: {
+  records: AttendanceRow[]
+  overtime: OvertimeRow[]
+  absences: AbsenceRow[]
+  divergences: DivergenceView[]
+}): string[] {
+  const blockers: string[] = []
+  const pendingOvertime = input.overtime.filter((row) => row.status === 'pendente_aprovacao').length
+  const open = input.records.filter((row) => !row.clock_out).length
+  const pendingApprovals = input.records.filter((row) => row.approval_status === 'pendente_rh').length
+  const pendingAbsences = input.absences.filter((row) => row.status === 'pendente').length
+  const missing = input.divergences.filter((row) => row.detail === 'Sem pica (divergência)').length
+  if (pendingOvertime > 0) blockers.push(`${pendingOvertime} hora(s) extra por aprovar`)
+  if (open > 0) blockers.push(`${open} presença(s) em aberto`)
+  if (pendingApprovals > 0) blockers.push(`${pendingApprovals} registo(s) de presença por aprovar pelo RH`)
+  if (pendingAbsences > 0) blockers.push(`${pendingAbsences} baixa(s) ou justificação(ões) por aprovar`)
+  if (missing > 0) blockers.push(`${missing} turno(s) sem presença por confirmar`)
+  return blockers
+}
+
 
 async function loadAttendance(
   token: string | null,
@@ -274,7 +406,7 @@ async function loadAttendance(
 ): Promise<AttendanceBoard> {
   const reference = await readRhReference({ facilityId })
   const window = computePayrollWindow(refYear, refMonth, reference.payrollCutoffDay)
-  const [staff, records, overtime, absences, cells, closing, home] = await Promise.all([
+  const [staff, records, overtime, absences, cells, closing, home, vacations] = await Promise.all([
     listStaffRows(facilityId),
     listAttendanceBetween(facilityId, window.periodStart, window.periodEnd),
     listOvertimeBetween(facilityId, window.periodStart, window.periodEnd),
@@ -282,8 +414,17 @@ async function loadAttendance(
     listCellsBetween(facilityId, window.periodStart, window.periodEnd),
     readClosing(facilityId, refYear, refMonth),
     loadHome(token),
+    listVacationRows(facilityId),
   ])
   const lines = closing ? await listClosingLines(facilityId, closing.id) : []
+  const adjustments = closing ? await listAdjustments(facilityId, closing.id) : []
+  const divergences = closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences, todayLisbon())
+  const preview = closing?.status === 'fechado'
+    ? toClosing(closing, lines, salaryVisible).lines
+    : buildClosingPreview({
+        staff, records, overtime, absences, vacations, cells, adjustments, reference,
+        periodStart: window.periodStart, periodEnd: window.periodEnd, salaryVisible,
+      }).lines
   return {
     refYear,
     refMonth,
@@ -298,7 +439,9 @@ async function loadAttendance(
       row.attachment_id ? await readOwnedDocumentUrl({ facilityId }, row.attachment_id) : null,
     ))),
     closing: closing ? toClosing(closing, lines, salaryVisible) : null,
-    divergences: closing?.status === 'fechado' ? [] : divergencesOf(records, overtime, cells, absences, todayLisbon()),
+    closingPreview: preview,
+    closingBlockers: closing?.status === 'fechado' ? [] : closingBlockersOf({ records, overtime, absences, divergences }),
+    divergences,
     staff: staff.filter((row) => row.active === true).map((row) => ({ id: row.id, fullName: row.full_name, active: true })),
     salaryVisible,
     home,
@@ -618,12 +761,15 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
       const open = await countOpenAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
       const pendingApprovals = await countPendingAttendanceApprovals(tx, principal.facilityId, window.periodStart, window.periodEnd)
       const missing = await countWorkWithoutAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
-      if (pending > 0) throw new HttpError(400, 'existem horas extra por aprovar')
-      if (open > 0) throw new HttpError(400, 'existe presença em aberto')
-      if (pendingApprovals > 0) throw new HttpError(400, 'existem registos de presença por aprovar pelo RH')
       const pendingAbsences = await countPendingAbsences(tx, principal.facilityId, window.periodStart, window.periodEnd)
-      if (pendingAbsences > 0) throw new HttpError(400, 'existem baixas por aprovar')
-      if (missing > 0) throw new HttpError(400, 'existe turno sem presença')
+      const blockers = [
+        pending > 0 ? `${pending} hora(s) extra por aprovar` : null,
+        open > 0 ? `${open} presença(s) em aberto` : null,
+        pendingApprovals > 0 ? `${pendingApprovals} registo(s) de presença por aprovar pelo RH` : null,
+        pendingAbsences > 0 ? `${pendingAbsences} baixa(s) ou justificação(ões) por aprovar` : null,
+        missing > 0 ? `${missing} turno(s) sem presença por confirmar` : null,
+      ].filter((item): item is string => item !== null)
+      if (blockers.length > 0) throw new HttpError(400, `Não é possível fechar: ${blockers.join('; ')}`)
       let closing = await lockClosing(tx, principal.facilityId, data.refYear, data.refMonth)
       if (closing?.status === 'fechado') throw new HttpError(400, 'a folha já está fechada')
       if (closing && (closing.period_start !== window.periodStart || closing.period_end !== window.periodEnd)) {
@@ -639,74 +785,12 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
         })
       }
       const adjustments = await listAdjustments(principal.facilityId, closing.id)
-      const people = new Map<string, MinuteBucket>()
-      const salaries = new Map<string, number | null>()
-      const durationByStaff = new Map(staff.map((row) => [row.id, Number(row.daily_shift_minutes)]))
-      const cellByDay = new Map(scaleCells.map((row) => [`${row.staff_id}|${row.work_date}`, row.cell_code]))
-      let plannedTotal = 0
-      for (const row of staff) {
-        salaries.set(row.id, centsFromDb(row.base_salary_cents))
-        if (row.active === true) bucketFor(people, row.id)
-      }
-      for (const row of records) {
-        if (!row.clock_out) continue
-        plannedTotal += plannedMinutes(
-          cellByDay.get(`${row.staff_id}|${row.work_date}`) ?? null,
-          durationByStaff.get(row.staff_id) ?? 480,
-        )
-        const worked = classifyWorkedMinutes({
-          clockIn: row.clock_in,
-          clockOut: row.clock_out,
-          breakMinutes: Number(row.break_minutes),
-          nightStart: reference.nightShiftStart,
-          nightEnd: reference.nightShiftEnd,
-          holidays: holidayDates(reference),
-        })
-        const item = bucketFor(people, row.staff_id)
-        item.days.add(row.work_date)
-        item.normal += worked.normal
-        item.night += worked.night
-        item.sunday += worked.sundayHoliday
-      }
-      for (const row of overtime) {
-        if (row.status !== 'aprovada' && row.status !== 'aprovada_parcial') continue
-        bucketFor(people, row.staff_id).approvedOt += Number(row.approved_minutes ?? 0)
-      }
-      for (const row of vacations) {
-        if (row.status !== 'aprovado') continue
-        const days = businessInPeriod(row.starts_on, row.ends_on, window.periodStart, window.periodEnd, holidayDates(reference))
-        if (days.length > 0) bucketFor(people, row.staff_id).vacation += days.length
-      }
-      for (const row of absences) {
-        const days = businessInPeriod(row.starts_on, row.ends_on, window.periodStart, window.periodEnd, holidayDates(reference))
-        const item = bucketFor(people, row.staff_id)
-        if (row.kind === 'falta_injustificada') item.unjustified += days.length
-        else item.justified += days.length
-      }
-      for (const row of adjustments) {
-        const item = bucketFor(people, row.staff_id)
-        const delta = Number(row.delta_minutes)
-        if (row.kind === 'falta') item.unjustified += 1
-        if (row.kind === 'normal') item.normal = Math.max(0, item.normal + delta)
-        if (row.kind === 'noturno') item.night = Math.max(0, item.night + delta)
-        if (row.kind === 'extra') item.approvedOt = Math.max(0, item.approvedOt + delta)
-        if (row.kind === 'feriado') item.sunday = Math.max(0, item.sunday + delta)
-      }
-      const lines = [...people.values()].map((item) => {
-        const paid = item.normal + item.night + item.sunday + (reference.overtimeDestination === 'payment' ? item.approvedOt : 0)
-        return {
-          staffId: item.staffId,
-          daysWorked: item.days.size,
-          normalMinutes: item.normal,
-          nightMinutes: item.night,
-          sundayHolidayMinutes: item.sunday,
-          approvedOvertimeMin: item.approvedOt,
-          vacationDays: item.vacation,
-          justifiedAbsenceDays: item.justified,
-          unjustifiedAbsenceDays: item.unjustified,
-          estimatedCostCents: estimateCostCents(salaries.get(item.staffId) ?? null, paid),
-        }
+      const built = buildClosingPreview({
+        staff, records, overtime, absences, vacations, cells: scaleCells, adjustments, reference,
+        periodStart: window.periodStart, periodEnd: window.periodEnd, salaryVisible: true,
       })
+      const lines = built.lines
+      const plannedTotal = built.plannedMinutes
       await replaceClosingLines(tx, principal.facilityId, closing.id, lines)
       const closed = await markClosingClosed(tx, principal.facilityId, closing.id, principal.staffId)
       if (!closed) throw new HttpError(400, 'a folha já está fechada')
@@ -724,6 +808,8 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
           periodEnd: window.periodEnd,
           lines: lines.length,
           plannedMinutes: plannedTotal,
+          absenceDeductionCents: lines.reduce((sum, line) => sum + (line.absenceDeductionCents ?? 0), 0),
+          estimatedCostCents: lines.reduce((sum, line) => sum + (line.estimatedCostCents ?? 0), 0),
         },
       })
     })
@@ -1022,6 +1108,87 @@ export async function confirmMissedShift(token: string | null, input: unknown): 
   const ref = payrollRefForDate(data.workDate, reference.payrollCutoffDay)
   return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
 }
+
+export async function confirmMissedShiftsBulk(token: string | null, input: unknown): Promise<AttendanceBoard> {
+  const principal = await authorize(token, 'rh.attendance.manage')
+  const data = parseInput(confirmMissedBulkSchema, input)
+  const reference = await readRhReference({ facilityId: principal.facilityId })
+  const items = [...new Map(data.items.map((item) => [`${item.staffId}:${item.workDate}`, item])).values()]
+  try {
+    await withTransaction(async (tx) => {
+      for (const item of items) {
+        const staff = await lockStaff(tx, principal.facilityId, item.staffId)
+        if (!staff?.active) throw new HttpError(400, 'colaborador não encontrado')
+        if (await dateIsClosed(tx, principal.facilityId, item.workDate)) {
+          throw new HttpError(400, 'a folha de um dos dias já está fechada')
+        }
+        const id = await insertAbsence(tx, principal.facilityId, {
+          staffId: item.staffId,
+          startsOn: item.workDate,
+          endsOn: item.workDate,
+          kind: 'falta_injustificada',
+          notes: 'Falta confirmada em massa no registo de presença',
+          recordedBy: principal.staffId,
+          status: 'aprovada',
+          attachmentId: null,
+        })
+        await markOpenAbsence(tx, principal.facilityId, item.staffId, principal.staffId, [item.workDate])
+        await writeAudit(tx, {
+          facilityId: principal.facilityId,
+          actorStaffId: principal.staffId,
+          action: 'absence.confirm_bulk',
+          entityType: 'staff_absence',
+          entityId: id,
+          after: { staffId: item.staffId, workDate: item.workDate, status: 'aprovada', bulkSize: items.length },
+        })
+      }
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  const ref = payrollRefForDate(items[0]!.workDate, reference.payrollCutoffDay)
+  return loadAttendance(token, principal.facilityId, ref.refYear, ref.refMonth, await allowed(token, 'rh.staff.salary_view'))
+}
+
+export async function reopenTimesheet(token: string | null, input: unknown): Promise<AttendanceBoard> {
+  const principal = await authorize(token, 'rh.timesheet.close')
+  const data = parseInput(reopenTimesheetSchema, input)
+  const authorizer = await verifySecondAuthorizer({
+    facilityId: principal.facilityId,
+    actorStaffId: principal.staffId,
+    authorizerStaffId: data.authorizerStaffId,
+    password: data.authorizerPassword,
+    permission: 'rh.timesheet.close',
+  })
+  try {
+    await withTransaction(async (tx) => {
+      const closing = await lockClosing(tx, principal.facilityId, data.refYear, data.refMonth)
+      if (!closing || closing.status !== 'fechado') throw new HttpError(400, 'a folha não está fechada')
+      const reopened = await markClosingReopened(tx, principal.facilityId, closing.id, principal.staffId, data.reason)
+      if (!reopened) throw new HttpError(400, 'a folha não está fechada')
+      await writeAudit(tx, {
+        facilityId: principal.facilityId,
+        actorStaffId: principal.staffId,
+        action: 'timesheet.reopen',
+        entityType: 'timesheet_closing',
+        entityId: closing.id,
+        reason: data.reason,
+        before: { status: 'fechado', closedByName: closing.closed_by_name, closedAt: instant(closing.closed_at) },
+        after: {
+          status: 'em_revisao',
+          requestedByStaffId: principal.staffId,
+          authorizedByStaffId: authorizer.staffId,
+          authorizedByName: authorizer.fullName,
+          reopenedCount: Number(closing.reopened_count ?? 0) + 1,
+        },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return loadAttendance(token, principal.facilityId, data.refYear, data.refMonth, await allowed(token, 'rh.staff.salary_view'))
+}
+
 
 const WEEKDAY_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const
 

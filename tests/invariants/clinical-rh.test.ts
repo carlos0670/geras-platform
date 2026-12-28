@@ -504,7 +504,7 @@ test('ADR-0007: baixa do colaborador, aprovação do RH e falta confirmada', asy
     { facilityId: FACILITY_ID, staffId: person.id },
     { startsOn: futureDay2, endsOn: futureDay2, kind: 'baixa_medica', notes: 'gripe' },
   )
-  await assert.rejects(() => closeTimesheet(admin.token, futureRef), (error: unknown) => error instanceof HttpError && error.message === 'existem baixas por aprovar')
+  await assert.rejects(() => closeTimesheet(admin.token, futureRef), (error: unknown) => error instanceof HttpError && error.message.includes('baixa(s) ou justificação(ões) por aprovar'))
   const pending = await pool.query<{ id: string }>(
     `SELECT id FROM staff_absences WHERE facility_id = $1 AND staff_id = $2 AND status = 'pendente'`,
     [FACILITY_ID, person.id],

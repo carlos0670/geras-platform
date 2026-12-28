@@ -132,6 +132,8 @@ async function loadScale(
     year,
     month,
     status: status ?? 'rascunho',
+    publishedByName: monthRow?.published_by_name ?? null,
+    publishedAt: monthRow?.published_at ? new Date(monthRow.published_at).toISOString() : null,
     periodStart: window.periodStart,
     periodEnd: window.periodEnd,
     retroactiveDays: reference.scaleRetroactiveDays,

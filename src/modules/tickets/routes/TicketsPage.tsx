@@ -361,7 +361,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
       },
       {
         key: 'sectors',
-        header: 'Setores',
+        header: 'Responsável',
         cell: (row) => (
           <div className="flex flex-wrap gap-1">
             {row.sectors.map((sector) => (
@@ -394,6 +394,16 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         ),
       },
       {
+        key: 'age',
+        header: 'Idade / prazo',
+        numeric: true,
+        cell: (row) => {
+          const days = Math.max(0, Math.floor((Date.now() - new Date(row.createdAt).getTime()) / 86400000))
+          const open = row.status !== 'concluido' && row.status !== 'cancelado'
+          return <span className="flex flex-col text-xs"><span className="tabular-nums">{open ? `${days} d em aberto` : 'Fechado'}</span><span className="text-mist">Sem prazo registado</span></span>
+        },
+      },
+      {
         key: 'updated',
         header: 'Atualizado',
         cell: (row) => <span className="text-xs text-mist tabular-nums">{formatPtDateTime(row.updatedAt)}</span>,
@@ -403,7 +413,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         header: '',
         align: 'right',
         cell: (row) => (
-          <Btn size="sm" tone={row.canConfirmOrReopen ? 'primary' : 'neutral'} onClick={() => void openDetail(row.id)}>
+          <Btn size="sm" tone={row.canConfirmOrReopen ? 'primary' : 'ghost'} onClick={() => void openDetail(row.id)}>
             {row.canConfirmOrReopen ? 'Confirmar' : 'Abrir'}
           </Btn>
         ),
@@ -412,7 +422,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
     [openDetail],
   )
 
-  const tickets = board?.tickets ?? []
+  const tickets = [...(board?.tickets ?? [])].sort((a, b) => ((a.status === 'concluido' || a.status === 'cancelado' ? 1 : 0) - (b.status === 'concluido' || b.status === 'cancelado' ? 1 : 0)) || a.createdAt.localeCompare(b.createdAt))
 
   return (
     <div className="flex flex-col gap-6">
@@ -495,7 +505,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
           <button
             type="button"
             onClick={() => setStatusFilter('')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+            className={`min-h-11 rounded-lg px-3 py-2 text-xs font-medium ${
               statusFilter === '' ? 'bg-pine text-sand' : 'bg-sand-muted text-ink'
             }`}
           >
@@ -506,7 +516,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+              className={`min-h-11 rounded-lg px-3 py-2 text-xs font-medium ${
                 statusFilter === st ? 'bg-pine text-sand' : 'bg-sand-muted text-ink'
               }`}
             >
@@ -516,11 +526,13 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {board?.canViewAll ? (
+            <label className="flex items-center gap-2 text-xs font-medium text-ink">
+              Setor responsável
             <select
-              aria-label="Filtrar por setor"
+              aria-label="Filtrar por setor responsável"
               value={sectorFilter}
               onChange={(event) => setSectorFilter(event.target.value as TicketSector | '')}
-              className="h-9 rounded-lg border border-line bg-paper px-2.5 text-xs text-ink"
+              className="min-h-11 rounded-lg border border-line bg-paper px-2.5 text-sm text-ink"
             >
               <option value="">Todos os setores</option>
               {TICKET_SECTORS.map((sector) => (
@@ -529,6 +541,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                 </option>
               ))}
             </select>
+            </label>
           ) : null}
           <label className="inline-flex items-center gap-1.5 text-xs text-ink">
             <input
@@ -588,6 +601,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                               .join(' · ')}
                           </p>
                         ) : null}
+                        <p className="text-xs text-mist">Responsável: {item.sectors.map((sector) => SECTOR_LABEL[sector]).join(' · ')} · {Math.max(0, Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000))} d em aberto · sem prazo registado</p>
                         <div className="flex flex-wrap gap-1">
                           {item.sectors.map((sector) => (
                             <StatusBadge key={sector} tone="neutral">
@@ -598,7 +612,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                         <div className="mt-1 flex justify-end">
                           <Btn
                             size="sm"
-                            tone={item.canConfirmOrReopen ? 'primary' : 'neutral'}
+                            tone={item.canConfirmOrReopen ? 'primary' : 'ghost'}
                             onClick={() => void openDetail(item.id)}
                           >
                             {item.canConfirmOrReopen ? 'Confirmar / Devolver' : 'Abrir detalhe'}

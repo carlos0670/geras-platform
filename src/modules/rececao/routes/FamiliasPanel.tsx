@@ -8,6 +8,7 @@ import type { FamilyBoard, FamilyThread, MessageChannel } from '../schemas.ts'
 import { formatPtDateTime } from './display-units.ts'
 import { AreaField, FormStack, SelectField } from '../../../ui/fields.tsx'
 import { channelLabel, directionLabel, presenceLabel } from './labels.ts'
+import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { loadFamiliesFn, sendFamilyMessageFn } from './rececao-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
@@ -46,6 +47,12 @@ export function FamiliasPanel() {
   }, [load])
 
   const selected = board?.families.find((family) => family.id === selectedId) ?? null
+  const families = [...(board?.families ?? [])].sort((a, b) => {
+    const lastA = a.messages.at(-1); const lastB = b.messages.at(-1)
+    const rank = (last: typeof lastA) => last?.direction === 'inbound' ? 0 : last ? 1 : 2
+    return rank(lastA) - rank(lastB) || (lastB?.createdAt ?? '').localeCompare(lastA?.createdAt ?? '')
+  })
+  const waitingReply = families.filter((family) => family.messages.at(-1)?.direction === 'inbound').length
 
   function openFamily(family: FamilyThread) {
     setSelectedId(family.id)
@@ -86,12 +93,15 @@ export function FamiliasPanel() {
     { key: 'familiar', header: 'Familiar', cell: (row) => row.name },
     { key: 'relacao', header: 'Relação', cell: (row) => row.relation },
     { key: 'telefone', header: 'Telefone', numeric: true, cell: (row) => row.phone ?? '—' },
-    { key: 'estado', header: 'Estado', cell: (row) => presenceLabel(row.residentStatus) },
+    { key: 'estado', header: 'Utente', cell: (row) => presenceLabel(row.residentStatus) },
+    { key: 'ultima', header: 'Última mensagem', cell: (row) => { const last = row.messages.at(-1); return last ? <span className="flex flex-col"><span>{last.body}</span><span className="text-xs text-mist">{directionLabel(last.direction)} · {formatPtDateTime(last.createdAt)}</span></span> : 'Sem mensagens' } },
+    { key: 'resposta', header: 'Resposta', cell: (row) => { const last = row.messages.at(-1); return !last ? <StatusBadge tone="neutral">Sem conversa</StatusBadge> : last.direction === 'inbound' ? <StatusBadge tone="warn">Por responder</StatusBadge> : <StatusBadge tone="success">Respondida</StatusBadge> } },
     {
       key: 'acoes',
       header: '',
+      align: 'right',
       cell: (row) => (
-        <Btn size="sm" tone="neutral" onClick={() => openFamily(row)}>
+        <Btn size="sm" tone="ghost" onClick={() => openFamily(row)}>
           Canal
         </Btn>
       ),
@@ -108,8 +118,8 @@ export function FamiliasPanel() {
   return (
     <div className="mt-6 flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <p className="text-sm text-mist">Mensagens e relatórios para os familiares dos utentes.</p>
-      {board ? <DataTable columns={columns} rows={board.families} /> : <p className="text-mist">A carregar as famílias.</p>}
+      <p className="text-sm text-mist">Mensagens e relatórios para os familiares. {waitingReply} conversas por responder aparecem primeiro; não há marca de leitura registada.</p>
+      <DataTable columns={columns} rows={families} loading={board === null} emptyMessage="Sem familiares registados." />
       <Sheet open={selected !== null} title={selected ? selected.name : 'Canal'} side="right" onClose={() => setSelectedId(null)}>
         {selected ? (
           <FormStack>
@@ -117,7 +127,7 @@ export function FamiliasPanel() {
               {selected.relation} de {selected.residentName}
               {selected.phone ? ` · ${selected.phone}` : ' · sem telefone'}
             </p>
-            <DataTable columns={messageColumns} rows={selected.messages} density="compact" />
+            <DataTable columns={messageColumns} rows={selected.messages} density="compact" emptyMessage="Ainda sem mensagens nesta conversa." />
             {formError ? <Notice>{formError}</Notice> : null}
             {sent ? <Notice tone="success">{sent}</Notice> : null}
             <SelectField label="Canal" value={channel} onChange={(event) => setChannel(event.target.value as MessageChannel)}>

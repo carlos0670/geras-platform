@@ -234,6 +234,7 @@ export type VitalLine = {
   glucose: number | null
   tempTenths: number | null
   summary: string
+  abnormal: string[]
 }
 
 export type NoteAddendum = {
@@ -258,6 +259,7 @@ export type NoteLine = {
 export type NursingBoard = {
   mode: 'formal' | 'simplificado'
   tempHighTenths: number
+  vitalLimits: { sysHigh: number; sysLow: number; diaHigh: number; glucoseHigh: number; glucoseLow: number; tempHighTenths: number }
   residents: Array<{ id: string; fullName: string; status: ResidentStatus }>
   meds: MedLine[]
   history: MedHistoryLine[]
@@ -273,6 +275,10 @@ export type AlertLine = {
   title: string
   details: string | null
   createdAt: string
+  ownerName: string | null
+  ownerSince: string | null
+  resolvedByName: string | null
+  resolvedAt: string | null
 }
 
 export type AlertBoard = {

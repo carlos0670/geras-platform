@@ -3,7 +3,7 @@
 > Id `mod_visao_geral`. Rota `/visao-geral` em `src/routes/visao-geral.tsx`, composta por `VisaoGeralPage.tsx`. Não tem tabelas.
 
 ## 1. Responsabilidade
-Painel do turno: indicadores, alertas abertos, ocupação e movimentos do dia. Não escreve noutros domínios e não lê as tabelas deles.
+Painel do turno: urgências primeiro (idade, responsável e ação direta), indicadores agrupados clínico/operação/financeiro/pessoal, alertas abertos, ocupação reconciliada camas/quartos, escalados/presentes e caixa/fechos. Não escreve noutros domínios e não lê as tabelas deles.
 
 Os euros, a percentagem e a temperatura aparecem na UI. A base continua em cêntimos, pontos base e décimos. Datas em português. O ecrã não mostra nomes de permissões nem identificadores.
 

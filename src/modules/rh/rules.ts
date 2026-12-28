@@ -390,3 +390,16 @@ export function overlapDays(start: string, end: string, periodStart: string, per
   if (last < first) return []
   return eachDate(first, last)
 }
+
+
+export function absenceDeductionCents(
+  salaryCents: number | null,
+  unjustifiedDays: number,
+  dailyShiftMinutes = 480,
+): number | null {
+  if (!Number.isSafeInteger(unjustifiedDays) || unjustifiedDays < 0) {
+    throw new HttpError(400, 'desconto de falta inválido')
+  }
+  if (unjustifiedDays === 0) return salaryCents === null ? null : 0
+  return estimateCostCents(salaryCents, unjustifiedDays * dailyShiftMinutes)
+}

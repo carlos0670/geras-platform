@@ -29,7 +29,7 @@ test('ADR-0010: centro de dia sem quarto, permanente com quarto e extras na cont
   assert.match(panel, /StatusBadge/)
   assert.match(migration, /stay_regime\s+TEXT NOT NULL DEFAULT 'permanente'/)
   assert.match(migration, /'permanente', 'centro_dia', 'fim_de_semana'/)
-  assert.match(readFileSync('scripts/migrate.ts', 'utf8'), /0001_initial\.sql/)
+  assert.match(readFileSync('scripts/migrate.ts', 'utf8'), /db\/migrations/)
   assert.match(readFileSync('docs/adr/0001-arquitetura-consolidada.md', 'utf8'), /Alternativas Rejeitadas/)
 
   const pool = getPool()

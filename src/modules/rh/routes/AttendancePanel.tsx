@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { Btn } from '../../../ui/Btn.tsx'
-import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
+import { DataTable, EmptyState, LoadingState, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
@@ -21,6 +21,8 @@ import {
   decideOvertimeFn,
   loadAttendanceFn,
   confirmMissedFn,
+  confirmMissedBulkFn,
+  reopenTimesheetFn,
   recordAbsenceFn,
   recordAttendanceFn,
   rectifyAttendanceFn,
@@ -58,11 +60,13 @@ function lisbonDay(iso: string): string {
 }
 
 export function AttendancePanel({
+  staffId: currentStaffId,
   manage,
   approveOvertime,
   closeSheet,
   salary,
 }: {
+  staffId: string
   manage: boolean
   approveOvertime: boolean
   closeSheet: boolean
@@ -76,6 +80,8 @@ export function AttendancePanel({
   const close = useServerFn(closeTimesheetFn)
   const absent = useServerFn(recordAbsenceFn)
   const confirmMissed = useServerFn(confirmMissedFn)
+  const confirmMissedBulk = useServerFn(confirmMissedBulkFn)
+  const reopen = useServerFn(reopenTimesheetFn)
   const adjust = useServerFn(adjustTimesheetFn)
   const [board, setBoard] = useState<AttendanceBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
@@ -94,7 +100,7 @@ export function AttendancePanel({
   const [rectifyNextDay, setRectifyNextDay] = useState(false)
   const [rectifyBreak, setRectifyBreak] = useState('0')
   const [rectifyReason, setRectifyReason] = useState('')
-  const [decisionReason, setDecisionReason] = useState('')
+  const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState('')
   const [adjustReason, setAdjustReason] = useState('')
   const [absenceOpen, setAbsenceOpen] = useState(false)
@@ -108,6 +114,11 @@ export function AttendancePanel({
   type AttendanceTab = 'pendencias' | 'registos' | 'extras' | 'ausencias' | 'fecho'
   const [activeTab, setActiveTab] = useState<AttendanceTab>('pendencias')
   const [recordSearch, setRecordSearch] = useState('')
+  const [selectedDivergences, setSelectedDivergences] = useState<Set<string>>(new Set())
+  const [reopenOpen, setReopenOpen] = useState(false)
+  const [reopenReason, setReopenReason] = useState('')
+  const [authorizerId, setAuthorizerId] = useState('')
+  const [authorizerPassword, setAuthorizerPassword] = useState('')
 
   function openRectify(row: AttendanceView) {
     setRectifyTarget(row)
@@ -128,6 +139,9 @@ export function AttendancePanel({
     setRectifyTarget(null)
     setAbsenceOpen(false)
     setAdjustOpen(false)
+    setReopenOpen(false)
+    setAuthorizerPassword('')
+    setSelectedDivergences(new Set())
     setNotice({ tone: 'success', text: success })
   }
 
@@ -147,6 +161,13 @@ export function AttendancePanel({
   }, [load])
 
   const pendingApprovals = board ? board.records.filter((row) => row.approvalStatus === 'pendente_rh') : []
+  const pendingAbsences = board ? board.absences.filter((row) => row.status === 'pendente') : []
+  const visibleDivergences = board
+    ? board.divergences.filter((row) => row.detail !== 'Hora manual por aprovar pelo RH' && row.detail !== 'Hora extra por aprovar')
+    : []
+  const missedDivergences = visibleDivergences.filter((row) => row.detail === 'Sem pica (divergência)')
+  const pendingCount = pendingApprovals.length + pendingAbsences.length + visibleDivergences.length
+  const divergenceKey = (row: { staffId: string; workDate: string; detail: string }) => `${row.staffId}:${row.workDate}:${row.detail}`
 
   const records: Array<DataTableColumn<AttendanceView>> = [
     { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
@@ -210,6 +231,17 @@ export function AttendancePanel({
       cell: (row) => <StatusBadge tone={overtimeTone(row.status)}>{overtimeLabel(row.status)}</StatusBadge>,
     },
     {
+      key: 'motivo',
+      header: 'Motivo da decisão',
+      cell: (row) => row.status === 'pendente_aprovacao' ? (
+        <Field
+          label={`Motivo para ${row.staffName}`}
+          value={decisionReasons[row.id] ?? ''}
+          onChange={(event) => setDecisionReasons((current) => ({ ...current, [row.id]: event.target.value }))}
+        />
+      ) : '—',
+    },
+    {
       key: 'acoes',
       header: '',
       cell: (row) =>
@@ -217,11 +249,12 @@ export function AttendancePanel({
           <span className="flex justify-end gap-2">
             <Btn
               size="sm"
+              tone="ghost"
               disabled={pending}
               onClick={() => {
                 setPending(true)
                 setNotice(null)
-                void decide({ data: { overtimeId: row.id, decision: 'aprovada', approvedMinutes: null, reason: decisionReason } })
+                void decide({ data: { overtimeId: row.id, decision: 'aprovada', approvedMinutes: null, reason: decisionReasons[row.id] ?? '' } })
                   .then((result) => apply(result, 'Hora extra aprovada.'))
                   .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                   .finally(() => setPending(false))
@@ -231,12 +264,12 @@ export function AttendancePanel({
             </Btn>
             <Btn
               size="sm"
-              tone="danger"
+              tone="neutral"
               disabled={pending}
               onClick={() => {
                 setPending(true)
                 setNotice(null)
-                void decide({ data: { overtimeId: row.id, decision: 'rejeitada', approvedMinutes: null, reason: decisionReason } })
+                void decide({ data: { overtimeId: row.id, decision: 'rejeitada', approvedMinutes: null, reason: decisionReasons[row.id] ?? '' } })
                   .then((result) => apply(result, 'Hora extra recusada.'))
                   .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                   .finally(() => setPending(false))
@@ -300,21 +333,6 @@ export function AttendancePanel({
               Registar ausência
             </Btn>
           ) : null}
-          {closeSheet && board && board.closing?.status !== 'fechado' ? (
-            <Btn
-              disabled={pending}
-              onClick={() => {
-                setPending(true)
-                setNotice(null)
-                void close({ data: { refYear: board.refYear, refMonth: board.refMonth } })
-                  .then((result) => apply(result, 'Folha fechada.'))
-                  .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
-                  .finally(() => setPending(false))
-              }}
-            >
-              Fechar folha
-            </Btn>
-          ) : null}
           {manage && board?.closing?.status === 'fechado' ? (
             <Btn tone="neutral" onClick={() => setAdjustOpen(true)}>
               Lançar acerto
@@ -328,11 +346,11 @@ export function AttendancePanel({
           {board.closing ? <StatusBadge tone={closingTone(board.closing.status)}>{closingLabel(board.closing.status)}</StatusBadge> : null}
         </p>
       ) : (
-        <p className="text-mist">A carregar as presenças.</p>
+        <LoadingState>A carregar as presenças…</LoadingState>
       )}
-      <div role="tablist" aria-label="Secções de presenças" className="flex flex-wrap gap-2" data-print-hide>
+      <div role="tablist" aria-label="Secções de presenças" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1" data-print-hide>
         {([
-          ['pendencias', `Pendências (${pendingApprovals.length + (board?.absences.filter((row) => row.status === 'pendente').length ?? 0)})`],
+          ['pendencias', `Pendências (${pendingCount})`],
           ['registos', `Registos do mês (${board?.records.length ?? 0})`],
           ['extras', `Horas extra (${board?.overtime.length ?? 0})`],
           ['ausencias', `Ausências (${board?.absences.length ?? 0})`],
@@ -343,7 +361,7 @@ export function AttendancePanel({
             type="button"
             role="tab"
             aria-selected={activeTab === id}
-            className={`h-10 rounded-lg px-3 text-sm font-medium ${activeTab === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap ${activeTab === id ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
             onClick={() => setActiveTab(id)}
           >
             {label}
@@ -437,49 +455,72 @@ export function AttendancePanel({
           ))}
         </div>
       ) : null}
-      {board && board.divergences.length > 0 ? (
-        <div className="flex flex-col gap-3" data-print-hide>
-          {(() => {
-            const offScheduleAlerts = board.divergences.filter((item) => item.detail.startsWith('Entrada fora da escala'))
-            const otherDivergences = board.divergences.filter((item) => !item.detail.startsWith('Entrada fora da escala'))
-            return (
-              <>
-                {offScheduleAlerts.length > 0 ? (
-                  <Notice tone="danger">
-                    <p className="font-semibold">Avisos de entrada fora da escala</p>
-                    <ul className="mt-1 flex flex-col gap-1">
-                      {offScheduleAlerts.map((item) => (
-                        <li key={`${item.workDate}-${item.staffId}-${item.detail}`} className="flex flex-wrap items-center gap-2">
-                          <StatusBadge tone="danger">Fora da escala</StatusBadge>
-                          <span>
-                            {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Notice>
-                ) : null}
-                {otherDivergences.length > 0 ? (
-                  <Notice tone="warn">
-                    {otherDivergences.slice(0, 6).map((item) => (
-                      <span key={`${item.workDate}-${item.staffName}-${item.detail}`} className="mr-3">
-                        {formatIsoDate(item.workDate)} · {item.staffName} · {item.detail}
-                        {manage && item.detail === 'Sem pica (divergência)' ? (
-                          <Btn size="sm" tone="neutral" disabled={pending} onClick={() => {
-                            setPending(true)
-                            void confirmMissed({ data: { staffId: item.staffId, workDate: item.workDate } })
-                              .then((result) => apply(result, 'Falta confirmada.'))
-                              .finally(() => setPending(false))
-                          }}>Confirmar falta</Btn>
-                        ) : null}
-                      </span>
-                    ))}
-                  </Notice>
-                ) : null}
-              </>
-            )
-          })()}
-        </div>
+      {board ? (
+        <section aria-labelledby="divergencias-titulo" className="flex flex-col gap-3" data-print-hide>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 id="divergencias-titulo" className="text-lg">Divergências ({visibleDivergences.length})</h3>
+              <p className="text-sm text-mist">Uma linha por pessoa e dia. Selecione faltas para confirmar em massa.</p>
+            </div>
+            {manage && missedDivergences.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                <Btn tone="neutral" disabled={pending} onClick={() => setSelectedDivergences(new Set(missedDivergences.map(divergenceKey)))}>
+                  Selecionar {missedDivergences.length} falta(s)
+                </Btn>
+                <Btn
+                  disabled={pending || selectedDivergences.size === 0}
+                  onClick={() => {
+                    const items = missedDivergences.filter((row) => selectedDivergences.has(divergenceKey(row)))
+                    setPending(true); setNotice(null)
+                    void confirmMissedBulk({ data: { items: items.map((row) => ({ staffId: row.staffId, workDate: row.workDate })) } })
+                      .then((result) => apply(result, `${items.length} falta(s) confirmada(s).`))
+                      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                      .finally(() => setPending(false))
+                  }}
+                >
+                  Confirmar selecionadas ({selectedDivergences.size})
+                </Btn>
+              </div>
+            ) : null}
+          </div>
+          <DataTable
+            density="compact"
+            emptyMessage="Sem divergências neste período."
+            columns={[
+              { key: 'selecionar', header: 'Selecionar', cell: (row) => row.detail === 'Sem pica (divergência)' ? (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-5"
+                    checked={selectedDivergences.has(divergenceKey(row))}
+                    aria-label={`Selecionar falta de ${row.staffName} em ${formatIsoDate(row.workDate)}`}
+                    onChange={(event) => setSelectedDivergences((current) => {
+                      const next = new Set(current)
+                      if (event.target.checked) next.add(divergenceKey(row)); else next.delete(divergenceKey(row))
+                      return next
+                    })}
+                  />
+                  Falta
+                </label>
+              ) : '—' },
+              { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
+              { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
+              { key: 'detalhe', header: 'Divergência', cell: (row) => row.detail.startsWith('Entrada fora da escala')
+                ? <StatusBadge tone="danger">{row.detail}</StatusBadge>
+                : <StatusBadge tone="warn">{row.detail}</StatusBadge> },
+              { key: 'acoes', header: '', align: 'right', cell: (row) => manage && row.detail === 'Sem pica (divergência)' ? (
+                <Btn size="sm" tone="ghost" disabled={pending} onClick={() => {
+                  setPending(true); setNotice(null)
+                  void confirmMissed({ data: { staffId: row.staffId, workDate: row.workDate } })
+                    .then((result) => apply(result, 'Falta confirmada.'))
+                    .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                    .finally(() => setPending(false))
+                }}>Confirmar falta</Btn>
+              ) : null },
+            ]}
+            rows={visibleDivergences}
+          />
+        </section>
       ) : null}
       </>
       ) : null}
@@ -501,66 +542,156 @@ export function AttendancePanel({
                 pageSize={25}
               />
             </div>
-          ) : <p className="text-mist" data-print-hide>A carregar as presenças.</p>}
+          ) : <div data-print-hide><LoadingState>A carregar as presenças…</LoadingState></div>}
         </>
       ) : null}
       {activeTab === 'extras' ? (board ? (
         <div className="flex flex-col gap-3" data-print-hide>
           <h3 className="text-lg">Horas extra</h3>
-          <Field label="Motivo da decisão" value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} />
           <DataTable columns={extras} rows={board.overtime} density="compact" loading={false} />
         </div>
-      ) : <p className="text-mist" data-print-hide>A carregar horas extra.</p>) : null}
-      {activeTab === 'ausencias' ? (board && board.absences.length > 0 ? (
+      ) : <div data-print-hide><LoadingState>A carregar horas extra…</LoadingState></div>) : null}
+      {activeTab === 'ausencias' ? (board ? (
         <div className="flex flex-col gap-3" data-print-hide>
-          <h3 className="text-lg">Ausências</h3>
+          <h3 className="text-lg">Ausências ({board.absences.length})</h3>
           <DataTable
             density="compact"
+            emptyMessage="Sem ausências neste período."
             columns={[
               { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
               { key: 'inicio', header: 'Início', numeric: true, cell: (row) => formatIsoDate(row.startsOn) },
               { key: 'fim', header: 'Fim', numeric: true, cell: (row) => formatIsoDate(row.endsOn) },
               { key: 'tipo', header: 'Tipo', cell: (row) => ABSENCE_LABEL[row.kind] },
+              { key: 'estado', header: 'Estado', cell: (row) => <StatusBadge tone={row.status === 'aprovada' ? 'success' : row.status === 'pendente' ? 'warn' : 'danger'}>{row.status}</StatusBadge> },
+              { key: 'notas', header: 'Notas', cell: (row) => row.notes ?? '—' },
             ]}
             rows={board.absences}
           />
         </div>
-      ) : <p className="text-mist" data-print-hide>A carregar ausências.</p>) : null}
-      {activeTab === 'fecho' ? (board?.closing && board.closing.lines.length > 0 ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg">Fecho</h3>
-            {board.closing.status === 'fechado' ? (
-              <Btn tone="neutral" onClick={() => window.print()}>
-                Imprimir folha
-              </Btn>
-            ) : null}
+      ) : <div data-print-hide><LoadingState>A carregar ausências…</LoadingState></div>) : null}
+      {activeTab === 'fecho' ? (board ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg">{board.closing?.status === 'fechado' ? 'Recibo do fecho da folha' : 'Prévia do fecho da folha'}</h3>
+              <p className="text-sm text-mist">
+                {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)} · {board.closingPreview.length} colaborador(es)
+                {board.closing?.status === 'fechado'
+                  ? ` · fechada por ${board.closing.closedByName ?? '—'}${board.closing.closedAt ? ` em ${formatPtDateTime(board.closing.closedAt)}` : ''}`
+                  : ' · confira valores e bloqueios antes de fechar'}
+              </p>
+              {board.closing && board.closing.reopenedCount > 0 ? (
+                <p className="mt-1 text-sm text-warn">
+                  Reaberta {board.closing.reopenedCount} vez(es)
+                  {board.closing.lastReopenedByName ? ` por ${board.closing.lastReopenedByName}` : ''}
+                  {board.closing.lastReopenReason ? `: ${board.closing.lastReopenReason}` : ''}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-2" data-print-hide>
+              {board.closing?.status === 'fechado' ? (
+                <>
+                  <Btn tone="neutral" onClick={() => window.print()}>Imprimir folha</Btn>
+                  {closeSheet ? <Btn tone="neutral" onClick={() => setReopenOpen(true)}>Reabrir com duas autorizações</Btn> : null}
+                </>
+              ) : closeSheet ? (
+                <Btn
+                  disabled={pending || board.closingBlockers.length > 0}
+                  onClick={() => {
+                    setPending(true); setNotice(null)
+                    void close({ data: { refYear: board.refYear, refMonth: board.refMonth } })
+                      .then((result) => apply(result, 'Folha fechada.'))
+                      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                      .finally(() => setPending(false))
+                  }}
+                >
+                  Fechar folha como recibo
+                </Btn>
+              ) : null}
+            </div>
+          </div>
+          {board.closingBlockers.length > 0 ? (
+            <Notice tone="warn">
+              <p className="font-semibold">Ainda não pode fechar ({board.closingBlockers.length} bloqueio(s))</p>
+              <ul className="mt-1 list-disc pl-5">
+                {board.closingBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+              </ul>
+            </Notice>
+          ) : board.closing?.status !== 'fechado' ? (
+            <Notice tone="success">Sem bloqueios. A prévia abaixo é o que fica gravado no fecho.</Notice>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-3" data-print-hide>
+            <div className="rounded-xl border border-line bg-sand-muted p-4">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Faltas injustificadas</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{board.closingPreview.reduce((sum, row) => sum + row.unjustifiedAbsenceDays, 0)} dia(s)</p>
+            </div>
+            <div className="rounded-xl border border-line bg-sand-muted p-4">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Desconto das faltas</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{salary ? formatEuros(board.closingPreview.reduce((sum, row) => sum + (row.absenceDeductionCents ?? 0), 0)) : 'Sem permissão'}</p>
+            </div>
+            <div className="rounded-xl border border-line bg-pine-subtle p-4">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Valor estimado total</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{salary ? formatEuros(board.closingPreview.reduce((sum, row) => sum + (row.estimatedCostCents ?? 0), 0)) : 'Sem permissão'}</p>
+            </div>
           </div>
           <DataTable
             density="compact"
+            emptyMessage="Sem colaboradores para fechar neste período."
             columns={[
               { key: 'nome', header: 'Colaborador', cell: (row) => row.staffName },
-              { key: 'dias', header: 'Dias', align: 'right', numeric: true, cell: (row) => String(row.daysWorked) },
+              { key: 'dias', header: 'Dias trabalhados', align: 'right', numeric: true, cell: (row) => String(row.daysWorked) },
               { key: 'normais', header: 'Normais', align: 'right', numeric: true, cell: (row) => formatMinutes(row.normalMinutes) },
+              { key: 'noturnas', header: 'Noturnas', align: 'right', numeric: true, cell: (row) => formatMinutes(row.nightMinutes) },
               { key: 'extra', header: 'Extra aprovada', align: 'right', numeric: true, cell: (row) => formatMinutes(row.approvedOvertimeMin) },
               { key: 'ferias', header: 'Férias', align: 'right', numeric: true, cell: (row) => String(row.vacationDays) },
+              { key: 'justificadas', header: 'Ausências justificadas', align: 'right', numeric: true, cell: (row) => String(row.justifiedAbsenceDays) },
+              { key: 'faltas', header: 'Faltas injustificadas', align: 'right', numeric: true, cell: (row) => String(row.unjustifiedAbsenceDays) },
               ...(salary
                 ? [
-                    {
-                      key: 'custo',
-                      header: 'Custo estimado',
-                      align: 'right' as const,
-                      numeric: true,
-                      cell: (row: ClosingLineView) => (row.estimatedCostCents === null ? '—' : formatEuros(row.estimatedCostCents)),
-                    },
+                    { key: 'desconto', header: 'Desconto da falta', align: 'right' as const, numeric: true, cell: (row: ClosingLineView) => row.absenceDeductionCents === null ? '—' : formatEuros(row.absenceDeductionCents) },
+                    { key: 'custo', header: 'Valor estimado', align: 'right' as const, numeric: true, cell: (row: ClosingLineView) => row.estimatedCostCents === null ? '—' : formatEuros(row.estimatedCostCents) },
                   ]
                 : []),
             ]}
-            rows={board.closing.lines}
+            rows={board.closingPreview}
           />
+          <p className="text-xs text-mist" data-print-hide>
+            O desconto é uma estimativa pelo vencimento base e duração diária do turno. Fechou, fechou: reabrir exige outra pessoa autorizada, com a palavra-passe dela, e fica registado em auditoria.
+          </p>
         </div>
-      ) : null) : null}
+      ) : <LoadingState>A carregar o fecho…</LoadingState>) : null}
       {activeTab === 'fecho' && board?.closing?.status === 'fechado' ? <PrintSignatures /> : null}
+      <Sheet open={reopenOpen} title="Reabrir folha fechada" side="right" onClose={() => setReopenOpen(false)}>
+        {board ? (
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            setPending(true); setNotice(null)
+            void reopen({ data: {
+              refYear: board.refYear, refMonth: board.refMonth, reason: reopenReason,
+              authorizerStaffId: authorizerId, authorizerPassword,
+            } })
+              .then((result) => apply(result, 'Folha reaberta com duas autorizações e registo em auditoria.'))
+              .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+              .finally(() => setPending(false))
+          }}>
+            <FormStack>
+              <Notice tone="warn">Fechou, fechou. Só reabre com a sua autorização e a de outra pessoa com permissão para fechar a folha. Quem pediu, quem autorizou e o motivo ficam em auditoria.</Notice>
+              <Field label="Motivo da reabertura" required value={reopenReason} onChange={(event) => setReopenReason(event.target.value)} />
+              <SearchableSelect
+                label="Segunda pessoa autorizada"
+                value={authorizerId}
+                onChange={setAuthorizerId}
+                placeholder="Escolha outra pessoa"
+                options={board.staff.filter((person) => person.id !== currentStaffId).map((person) => ({ value: person.id, label: person.fullName }))}
+              />
+              <Field label="Palavra-passe da segunda pessoa" type="password" autoComplete="current-password" required value={authorizerPassword} onChange={(event) => setAuthorizerPassword(event.target.value)} />
+              <Btn type="submit" disabled={pending || !authorizerId || reopenReason.trim().length < 3 || !authorizerPassword}>
+                Reabrir folha
+              </Btn>
+            </FormStack>
+          </form>
+        ) : null}
+      </Sheet>
       <Sheet open={open} title="Registar presença" side="right" onClose={() => setOpen(false)}>
         {board ? (
           <form
@@ -829,8 +960,8 @@ function AbsenceReview({
       <Field label="Notas" value={notes} onChange={(event) => setNotes(event.target.value)} />
       <Field label="Motivo da decisão" value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} />
       <div className="flex gap-2">
-        <Btn disabled={pending} onClick={() => send('aprovada')}>Aprovar</Btn>
-        <Btn tone="danger" disabled={pending} onClick={() => send('recusada')}>Recusar</Btn>
+        <Btn tone="ghost" disabled={pending} onClick={() => send('aprovada')}>Aprovar</Btn>
+        <Btn tone="neutral" disabled={pending} onClick={() => send('recusada')}>Recusar</Btn>
       </div>
     </div>
   )

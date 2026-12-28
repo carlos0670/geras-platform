@@ -97,6 +97,8 @@ export type MapBoard = {
   floors: MapFloor[]
   occupiedRooms: number
   lodgingRooms: number
+  occupiedBeds: number
+  lodgingBeds: number
   occupancyBps: number
 }
 
@@ -124,6 +126,7 @@ export type OrderLine = {
   priority: OrderPriority
   status: OrderStatus
   place: string
+  providerName: string | null
   stockCostCents: number
   externalCostCents: number
   totalCents: number

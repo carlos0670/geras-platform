@@ -271,6 +271,7 @@ export async function deleteHoliday(tx: Transaction, facilityId: string, holiday
 
 export type AuditRow = {
   id: string
+  actor_name: string | null
   action: string
   entity_type: string
   entity_id: string | null
@@ -281,11 +282,24 @@ export async function listAuditRows(facilityId: string): Promise<AuditRow[]> {
   // ADR-0002: a trilha lida é a do lar da sessão. Sem o JSON, para não ecoar segredos.
   return query<AuditRow>(
     { facilityId },
-    `SELECT id, action, entity_type, entity_id::text, reason,
-            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-     FROM audit_log
-     WHERE facility_id = $1
-     ORDER BY created_at DESC, id DESC
-     LIMIT 40`,
+    `SELECT a.id, st.full_name AS actor_name, a.action, a.entity_type, a.entity_id::text, a.reason,
+            to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+     FROM audit_log a
+     LEFT JOIN staff st ON st.id = a.actor_staff_id AND st.facility_id = a.facility_id
+     WHERE a.facility_id = $1
+     ORDER BY a.created_at DESC, a.id DESC
+     LIMIT 100`,
+  )
+}
+
+
+export type StaffNameRow = { id: string; full_name: string }
+
+export async function listStaffNameRows(facilityId: string, ids: readonly string[]): Promise<StaffNameRow[]> {
+  if (ids.length === 0) return []
+  return query<StaffNameRow>(
+    { facilityId },
+    `SELECT id, full_name FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`,
+    [ids],
   )
 }

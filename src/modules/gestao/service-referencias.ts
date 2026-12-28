@@ -8,6 +8,7 @@ import {
   listPriceRows,
   listResidentTypeRows,
   listRoomRows,
+  listStaffNameRows,
   readClinicalSettingsRow,
   readFacilityIdentityRow,
 } from './repo.ts'
@@ -135,4 +136,13 @@ export async function readStructureReference(ctx: TenantContext): Promise<Struct
       status: asStatus(row.status),
     })),
   }
+}
+
+
+export async function readStaffNamesReference(ctx: TenantContext, ids: readonly string[]): Promise<Map<string, string>> {
+  // Leitura pública mínima para mostrar o dono/responsável sem outro módulo tocar em staff.
+  const facilityId = requireFacilityId(ctx)
+  const unique = [...new Set(ids.filter(Boolean))]
+  const rows = await listStaffNameRows(facilityId, unique)
+  return new Map(rows.map((row) => [row.id, row.full_name]))
 }

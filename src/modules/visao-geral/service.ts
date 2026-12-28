@@ -74,13 +74,14 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
           status: row.status,
           title: row.title,
           residentName: row.residentName,
+          ownerName: row.ownerName,
           createdAt: row.createdAt,
         }))
       : null,
     nursing: nursing
       ? {
           tempHighTenths: nursing.tempHighTenths,
-          meds: nursing.meds.map((row) => ({ status: row.status })),
+          meds: nursing.meds.map((row) => ({ status: row.status, residentName: row.residentName, name: row.name, dueTime: row.dueTime })),
           vitals: nursing.vitals.map((row) => ({
             residentName: row.residentName,
             occurredAt: row.occurredAt,
@@ -90,7 +91,7 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
       : null,
     handover: handover ? { status: handover.status } : null,
     map: map
-      ? { occupiedRooms: map.occupiedRooms, lodgingRooms: map.lodgingRooms, occupancyBps: map.occupancyBps }
+      ? { occupiedRooms: map.occupiedRooms, lodgingRooms: map.lodgingRooms, occupiedBeds: map.occupiedBeds, lodgingBeds: map.lodgingBeds, occupancyBps: map.occupancyBps }
       : null,
     orders: orders
       ? orders.orders.map((row) => ({
@@ -99,6 +100,8 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
           status: row.status,
           priority: row.priority,
           totalCents: allowed(permissions, ['financeiro.cashflow.view']) ? row.totalCents : null,
+          openedAt: row.openedAt,
+          providerName: row.providerName,
         }))
       : null,
     gate: gate
@@ -112,7 +115,7 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
           })),
         }
       : null,
-    visits: visits ? visits.visits.map((row) => ({ status: row.status })) : null,
+    visits: visits ? visits.visits.map((row) => ({ status: row.status, visitorName: row.visitorName, residentName: row.residentName, scheduledAt: row.scheduledAt })) : null,
     scale: scale
       ? scale.cells.map((row) => ({ staffName: row.staffName, workDate: row.workDate, cellCode: row.cellCode }))
       : null,
@@ -124,11 +127,14 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
       : null,
     vacations: vacations ? vacations.requests.map((row) => ({ status: row.status })) : null,
     cash: cash
-      ? { receivableCents: cash.receivableCents, payableCents: cash.payableCents, stockCents: cash.stockCents }
+      ? { receivableCents: cash.receivableCents, closingReceivableCents: cash.closingReceivableCents, legacyReceivableCents: cash.legacyReceivableCents, payableCents: cash.payableCents, netOpenCents: cash.netOpenCents, stockCents: cash.stockCents }
       : null,
     stockLow: stock ? stock.items.filter((row) => row.low && row.active).length : null,
     invoices: billing
       ? billing.invoices.map((row) => ({ status: row.status, totalCents: row.totalCents, paidCents: row.paidCents }))
+      : null,
+    closings: billing
+      ? billing.closings.map((row) => ({ status: row.status, residentName: row.residentName, dueDate: row.dueOn, openCents: row.openCents }))
       : null,
     facility: facility
       ? {

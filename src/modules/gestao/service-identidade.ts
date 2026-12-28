@@ -278,6 +278,7 @@ async function loadAudit(facilityId: string): Promise<AuditTrail> {
   return {
     entries: rows.map((row) => ({
       id: row.id,
+      actorName: row.actor_name,
       action: row.action,
       entityType: row.entity_type,
       entityId: row.entity_id,

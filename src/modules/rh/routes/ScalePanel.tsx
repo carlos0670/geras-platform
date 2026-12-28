@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
+import { EmptyState, LoadingState } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
@@ -9,7 +10,7 @@ import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { MonthNav } from '../../../ui/MonthNav.tsx'
 import type { CellCode, ScaleBoard } from '../schemas.ts'
 import { eachDate, manualCellCodes, monthBounds, scaleEditLayer, todayLisbon, weekdayIndex, type ScaleLayer } from '../rules.ts'
-import { formatIsoDate } from './display-units.ts'
+import { formatIsoDate, formatPtDateTime } from './display-units.ts'
 import { FormStack } from './fields.tsx'
 import { CELL_LABEL, monthLabel } from './labels.ts'
 import { PrintMasthead, PrintSignatures, ScalePrintStyle } from './print.tsx'
@@ -271,13 +272,13 @@ export function ScalePanel({
           label={monthLabel(year, month)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          {board ? <StatusBadge tone={board.status === 'publicado' ? 'brand' : 'neutral'}>{board.status === 'publicado' ? 'Publicado' : 'Rascunho'}</StatusBadge> : null}
+          {board ? <StatusBadge tone={board.status === 'publicado' ? 'success' : 'warn'}>{board.status === 'publicado' ? `Publicado${board.publishedByName ? ` por ${board.publishedByName}` : ''}${board.publishedAt ? ` em ${formatPtDateTime(board.publishedAt)}` : ''}` : 'Rascunho por publicar'}</StatusBadge> : null}
           <Btn tone="neutral" onClick={openPrintOptions}>
             Imprimir escala
           </Btn>
           {manage ? (
             <Btn
-              tone="neutral"
+              tone={board?.status === 'publicado' ? 'neutral' : 'primary'}
               disabled={pending}
               onClick={() => {
                 setPending(true)
@@ -295,7 +296,7 @@ export function ScalePanel({
                   .finally(() => setPending(false))
               }}
             >
-              Publicar escala
+              {board?.status === 'publicado' ? 'Republicar escala' : 'Publicar escala'}
             </Btn>
           ) : null}
         </div>
@@ -305,17 +306,40 @@ export function ScalePanel({
           {monthLabel(year, month)}. A folha que inclui o dia 1 vai de {formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}. Um dia já passado pede o motivo. A folha fechada não se altera aqui. Férias e ausências mantêm-se.
         </p>
       ) : (
-        <p className="text-mist">A carregar a escala.</p>
+        <LoadingState>A carregar a escala…</LoadingState>
       )}
       {board ? (
         <>
+          <div className="grid gap-3 sm:grid-cols-3" data-print-hide>
+            <div className="rounded-xl border border-line bg-sand-muted p-3">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Grelha em montagem</p>
+              <p className="mt-1 font-semibold capitalize">{monthLabel(year, month)} · {days.length} dias</p>
+            </div>
+            <div className="rounded-xl border border-line bg-sand-muted p-3">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Período da folha</p>
+              <p className="mt-1 font-semibold tabular-nums">{formatIsoDate(board.periodStart)} a {formatIsoDate(board.periodEnd)}</p>
+            </div>
+            <div className="rounded-xl border border-line bg-sand-muted p-3">
+              <p className="text-xs font-semibold tracking-wider text-mist uppercase">Pessoas</p>
+              <p className="mt-1 font-semibold tabular-nums">{people.length} nesta função · {new Set(board.staff.filter((person) => person.active).map((person) => person.id)).size} ativas no total</p>
+            </div>
+          </div>
+          <div className="sticky top-14 z-20 flex gap-1.5 overflow-x-auto rounded-xl border border-line bg-sand/95 p-2 shadow-sm backdrop-blur" data-print-hide aria-label="Legenda fixa dos códigos da escala">
+            {(Object.keys(CELL_LABEL) as CellCode[]).map((code) => (
+              <span key={code} className={`shrink-0 rounded-md border border-line px-2 py-1 text-xs ${CELL_TONE[code]}`}>
+                <strong>{code}</strong> {CELL_LABEL[code]}
+              </span>
+            ))}
+            <span className="shrink-0 rounded-md border border-pine px-2 py-1 text-xs text-pine">contorno = editável</span>
+            <span className="shrink-0 rounded-md bg-warn-subtle px-2 py-1 text-xs text-warn">hoje</span>
+          </div>
           <div className="flex items-center gap-1.5" data-print-hide>
             <button
               type="button"
               aria-label="Funções anteriores"
               disabled={!canScrollLeft}
               onClick={() => scrollTabs(-1)}
-              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
@@ -336,7 +360,7 @@ export function ScalePanel({
                     key={tab.id}
                     type="button"
                     aria-pressed={selected}
-                    className={`relative shrink-0 snap-start cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap tabular-nums ${tone}`}
+                    className={`relative min-h-11 shrink-0 snap-start cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium whitespace-nowrap tabular-nums ${tone}`}
                     onClick={(event) => {
                       setTabId(tab.id)
                       event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -352,7 +376,7 @@ export function ScalePanel({
               aria-label="Próximas funções"
               disabled={!canScrollRight}
               onClick={() => scrollTabs(1)}
-              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-sand text-ink hover:bg-sand-muted disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -372,7 +396,7 @@ export function ScalePanel({
                   Folha A4 horizontal · {days.length} dias
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 print:mb-1 print:gap-1" aria-label="Legenda dos códigos da escala">
+              <div className="hidden flex-wrap items-center gap-1.5 print:mb-1 print:flex print:gap-1" aria-label="Legenda dos códigos da escala">
                 {(Object.keys(CELL_LABEL) as CellCode[]).map((code) => (
                   <span
                     key={code}
@@ -384,7 +408,7 @@ export function ScalePanel({
               </div>
               {people.length === 0 ? (
                 <div className={printMode === 'aggregate' ? 'print:hidden' : undefined}>
-                  <Notice tone="warn">Sem colaboradores ativos neste turno ou função.</Notice>
+                  <EmptyState>Sem colaboradores ativos neste turno ou função.</EmptyState>
                 </div>
               ) : (
                 <div
@@ -406,7 +430,7 @@ export function ScalePanel({
                           return (
                             <th
                               key={day}
-                              className={`border-r border-b border-line/60 last:border-r-0 px-0 py-1 text-center text-[10px] leading-tight font-semibold tabular-nums ${weekend ? 'bg-sand-muted text-ink' : ''}`}
+                              className={`border-r border-b border-line/60 last:border-r-0 px-0 py-1 text-center text-[10px] leading-tight font-semibold tabular-nums print:bg-transparent ${day === today ? 'bg-warn-subtle text-warn ring-1 ring-warn ring-inset print:ring-0' : weekend ? 'bg-sand-muted text-ink' : ''}`}
                             >
                               <span className="block uppercase">{WEEK[dow]}</span>
                               {Number(day.slice(8, 10))}
@@ -433,7 +457,7 @@ export function ScalePanel({
                               <td
                                 key={day}
                                 title={mark}
-                                className={`relative h-8 overflow-hidden border-r border-b border-line/60 last:border-r-0 p-0 text-center align-middle text-[10px] xl:text-xs ${tone} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
+                                className={`relative h-10 overflow-hidden border-r border-b border-line/60 last:border-r-0 p-0 text-center align-middle text-[10px] print:h-8 xl:text-xs ${tone} ${day === today ? 'bg-warn-subtle print:bg-transparent' : ''} ${locked ? 'opacity-80 print:opacity-100' : 'ring-1 ring-pine/30 ring-inset hover:ring-pine print:ring-0'} ${cell?.rectified ? 'ring-1 ring-warn ring-inset' : ''}`}
                               >
                                 {locked ? (
                                   <span className="font-medium tracking-tighter tabular-nums">{code ?? '—'}</span>
@@ -442,7 +466,7 @@ export function ScalePanel({
                                     <span className="hidden font-medium tracking-tighter tabular-nums print:inline">{code ?? ''}</span>
                                     <select
                                       aria-label={`${person.fullName}, dia ${Number(day.slice(8, 10))}, ${code ? CELL_LABEL[code] : 'sem turno'}`}
-                                      className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent px-0 text-center text-[10px] font-medium tracking-tighter text-current xl:text-xs print:hidden"
+                                      className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent px-0 text-center text-[10px] font-medium tracking-tighter text-current outline-none focus:ring-2 focus:ring-pine focus:ring-inset xl:text-xs print:hidden"
                                       value={code ?? ''}
                                       disabled={pending}
                                       onChange={(event) => {

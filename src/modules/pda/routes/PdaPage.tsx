@@ -226,7 +226,7 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
       <div className="flex items-center gap-2">
         <ClipboardPlus className="size-5 text-pine" aria-hidden="true" />
         <h1 className="text-2xl">Modo PDA</h1>
@@ -255,12 +255,12 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
           </div>
         </Notice>
       ) : null}
-      <div role="tablist" aria-label="Modo PDA" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Modo PDA" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'cuidado'}
-          className={`h-12 cursor-pointer rounded-lg px-3 text-sm font-medium ${tab === 'cuidado' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+          className={`min-h-12 flex-1 cursor-pointer rounded-full px-4 whitespace-nowrap text-sm font-medium ${tab === 'cuidado' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
           onClick={() => setTab('cuidado')}
         >
           Cuidado
@@ -270,7 +270,7 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
             type="button"
             role="tab"
             aria-selected={tab === 'avaria'}
-            className={`h-12 cursor-pointer rounded-lg px-3 text-sm font-medium ${tab === 'avaria' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+            className={`min-h-12 flex-1 cursor-pointer rounded-full px-4 whitespace-nowrap text-sm font-medium ${tab === 'avaria' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
             onClick={() => setTab('avaria')}
           >
             Avaria
@@ -278,7 +278,7 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
         ) : null}
       </div>
       {tab === 'cuidado' ? (
-        <section className="rounded-xl border border-line bg-sand p-6">
+        <section className="rounded-xl border border-line bg-sand p-4 sm:p-6">
           <h2 className="text-xl">Registar cuidado</h2>
           <FormStack>
             <SearchableSelect
@@ -303,16 +303,17 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
             </SelectField>
             <AreaField label="Relato" value={summary} onChange={(event) => setSummary(event.target.value)} />
             <Field
-              label="Temperatura"
+              label="Temperatura (°C)"
               hint="Graus Celsius, por exemplo 37,2"
               inputMode="decimal"
               value={temperature}
               onChange={(event) => setTemperature(event.target.value)}
             />
-            <Btn className="min-h-16" disabled={pending || !residentId || summary.trim().length === 0} onClick={() => void submitCare()}>
+            <Btn className="min-h-16 w-full" disabled={pending || !residentId || summary.trim().length === 0} onClick={() => void submitCare()}>
               <ClipboardPlus className="size-8" />
               Registar cuidado
             </Btn>
+            {pending ? <p className="text-sm text-mist">A enviar…</p> : !residentId ? <p className="text-sm font-medium text-warn">Falta escolher o utente para registar.</p> : summary.trim().length === 0 ? <p className="text-sm font-medium text-warn">Falta escrever o relato para registar.</p> : null}
             {lastCare ? (
               <Btn tone="neutral" className="min-h-16" disabled={pending} onClick={() => void sendCare(lastCare, true)}>
                 Enviar o mesmo registo outra vez
@@ -321,7 +322,7 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
           </FormStack>
         </section>
       ) : (
-        <section className="rounded-xl border border-line bg-sand p-6">
+        <section className="rounded-xl border border-line bg-sand p-4 sm:p-6">
           <div className="mb-4 flex items-center gap-2">
             <Wrench className="size-5 text-pine" aria-hidden="true" />
             <h2 className="text-xl">Registar avaria</h2>
@@ -346,9 +347,10 @@ export function PdaPage({ canReturnToPanel = false }: { canReturnToPanel?: boole
                   </option>
                 ))}
               </SelectField>
-              <Btn className="min-h-16" disabled={pending || title.trim().length === 0 || !floorId} onClick={() => void submitFault()}>
+              <Btn className="min-h-16 w-full" disabled={pending || title.trim().length === 0 || !floorId} onClick={() => void submitFault()}>
                 Registar avaria
               </Btn>
+              {pending ? <p className="text-sm text-mist">A enviar…</p> : title.trim().length === 0 ? <p className="text-sm font-medium text-warn">Falta o título da avaria para registar.</p> : !floorId ? <p className="text-sm font-medium text-warn">Falta escolher o piso para registar.</p> : null}
             </FormStack>
           )}
         </section>

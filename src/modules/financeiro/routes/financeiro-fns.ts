@@ -30,6 +30,9 @@ import {
   saveTemplateSchema,
   toggleRecurringChargeSchema,
   chargeIdSchema,
+  closeAccountingSchema,
+  exportAccountingSchema,
+  reopenAccountingSchema,
 } from '../schemas.ts'
 import {
   adjustStock,
@@ -39,9 +42,11 @@ import {
   receiveResidentGoods,
   cancelOpenCharge,
   cancelPurchase,
+  closeAccounting,
   consumeStock,
   createPurchase,
   createResidentInvoice,
+  exportAccountingClosings,
   issueCreditNote,
   issueFromContract,
   issueInvoice,
@@ -57,6 +62,7 @@ import {
   readTemplates,
   registerDirectBill,
   registerPayment,
+  reopenAccounting,
   registerSupplierBill,
   rejectPurchase,
   saveCharge,
@@ -216,3 +222,14 @@ export const saveBillingCatalogExtraFn = createServerFn({ method: 'POST' })
 export const registerDirectBillFn = createServerFn({ method: 'POST' })
   .validator(registerDirectBillSchema)
   .handler(async ({ data }) => run(() => registerDirectBill(token(), data)))
+
+
+export const closeAccountingFn = createServerFn({ method: 'POST' })
+  .validator(closeAccountingSchema)
+  .handler(async ({ data }) => run(() => closeAccounting(token(), data)))
+export const reopenAccountingFn = createServerFn({ method: 'POST' })
+  .validator(reopenAccountingSchema)
+  .handler(async ({ data }) => run(() => reopenAccounting(token(), data)))
+export const exportAccountingFn = createServerFn({ method: 'POST' })
+  .validator(exportAccountingSchema)
+  .handler(async ({ data }) => run(() => exportAccountingClosings(token(), data)))

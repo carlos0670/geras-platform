@@ -11,6 +11,8 @@ import {
   cancelVacation,
   closeTimesheet,
   confirmMissedShift,
+  confirmMissedShiftsBulk,
+  reopenTimesheet,
   confirmShiftSwap,
   countPendingRhRequests,
   deactivateStaff,
@@ -45,6 +47,8 @@ import {
   proposeSwapSchema,
   publishScaleSchema,
   confirmMissedSchema,
+  confirmMissedBulkSchema,
+  reopenTimesheetSchema,
   recordAbsenceSchema,
   reviewAbsenceSchema,
   rectifyAttendanceSchema,
@@ -345,6 +349,27 @@ export const loadStaffAttendanceSheetFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     try {
       return { ok: true as const, sheet: await readStaffAttendanceSheet(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+
+export const confirmMissedBulkFn = createServerFn({ method: 'POST' })
+  .validator(confirmMissedBulkSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await confirmMissedShiftsBulk(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const reopenTimesheetFn = createServerFn({ method: 'POST' })
+  .validator(reopenTimesheetSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await reopenTimesheet(token(), data) }
     } catch (error) {
       return failure(error)
     }

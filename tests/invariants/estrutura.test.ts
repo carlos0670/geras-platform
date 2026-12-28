@@ -612,9 +612,10 @@ test('ADR-0001: admitir utentes atualiza o mapa e a visão geral sem ficha clín
     const occupancy = panel.kpis.find((item) => item.label === 'Ocupação')
     assert.deepEqual(occupancy, {
       label: 'Ocupação',
+      group: 'operacao',
       kind: 'bps',
       value: 10_000,
-      detail: '10 de 10 quartos',
+      detail: '20 de 20 camas · 10 de 10 quartos',
       link: { to: '/estrutura', search: { tab: 'mapa' } },
     })
     const panelText = JSON.stringify(panel)
@@ -634,9 +635,10 @@ test('ADR-0001: admitir utentes atualiza o mapa e a visão geral sem ficha clín
     const laterPanel = await readShiftPanel(readerSession.token, new Date('2026-12-05T10:00:00.000Z'))
     assert.deepEqual(laterPanel.kpis.find((item) => item.label === 'Ocupação'), {
       label: 'Ocupação',
+      group: 'operacao',
       kind: 'bps',
       value: occupancyBps(19, 20),
-      detail: '10 de 10 quartos',
+      detail: '19 de 20 camas · 10 de 10 quartos',
       link: { to: '/estrutura', search: { tab: 'mapa' } },
     })
     assert.equal(hidden.some((token) => JSON.stringify(later).includes(token)), false)

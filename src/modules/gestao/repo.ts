@@ -8,5 +8,5 @@ export type { ClinicalSettingsRow, OvertimeRoleRow, RhSettingsRow } from './repo
 export { listOvertimeRoleRows, lockClinicalSettings, lockRhSettings, readClinicalSettingsRow, readRhSettingsRow, replaceOvertimeApprovers, replaceSwapViewers, updateClinicalSettings, updateRhSettings } from './repo-config-clinica-rh.ts'
 export type { DeviceRow, IntegrationRow } from './repo-aparelhos-integracoes.ts'
 export { findDevicesByTokenHash, insertDevice, listDeviceRows, listIntegrationRows, lockDevice, lockIntegration, updateDeviceStatus, upsertIntegration } from './repo-aparelhos-integracoes.ts'
-export type { AuditRow, FacilityIdentityRow, FacilityIdentityUpdate, HolidayRow } from './repo-identidade.ts'
-export { deleteHoliday, insertHoliday, insertLogoAttachment, insertOwnedAttachment, listAuditRows, listHolidayRows, listHolidayRowsInTransaction, lockFacilityIdentityRow, readAttachmentKey, readFacilityIdentityRow, updateFacilityIdentity } from './repo-identidade.ts'
+export type { AuditRow, FacilityIdentityRow, FacilityIdentityUpdate, HolidayRow, StaffNameRow } from './repo-identidade.ts'
+export { deleteHoliday, insertHoliday, insertLogoAttachment, insertOwnedAttachment, listAuditRows, listHolidayRows, listHolidayRowsInTransaction, listStaffNameRows, lockFacilityIdentityRow, readAttachmentKey, readFacilityIdentityRow, updateFacilityIdentity } from './repo-identidade.ts'

@@ -142,6 +142,27 @@ function editorFromIntegration(slot: IntegrationSlot): IntegrationEditor {
   }
 }
 
+const AUDIT_ACTION_LABEL: Record<string, string> = {
+  'timesheet.reopen': 'Folha de presenças reaberta',
+  'accounting_close.close': 'Fecho de contabilidade fechado',
+  'accounting_close.reopen': 'Fecho de contabilidade reaberto',
+  'accounting_close.export': 'Fecho de contabilidade exportado',
+  'accounting_close.pay': 'Recebimento em fecho de contabilidade',
+  'alert.resolve': 'Alerta resolvido',
+  'absence.confirm_bulk': 'Falta confirmada em massa',
+}
+const AUDIT_ENTITY_LABEL: Record<string, string> = {
+  timesheet_closing: 'Fecho de presenças',
+  accounting_closing: 'Fecho de contabilidade',
+  alert: 'Alerta',
+  absence: 'Ausência',
+  kiosk_device: 'Aparelho',
+  role: 'Perfil',
+  facility: 'Lar',
+}
+function auditActionLabel(action: string): string { return AUDIT_ACTION_LABEL[action] ?? action.replaceAll('_', ' ').replaceAll('.', ' · ') }
+function auditEntityLabel(entity: string): string { return AUDIT_ENTITY_LABEL[entity] ?? entity.replaceAll('_', ' ') }
+
 export function AccessPanel({ permissions }: { permissions: readonly Permission[] }) {
   const canRbac = permissions.includes('config.rbac.manage')
   const canDevices = permissions.includes('config.devices.manage')
@@ -473,8 +494,9 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
       numeric: true,
       cell: (row) => formatPtDateTime(row.createdAt),
     },
-    { key: 'action', header: 'Ação', cell: (row) => row.action },
-    { key: 'entity', header: 'Entidade', cell: (row) => row.entityType },
+    { key: 'actor', header: 'Quem', cell: (row) => row.actorName ?? 'Sistema' },
+    { key: 'action', header: 'Ação', cell: (row) => auditActionLabel(row.action) },
+    { key: 'entity', header: 'Entidade', cell: (row) => auditEntityLabel(row.entityType) },
     { key: 'reason', header: 'Motivo', cell: (row) => row.reason ?? '—' },
   ]
 
@@ -486,11 +508,11 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
 
   return (
     <div className="mt-6 flex flex-col gap-8">
-      <div role="tablist" aria-label="Secções de acessos" className="flex flex-wrap gap-2">
-        {canRbac ? <button type="button" role="tab" aria-selected={activeTab === 'perfis'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'perfis' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('perfis')}>Perfis</button> : null}
-        {canDevices ? <button type="button" role="tab" aria-selected={activeTab === 'aparelhos'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'aparelhos' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('aparelhos')}>Aparelhos PDA e ponto</button> : null}
-        {canIntegrations ? <button type="button" role="tab" aria-selected={activeTab === 'integracoes'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'integracoes' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('integracoes')}>Integrações</button> : null}
-        {canAudit ? <button type="button" role="tab" aria-selected={activeTab === 'auditoria'} className={`h-10 rounded-lg px-3 text-sm ${activeTab === 'auditoria' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`} onClick={() => setActiveTab('auditoria')}>Auditoria</button> : null}
+      <div role="tablist" aria-label="Secções de acessos" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
+        {canRbac ? <button type="button" role="tab" aria-selected={activeTab === 'perfis'} className={`min-h-11 shrink-0 rounded-full px-4 text-sm whitespace-nowrap ${activeTab === 'perfis' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`} onClick={() => setActiveTab('perfis')}>Perfis</button> : null}
+        {canDevices ? <button type="button" role="tab" aria-selected={activeTab === 'aparelhos'} className={`min-h-11 shrink-0 rounded-full px-4 text-sm whitespace-nowrap ${activeTab === 'aparelhos' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`} onClick={() => setActiveTab('aparelhos')}>Aparelhos PDA e ponto{devices.some((device) => device.status === 'pending') ? ` (${devices.filter((device) => device.status === 'pending').length} pendentes)` : ''}</button> : null}
+        {canIntegrations ? <button type="button" role="tab" aria-selected={activeTab === 'integracoes'} className={`min-h-11 shrink-0 rounded-full px-4 text-sm whitespace-nowrap ${activeTab === 'integracoes' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`} onClick={() => setActiveTab('integracoes')}>Integrações</button> : null}
+        {canAudit ? <button type="button" role="tab" aria-selected={activeTab === 'auditoria'} className={`min-h-11 shrink-0 rounded-full px-4 text-sm whitespace-nowrap ${activeTab === 'auditoria' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`} onClick={() => setActiveTab('auditoria')}>Auditoria</button> : null}
       </div>
       {canRbac && activeTab === 'perfis' ? (
         <section className="flex flex-col gap-4">
@@ -536,10 +558,9 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
             </Notice>
           ) : null}
           <p className="text-sm text-mist">
-            O aparelho nasce pendente. Autorizar, recusar ou revogar fica neste lar. O bloqueio de PIN é do colaborador, não do
-            aparelho.
+            {devices.filter((device) => device.status === 'pending').length} aparelhos pendentes aparecem primeiro. O aparelho nasce pendente; autorizar, recusar ou revogar fica neste lar e na auditoria. O bloqueio de PIN é do colaborador, não do aparelho.
           </p>
-          <DataTable columns={deviceColumns} rows={devices} />
+          <DataTable columns={deviceColumns} rows={[...devices].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || a.label.localeCompare(b.label))} emptyMessage="Sem aparelhos registados." />
         </section>
       ) : null}
 
@@ -548,7 +569,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
           <h3 className="text-lg">Integrações</h3>
           {integrationNotice ? <Notice tone={integrationNotice.tone}>{integrationNotice.text}</Notice> : null}
           <p className="text-sm text-mist">
-            Pagamentos, fiscal e WhatsApp. A chave é cifrada e este ecrã só mostra os últimos 4 caracteres.
+            Pagamentos e WhatsApp; a faturação fiscal é externa. A chave é cifrada e este ecrã só mostra os últimos 4 caracteres.
           </p>
           <DataTable columns={integrationColumns} rows={integrations} />
         </section>
@@ -558,7 +579,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
         <section className="flex flex-col gap-4 border-t border-line pt-6">
           <h3 className="text-lg">Auditoria</h3>
           {auditNotice ? <Notice tone={auditNotice.tone}>{auditNotice.text}</Notice> : null}
-          <p className="text-sm text-mist">Leitura do registo de auditoria deste lar. Não inclui chaves de integração.</p>
+          <p className="text-sm text-mist">Quem fez, o quê e porquê — incluindo reaberturas com duas autorizações. Não inclui chaves de integração nem JSON.</p>
           <div className="grid gap-3 md:grid-cols-2">
             <SearchField value={auditSearch} onChange={setAuditSearch} placeholder="Pesquisar ator, ação ou entidade" ariaLabel="Pesquisar auditoria" />
             <div className="flex items-end gap-2">
@@ -571,7 +592,7 @@ export function AccessPanel({ permissions }: { permissions: readonly Permission[
             rows={entries.filter((entry) => {
               if (auditDate && !entry.createdAt.startsWith(auditDate)) return false
               const needle = auditSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-              return !needle || `${entry.action} ${entry.entityType} ${entry.reason ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+              return !needle || `${entry.actorName ?? ''} ${auditActionLabel(entry.action)} ${entry.action} ${auditEntityLabel(entry.entityType)} ${entry.entityType} ${entry.reason ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
             })}
             pageSize={25}
             loading={loadingAudit}

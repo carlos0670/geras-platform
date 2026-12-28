@@ -180,3 +180,18 @@
     border-radius: 9999px;
   }
 }
+
+/* Mobile-first transversal: tabelas de dados viram cartões por linha.
+   Só ecrã pequeno; impressão e folhas A4 ficam exatamente como estavam. */
+@media screen and (max-width: 767px) {
+  input, select, textarea { font-size: 16px; }
+  .responsive-table-wrap { border: 0; background: transparent; overflow: visible; }
+  .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display: block; width: 100%; }
+  .responsive-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .responsive-table tbody { display: flex; flex-direction: column; gap: 0.75rem; }
+  .responsive-table tr { border: 1px solid var(--color-line); border-radius: 0.75rem; background: var(--color-sand); padding: 0.5rem 0.75rem; }
+  .responsive-table td { display: grid; grid-template-columns: minmax(7rem, 38%) 1fr; gap: 0.75rem; align-items: start; border: 0; padding-inline: 0; text-align: left !important; overflow-wrap: anywhere; }
+  .responsive-table td::before { content: attr(data-label); color: var(--color-mist); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding-top: 0.15rem; }
+  .responsive-table td > * { min-width: 0; }
+  .responsive-table td button, .responsive-table td a { min-height: 44px; }
+}

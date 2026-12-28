@@ -3,14 +3,17 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { HttpError } from '../../src/core/auth/http-error.ts'
+import { hashPassword } from '../../src/core/auth/password.ts'
 import { createSession } from '../../src/core/auth/session-middleware.ts'
 import { closePool, getPool } from '../../src/core/db/index.ts'
 import { eurosToCents, formatEuros, formatPercent, percentToBps } from '../../src/modules/financeiro/routes/display-units.ts'
 import {
   approvePurchase,
+  closeAccounting,
   consumeStock,
   createPurchase,
   createResidentInvoice,
+  exportAccountingClosings,
   issueCreditNote,
   issueFromContract,
   notifyInvoice,
@@ -24,6 +27,7 @@ import {
   recordStockIssueForTenant,
   registerDirectBill,
   registerPayment,
+  reopenAccounting,
   registerSupplierBill,
   saveCharge,
   saveContract,
@@ -68,11 +72,13 @@ test('ADR-0005: financeiro guarda cêntimos, respeita a fronteira e mostra euros
   const repo = ['repo', 'repo-contratos', 'repo-faturacao', 'repo-stock-compras'].map((name) => source(`src/modules/financeiro/${name}.ts`)).join('\n')
   assert.match(service, /from '\.\.\/clinica\/service\.ts'/)
   assert.match(service, /from '\.\.\/gestao\/service\.ts'/)
-  assert.match(service, /from '\.\.\/rececao\/service\.ts'/)
+  assert.equal(service.includes("from '../rececao/service.ts'"), false)
   assert.match(service, /listResidentsForTenant/)
   assert.match(service, /readResidentFileForTenant/)
   assert.match(service, /readFinanceReference/)
-  assert.match(service, /enqueueInvoiceNotice/)
+  assert.equal(service.includes('enqueueInvoiceNotice'), false)
+  assert.match(service, /emissão fiscal desativada/)
+  assert.match(service, /verifySecondAuthorizer/)
   assert.match(service, /recordStockIssueForTenant/)
   assert.match(service, /openPayableForTenant/)
   assert.equal(/clinica\/repo|gestao\/repo|rececao\/repo/.test(service), false)
@@ -86,16 +92,18 @@ test('ADR-0005: financeiro guarda cêntimos, respeita a fronteira e mostra euros
     assert.equal(new RegExp(`\\b${table}\\b`).test(repo), false, table)
   }
   assert.match(repo, /facility_id = \$1/)
-  for (const name of ['saveContract', 'issueFromContract', 'registerPayment', 'issueCreditNote', 'registerSupplierBill', 'consumeStock']) {
+  for (const name of ['saveContract', 'closeAccounting', 'reopenAccounting', 'exportAccountingClosings', 'registerPayment', 'registerSupplierBill', 'consumeStock']) {
     const body = sliceFn(service, name)
     assert.ok(body.indexOf('await authorize') < body.indexOf('withTransaction'), name)
   }
-  for (const name of ['saveContract', 'registerPayment', 'issueCreditNote', 'registerSupplierBill']) {
+  for (const name of ['saveContract', 'closeAccounting', 'reopenAccounting', 'exportAccountingClosings', 'registerPayment', 'registerSupplierBill']) {
     const body = sliceFn(service, name)
     assert.ok(body.indexOf('withTransaction') < body.indexOf('writeAudit'), name)
   }
-  assert.match(service.slice(service.indexOf('async function writeDraft')), /writeAudit/)
-  assert.match(service.slice(service.indexOf('async function issueLocked')), /writeAudit/)
+  assert.match(service, /accounting_close\.close/)
+  assert.match(service, /accounting_close\.reopen/)
+  assert.match(service, /accounting_close\.export/)
+  assert.match(source('db/migrations/0005_accounting_closings.sql'), /accounting_closings/)
   assert.match(service.slice(service.indexOf('async function issueStock')), /writeAudit/)
   const stockIssue = sliceFn(service, 'recordStockIssueForTenant')
   assert.match(stockIssue, /readFinanceReference/)
@@ -153,7 +161,7 @@ after(async () => {
   await closePool()
 })
 
-test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem stock', async () => {
+test('ADR-0002: fecho de contabilidade isola o lar, exporta e não apaga histórico nem stock', async () => {
   const pool = getPool()
   const probe = randomBytes(4).toString('hex')
   const ids = {
@@ -161,6 +169,7 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
     viewRole: '',
     noneRole: '',
     clerk: '',
+    secondClerk: '',
     viewer: '',
     outsider: '',
     floorType: '',
@@ -233,6 +242,17 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
       [FACILITY_ID, ids.role, `FN${probe}`, `Tesoureiro ${probe}`],
     )
     ids.clerk = clerk.rows[0]!.id
+    const secondClerk = await pool.query<{ id: string }>(
+      `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
+      [FACILITY_ID, ids.role, `FS${probe}`, `Segunda Tesoureira ${probe}`],
+    )
+    ids.secondClerk = secondClerk.rows[0]!.id
+    const secondPassword = await hashPassword('Segunda!2026')
+    await pool.query(
+      `INSERT INTO staff_logins (staff_id, facility_id, username, password_hash, password_salt, work_access)
+       VALUES ($1, $2, $3, $4, $5, TRUE)`,
+      [ids.secondClerk, FACILITY_ID, `segunda_${probe}`, secondPassword.password_hash, secondPassword.password_salt],
+    )
     const viewer = await pool.query<{ id: string }>(
       `INSERT INTO staff (facility_id, role_id, badge_code, full_name, hired_on) VALUES ($1, $2, $3, $4, DATE '2026-12-01') RETURNING id`,
       [FACILITY_ID, ids.viewRole, `FW${probe}`, `Consulta ${probe}`],
@@ -375,70 +395,117 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
     assert.equal(contracts.contracts.some((item) => item.residentName === `Alheio ${probe}`), false)
     const contractId = contracts.contracts.find((item) => item.residentName === `Utente ${probe}`)!.id
 
-    const issued = await issueFromContract(clerkSession.token, {
-      contractId,
+    const closedBoard = await closeAccounting(clerkSession.token, {
+      residentId: ids.resident,
       refYear: 2026,
       refMonth: 12,
-      kind: 'mensalidade',
+      includeBase: true,
+      recurringChargeIds: [],
+      chargeIds: [],
     })
-    const invoice = issued.invoices.find((item) => item.residentName === `Utente ${probe}` && item.docType === 'fatura')
-    assert.ok(invoice)
-    assert.match(invoice.number ?? '', /^FT 2026\/\d+$/)
-    assert.equal(invoice.subtotalCents, 185_000)
-    assert.equal(invoice.taxCents, 42_550)
-    assert.equal(invoice.totalCents, 227_550)
-    assert.equal(invoice.taxRateBps, 2_300)
-    assert.equal(invoice.status, 'emitida')
-    assert.equal(formatEuros(invoice.subtotalCents), '1 850,00 €')
-    assert.equal(formatEuros(invoice.totalCents), '2 275,50 €')
-    assert.equal(formatPercent(invoice.taxRateBps), '23%')
-    await assert.rejects(() => issueFromContract(viewerSession.token, {
+    const closing = closedBoard.closings.find((item) => item.residentId === ids.resident && item.refYear === 2026 && item.refMonth === 12)
+    assert.ok(closing)
+    assert.equal(closing.status, 'fechado')
+    assert.equal(closing.subtotalCents, 185_000)
+    assert.equal(closing.taxCents, 42_550)
+    assert.equal(closing.totalCents, 227_550)
+    assert.equal(closing.baseCents, 227_550)
+    assert.equal(closing.lines.length, 1)
+    assert.equal(formatEuros(closing.subtotalCents), '1 850,00 €')
+    assert.equal(formatEuros(closing.totalCents), '2 275,50 €')
+    assert.equal(closedBoard.invoices.some((item) => item.residentId === ids.resident), false)
+    await assert.rejects(() => closeAccounting(viewerSession.token, {
+      residentId: ids.resident,
+      refYear: 2026,
+      refMonth: 12,
+      includeBase: true,
+      recurringChargeIds: [],
+      chargeIds: [],
+    }), rejected(403))
+    await assert.rejects(() => closeAccounting(clerkSession.token, {
+      residentId: ids.resident,
+      refYear: 2026,
+      refMonth: 12,
+      includeBase: true,
+      recurringChargeIds: [],
+      chargeIds: [],
+    }), rejected(400))
+    await assert.rejects(() => issueFromContract(clerkSession.token, {
       contractId,
       refYear: 2026,
       refMonth: 12,
       kind: 'mensalidade',
-    }), rejected(403))
+    }), rejected(400))
+    await assert.rejects(() => notifyInvoice(clerkSession.token, { invoiceId: closing.id }), rejected(400))
+    await assert.rejects(() => issueCreditNote(clerkSession.token, { invoiceId: closing.id, reason: `Acerto ${probe}` }), rejected(400))
 
     const visible = await readBilling(viewerSession.token)
-    assert.equal(visible.invoices.some((item) => item.id === invoice.id), true)
+    assert.equal(visible.closings.some((item) => item.id === closing.id), true)
 
-    const notified = await notifyInvoice(clerkSession.token, { invoiceId: invoice.id })
-    assert.equal(notified.invoices.some((item) => item.id === invoice.id), true)
-    const outbox = await pool.query<{ context_kind: string }>(
-      `SELECT context_kind FROM whatsapp_outbox WHERE facility_id = $1 AND phone_to = '910000222'`,
-      [FACILITY_ID],
-    )
-    assert.equal(outbox.rows.length, 1)
-    assert.equal(outbox.rows[0]!.context_kind, 'invoice')
+    const exported = await exportAccountingClosings(clerkSession.token, { closingIds: [closing.id] })
+    assert.equal(exported.totalCents, 227_550)
+    assert.match(exported.csv, new RegExp(`Utente ${probe}`))
+    assert.match(exported.csv, /2275,50/)
+    assert.equal(exported.board.closings.find((item) => item.id === closing.id)?.status, 'exportado')
+    await assert.rejects(() => exportAccountingClosings(clerkSession.token, { closingIds: [closing.id] }), rejected(400))
 
     const paid = await registerPayment(clerkSession.token, {
-      invoiceId: invoice.id,
+      closingId: closing.id,
       amountCents: 100_000,
       method: 'transferencia',
       notes: '',
     })
-    assert.equal(paid.invoices.find((item) => item.id === invoice.id)?.status, 'paga_parcial')
-    assert.equal(paid.invoices.find((item) => item.id === invoice.id)?.paidCents, 100_000)
+    assert.equal(paid.closings.find((item) => item.id === closing.id)?.paidCents, 100_000)
+    assert.equal(paid.closings.find((item) => item.id === closing.id)?.openCents, 127_550)
     const payment = await pool.query<{ id: string }>(
-      `SELECT id FROM payments WHERE facility_id = $1 AND invoice_id = $2`,
-      [FACILITY_ID, invoice.id],
+      `SELECT id FROM payments WHERE facility_id = $1 AND accounting_closing_id = $2`,
+      [FACILITY_ID, closing.id],
     )
     assert.equal(payment.rows.length, 1)
 
-    const credited = await issueCreditNote(clerkSession.token, { invoiceId: invoice.id, reason: `Acerto ${probe}` })
-    const original = credited.invoices.find((item) => item.id === invoice.id)
-    const credit = credited.invoices.find((item) => item.docType === 'nota_credito' && item.residentName === `Utente ${probe}`)
-    assert.equal(original?.status, 'anulada')
-    assert.ok(credit)
-    assert.equal(credit.totalCents, 227_550)
-    const stillThere = await pool.query<{ status: string }>(
-      `SELECT status FROM invoices WHERE facility_id = $1 AND id = $2`,
-      [FACILITY_ID, invoice.id],
+    await assert.rejects(() => reopenAccounting(clerkSession.token, {
+      closingId: closing.id,
+      reason: `Correção ${probe}`,
+      authorizerStaffId: ids.clerk,
+      authorizerPassword: 'Segunda!2026',
+    }), rejected(403))
+    await assert.rejects(() => reopenAccounting(clerkSession.token, {
+      closingId: closing.id,
+      reason: `Correção ${probe}`,
+      authorizerStaffId: ids.secondClerk,
+      authorizerPassword: 'errada',
+    }), rejected(403))
+    const reopened = await reopenAccounting(clerkSession.token, {
+      closingId: closing.id,
+      reason: `Correção ${probe}`,
+      authorizerStaffId: ids.secondClerk,
+      authorizerPassword: 'Segunda!2026',
+    })
+    const reopenedClosing = reopened.closings.find((item) => item.id === closing.id)
+    assert.equal(reopenedClosing?.status, 'em_revisao')
+    assert.equal(reopenedClosing?.lines.length, 0)
+    assert.equal(reopenedClosing?.reopenedCount, 1)
+    assert.equal(reopenedClosing?.lastReopenReason, `Correção ${probe}`)
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log WHERE facility_id = $1 AND entity_id = $2 AND action = 'accounting_close.reopen'`,
+      [FACILITY_ID, closing.id],
     )
-    assert.equal(stillThere.rows[0]!.status, 'anulada')
+    assert.equal(audit.rows.length, 1)
+
+    const reclosed = await closeAccounting(clerkSession.token, {
+      residentId: ids.resident,
+      refYear: 2026,
+      refMonth: 12,
+      includeBase: true,
+      recurringChargeIds: [],
+      chargeIds: [],
+    })
+    assert.equal(reclosed.closings.find((item) => item.id === closing.id)?.status, 'fechado')
+    assert.equal(reclosed.closings.find((item) => item.id === closing.id)?.paidCents, 100_000)
+    assert.equal(reclosed.closings.find((item) => item.id === closing.id)?.openCents, 127_550)
     const paymentRemains = await pool.query<{ id: string }>(
-      `SELECT id FROM payments WHERE facility_id = $1 AND invoice_id = $2`,
-      [FACILITY_ID, invoice.id],
+      `SELECT id FROM payments WHERE facility_id = $1 AND accounting_closing_id = $2`,
+      [FACILITY_ID, closing.id],
     )
     assert.equal(paymentRemains.rows.length, 1)
 
@@ -537,16 +604,22 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
     assert.equal(purchases.bills.some((row) => row.id === payable.billId && row.totalCents === 5_000), true)
 
     const cash = await readCashflow(clerkSession.token)
-    assert.equal(cash.receivableCents, 0)
+    assert.equal(cash.closingReceivableCents, 127_550)
+    assert.equal(cash.legacyReceivableCents, 0)
+    assert.equal(cash.receivableCents, 127_550)
     assert.equal(cash.payableCents, 5_900)
+    assert.equal(cash.netOpenCents, 121_650)
     assert.equal(cash.stockCents, 450)
     assert.equal(formatEuros(cash.payableCents), '59,00 €')
     assert.equal(formatEuros(cash.stockCents), '4,50 €')
     assert.equal(cash.invoices.some((row) => row.residentName === `Alheio ${probe}`), false)
   } finally {
-    const staffIds = [ids.clerk, ids.viewer, ids.outsider].filter(Boolean)
+    const staffIds = [ids.clerk, ids.secondClerk, ids.viewer, ids.outsider].filter(Boolean)
     if (ids.resident) {
-      await pool.query(`DELETE FROM payments WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM payments WHERE facility_id = $1 AND (invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2) OR accounting_closing_id IN (SELECT id FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2))`, [FACILITY_ID, ids.resident])
+      await pool.query(`UPDATE resident_charges SET accounting_closing_line_id = NULL WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM accounting_closing_lines WHERE facility_id = $1 AND closing_id IN (SELECT id FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, ids.resident])
+      await pool.query(`DELETE FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
       await pool.query(`DELETE FROM resident_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
       await pool.query(`DELETE FROM invoice_lines WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, ids.resident])
       await pool.query(`DELETE FROM invoices WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, ids.resident])
@@ -579,6 +652,7 @@ test('ADR-0002: a faturação isola o lar e não apaga fatura, pagamento nem sto
     if (staffIds.length > 0) {
       await pool.query(`DELETE FROM audit_log WHERE facility_id = $1 AND actor_staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
       await pool.query(`DELETE FROM staff_sessions WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
+      await pool.query(`DELETE FROM staff_logins WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
       await pool.query(`DELETE FROM staff WHERE facility_id = $1 AND id = ANY($2::uuid[])`, [FACILITY_ID, staffIds])
     }
     const roleIds = [ids.role, ids.viewRole, ids.noneRole].filter(Boolean)
@@ -598,10 +672,12 @@ test('ADR-0001 §6: recorrentes, pré-visualização agrupada, categoria de comp
   assert.match(financeiroPage, /Compras & Serviços/)
   assert.match(comprasPanel, /Registar serviço \/ despesa/)
   assert.match(comprasPanel, /Categoria \/ Origem/)
-  assert.match(faturacaoPanel, /A faturar/)
-  assert.match(faturacaoPanel, /Faturas emitidas/)
+  assert.match(faturacaoPanel, /A fechar/)
+  assert.match(faturacaoPanel, /Fechos e exportação/)
   assert.match(faturacaoPanel, /Extras e recorrentes/)
-  assert.match(faturacaoPanel, /Emitir fatura/)
+  assert.match(faturacaoPanel, /Fechar contabilidade/)
+  assert.match(faturacaoPanel, /Exportar selecionados/)
+  assert.equal(faturacaoPanel.includes('Emitir fatura'), false)
   assert.match(faturacaoPanel, /formatPercent/)
   assert.match(faturacaoPanel, /<Btn/)
 
@@ -726,23 +802,36 @@ test('ADR-0001 §6: recorrentes, pré-visualização agrupada, categoria de comp
     assert.equal(preview.recurringItems.some((item) => item.id === rec.id), true)
     assert.equal(preview.extraItems.length, 2)
 
-    const emitted = await createResidentInvoice(clerkSession.token, {
+    const closed = await closeAccounting(clerkSession.token, {
       residentId,
       refYear: 2028,
       refMonth: 6,
       includeBase: true,
       recurringChargeIds: [rec.id],
       chargeIds: [extraA.id],
-      mode: 'emitida',
     })
-    const inv = emitted.invoices.find((row) => row.residentId === residentId && row.refYear === 2028 && row.refMonth === 6)
-    assert.ok(inv)
-    assert.match(inv.number ?? '', /^FT 2028\/\d+$/)
-    assert.equal(inv.totalCents, 56_000)
-    assert.equal(emitted.charges.find((row) => row.id === extraA.id)?.status, 'faturado')
-    assert.equal(emitted.charges.find((row) => row.id === extraB.id)?.status, 'pendente')
+    const closing = closed.closings.find((row) => row.residentId === residentId && row.refYear === 2028 && row.refMonth === 6)
+    assert.ok(closing)
+    assert.equal(closing.status, 'fechado')
+    assert.equal(closing.totalCents, 56_000)
+    assert.equal(closing.baseCents, 50_000)
+    assert.equal(closing.recurringCents, 4_500)
+    assert.equal(closing.extrasCents, 1_500)
+    assert.equal(closed.charges.find((row) => row.id === extraA.id)?.status, 'fechado')
+    assert.equal(closed.charges.find((row) => row.id === extraB.id)?.status, 'pendente')
+    assert.equal(closed.invoices.some((row) => row.residentId === residentId), false)
 
-    // Guarda contra dupla mensalidade base no mesmo período.
+    await assert.rejects(
+      () => closeAccounting(clerkSession.token, {
+        residentId,
+        refYear: 2028,
+        refMonth: 6,
+        includeBase: true,
+        recurringChargeIds: [],
+        chargeIds: [],
+      }),
+      rejected(400),
+    )
     await assert.rejects(
       () => createResidentInvoice(clerkSession.token, {
         residentId,
@@ -800,6 +889,10 @@ test('ADR-0001 §6: recorrentes, pré-visualização agrupada, categoria de comp
     assert.equal(directBill.totalCents, 12_500)
   } finally {
     if (residentId) {
+      await pool.query(`DELETE FROM payments WHERE facility_id = $1 AND accounting_closing_id IN (SELECT id FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, residentId])
+      await pool.query(`UPDATE resident_charges SET accounting_closing_line_id = NULL WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM accounting_closing_lines WHERE facility_id = $1 AND closing_id IN (SELECT id FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, residentId])
+      await pool.query(`DELETE FROM accounting_closings WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
       await pool.query(`DELETE FROM resident_recurring_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
       await pool.query(`DELETE FROM resident_charges WHERE facility_id = $1 AND resident_id = $2`, [FACILITY_ID, residentId])
       await pool.query(`DELETE FROM invoice_lines WHERE facility_id = $1 AND invoice_id IN (SELECT id FROM invoices WHERE facility_id = $1 AND resident_id = $2)`, [FACILITY_ID, residentId])

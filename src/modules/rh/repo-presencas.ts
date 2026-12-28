@@ -492,17 +492,34 @@ export type ClosingRow = {
   period_start: string
   period_end: string
   status: string
+  closed_by_name: string | null
+  closed_at: Date | string | null
+  reopened_count: number
+  last_reopened_by_name: string | null
+  last_reopened_at: Date | string | null
+  last_reopen_reason: string | null
 }
+
+const closingSelect = `
+  c.id, c.ref_year, c.ref_month,
+  to_char(c.period_start, 'YYYY-MM-DD') AS period_start,
+  to_char(c.period_end, 'YYYY-MM-DD') AS period_end,
+  c.status, closer.full_name AS closed_by_name, c.closed_at,
+  c.reopened_count, reopener.full_name AS last_reopened_by_name,
+  c.last_reopened_at, c.last_reopen_reason
+`
+const closingFrom = `
+  FROM timesheet_closings c
+  LEFT JOIN staff closer ON closer.id = c.closed_by AND closer.facility_id = c.facility_id
+  LEFT JOIN staff reopener ON reopener.id = c.last_reopened_by AND reopener.facility_id = c.facility_id
+`
 
 export async function readClosing(facilityId: string, refYear: number, refMonth: number): Promise<ClosingRow | null> {
   const rows = await query<ClosingRow>(
     { facilityId },
-    `SELECT id, ref_year, ref_month,
-            to_char(period_start, 'YYYY-MM-DD') AS period_start,
-            to_char(period_end, 'YYYY-MM-DD') AS period_end,
-            status
-     FROM timesheet_closings
-     WHERE facility_id = $1 AND ref_year = $2 AND ref_month = $3`,
+    `SELECT ${closingSelect}
+     ${closingFrom}
+     WHERE c.facility_id = $1 AND c.ref_year = $2 AND c.ref_month = $3`,
     [refYear, refMonth],
   )
   return rows.length === 1 ? rows[0]! : null
@@ -517,13 +534,10 @@ export async function lockClosing(
   const rows = await queryInTransaction<ClosingRow>(
     tx,
     { facilityId },
-    `SELECT id, ref_year, ref_month,
-            to_char(period_start, 'YYYY-MM-DD') AS period_start,
-            to_char(period_end, 'YYYY-MM-DD') AS period_end,
-            status
-     FROM timesheet_closings
-     WHERE facility_id = $1 AND ref_year = $2 AND ref_month = $3
-     FOR UPDATE`,
+    `SELECT ${closingSelect}
+     ${closingFrom}
+     WHERE c.facility_id = $1 AND c.ref_year = $2 AND c.ref_month = $3
+     FOR UPDATE OF c`,
     [refYear, refMonth],
   )
   return rows.length === 1 ? rows[0]! : null
@@ -533,15 +547,12 @@ export async function lockClosedCovering(tx: Transaction, facilityId: string, wo
   const rows = await queryInTransaction<ClosingRow>(
     tx,
     { facilityId },
-    `SELECT id, ref_year, ref_month,
-            to_char(period_start, 'YYYY-MM-DD') AS period_start,
-            to_char(period_end, 'YYYY-MM-DD') AS period_end,
-            status
-     FROM timesheet_closings
-     WHERE facility_id = $1 AND status = 'fechado'
-       AND period_start <= $2::date AND period_end >= $2::date
+    `SELECT ${closingSelect}
+     ${closingFrom}
+     WHERE c.facility_id = $1 AND c.status = 'fechado'
+       AND c.period_start <= $2::date AND c.period_end >= $2::date
      LIMIT 1
-     FOR UPDATE`,
+     FOR UPDATE OF c`,
     [workDate],
   )
   return rows[0] ?? null
@@ -560,7 +571,9 @@ export async function insertClosing(
      RETURNING id, ref_year, ref_month,
                to_char(period_start, 'YYYY-MM-DD') AS period_start,
                to_char(period_end, 'YYYY-MM-DD') AS period_end,
-               status`,
+               status, NULL AS closed_by_name, NULL AS closed_at,
+               reopened_count, NULL AS last_reopened_by_name,
+               last_reopened_at, last_reopen_reason`,
     [input.refYear, input.refMonth, input.periodStart, input.periodEnd, input.status],
   )
   return rows[0]!
@@ -584,6 +597,27 @@ export async function markClosingClosed(
   return rows.length === 1
 }
 
+export async function markClosingReopened(
+  tx: Transaction,
+  facilityId: string,
+  closingId: string,
+  reopenedBy: string,
+  reason: string,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE timesheet_closings
+     SET status = 'em_revisao', closed_by = NULL, closed_at = NULL,
+         reopened_count = reopened_count + 1,
+         last_reopened_by = $3, last_reopened_at = now(), last_reopen_reason = $4
+     WHERE facility_id = $1 AND id = $2 AND status = 'fechado'
+     RETURNING id`,
+    [closingId, reopenedBy, reason],
+  )
+  return rows.length === 1
+}
+
 export type ClosingLineRow = {
   staff_id: string
   staff_name: string
@@ -595,6 +629,7 @@ export type ClosingLineRow = {
   vacation_days: number
   justified_absence_days: number
   unjustified_absence_days: number
+  absence_deduction_cents: string | null
   estimated_cost_cents: string | null
 }
 
@@ -603,7 +638,9 @@ export async function listClosingLines(facilityId: string, closingId: string): P
     { facilityId },
     `SELECT l.staff_id, s.full_name AS staff_name, l.days_worked, l.normal_minutes, l.night_minutes,
             l.sunday_holiday_minutes, l.approved_overtime_min, l.vacation_days,
-            l.justified_absence_days, l.unjustified_absence_days, l.estimated_cost_cents::text AS estimated_cost_cents
+            l.justified_absence_days, l.unjustified_absence_days,
+            l.absence_deduction_cents::text AS absence_deduction_cents,
+            l.estimated_cost_cents::text AS estimated_cost_cents
      FROM timesheet_closing_lines l
      JOIN staff s ON s.id = l.staff_id AND s.facility_id = l.facility_id
      WHERE l.facility_id = $1 AND l.closing_id = $2
@@ -626,6 +663,7 @@ export async function replaceClosingLines(
     vacationDays: number
     justifiedAbsenceDays: number
     unjustifiedAbsenceDays: number
+    absenceDeductionCents: number | null
     estimatedCostCents: number | null
   }>,
 ): Promise<void> {
@@ -642,8 +680,8 @@ export async function replaceClosingLines(
       `INSERT INTO timesheet_closing_lines (
          facility_id, closing_id, staff_id, days_worked, normal_minutes, night_minutes,
          sunday_holiday_minutes, approved_overtime_min, vacation_days,
-         justified_absence_days, unjustified_absence_days, estimated_cost_cents
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+         justified_absence_days, unjustified_absence_days, absence_deduction_cents, estimated_cost_cents
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         closingId,
         line.staffId,
@@ -655,6 +693,7 @@ export async function replaceClosingLines(
         line.vacationDays,
         line.justifiedAbsenceDays,
         line.unjustifiedAbsenceDays,
+        line.absenceDeductionCents,
         line.estimatedCostCents,
       ],
     )

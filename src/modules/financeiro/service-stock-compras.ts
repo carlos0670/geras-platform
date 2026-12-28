@@ -19,6 +19,7 @@ import {
   insertRequestItem,
   insertSupplier,
   listItemRows,
+  listMaintenanceOrderProviderRows,
   listRequestItemRows,
   listSupplierRows,
   lockBill,
@@ -521,6 +522,12 @@ export async function readMaintenanceCatalog(ctx: TenantContext): Promise<Mainte
       })),
     suppliers: suppliers.map((row) => ({ id: row.id, name: row.name })),
   }
+}
+
+export async function readMaintenanceOrderProviders(ctx: TenantContext): Promise<Record<string, string>> {
+  const facilityId = requireFacilityId(ctx)
+  const rows = await listMaintenanceOrderProviderRows(facilityId)
+  return Object.fromEntries(rows.map((row) => [row.maintenance_order_id, row.provider_name]))
 }
 
 export async function readPurchases(token: string | null): Promise<PurchaseBoard> {

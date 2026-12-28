@@ -1,15 +1,16 @@
 import type { ButtonHTMLAttributes } from 'react'
 
 const sizes = {
-  sm: 'h-8 px-3 text-sm',
-  md: 'h-10 px-4 text-sm',
-  lg: 'h-12 px-5 text-base',
+  sm: 'min-h-11 px-3 text-sm sm:min-h-9',
+  md: 'min-h-12 px-4 text-sm sm:min-h-10',
+  lg: 'min-h-12 px-5 text-base',
 } as const
 
 const tones = {
   primary: 'bg-pine text-sand hover:bg-pine-deep',
   danger: 'bg-clay text-sand hover:bg-clay-deep',
   neutral: 'border border-line bg-sand text-ink hover:bg-sand-muted',
+  ghost: 'text-pine hover:bg-pine-subtle',
 } as const
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {

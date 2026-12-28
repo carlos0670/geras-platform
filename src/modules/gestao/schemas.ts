@@ -425,6 +425,7 @@ export type IntegrationList = {
 
 export type AuditEntry = {
   id: string
+  actorName: string | null
   action: string
   entityType: string
   entityId: string | null

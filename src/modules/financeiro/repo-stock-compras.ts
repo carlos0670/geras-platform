@@ -354,6 +354,19 @@ export async function listBillRows(facilityId: string): Promise<BillRow[]> {
   )
 }
 
+export type MaintenanceOrderProviderRow = { maintenance_order_id: string; provider_name: string }
+
+export async function listMaintenanceOrderProviderRows(facilityId: string): Promise<MaintenanceOrderProviderRow[]> {
+  return query<MaintenanceOrderProviderRow>(
+    { facilityId },
+    `SELECT DISTINCT ON (sb.maintenance_order_id) sb.maintenance_order_id::text AS maintenance_order_id, s.name AS provider_name
+     FROM supplier_bills sb
+     JOIN suppliers s ON s.id = sb.supplier_id AND s.facility_id = sb.facility_id
+     WHERE sb.facility_id = $1 AND sb.maintenance_order_id IS NOT NULL
+     ORDER BY sb.maintenance_order_id, sb.created_at DESC`,
+  )
+}
+
 export async function lockBill(tx: Transaction, facilityId: string, billId: string): Promise<BillRow | null> {
   const rows = await queryInTransaction<BillRow>(
     tx,

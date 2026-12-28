@@ -339,6 +339,12 @@ export function PessoalPage() {
 
   const selectedBusinessDays = countRangeBusinessDays(startsOn, endsOn || startsOn, holidayDates)
   const incomingSwapCount = (desk?.swaps ?? []).filter((row) => row.colleagueId === desk?.staffId && row.status === 'proposta').length
+  const nextShift = [...(desk?.shifts ?? [])].filter((row) => row.workDate >= today && WORK_SHIFT_CODES.has(row.cellCode)).sort((a, b) => a.workDate.localeCompare(b.workDate))[0] ?? null
+  const vacationPending = (desk?.vacations ?? []).filter((row) => row.status === 'pedido').length
+  const vacationApproved = (desk?.vacations ?? []).filter((row) => row.status === 'aprovado').length
+  const swapPending = (desk?.swaps ?? []).filter((row) => row.status === 'proposta').length
+  const absencePending = (desk?.absences ?? []).filter((row) => row.status === 'pendente').length
+  const deskLooksEmpty = Boolean(desk && desk.shifts.length === 0 && desk.attendance.length === 0 && desk.vacations.length === 0 && desk.swaps.length === 0)
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
@@ -377,6 +383,17 @@ export function PessoalPage() {
       </div>
 
       {notice ? <Notice tone={noticeTone}>{notice}</Notice> : null}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Próximo turno e pedidos">
+        <div className="rounded-xl border border-pine/40 bg-pine/5 p-4">
+          <p className="text-xs font-medium text-mist">Próximo turno</p>
+          <p className="mt-1 text-xl font-semibold">{nextShift ? `${formatIsoDate(nextShift.workDate)} · ${shiftLabel(nextShift.cellCode)}` : 'Sem turno neste mês'}</p>
+          <p className="text-xs text-mist">{nextShift?.workDate === today ? 'É hoje' : 'Escala publicada para si'}</p>
+        </div>
+        <div className="rounded-xl border border-line bg-sand p-4"><p className="text-xs font-medium text-mist">Férias</p><p className="mt-1 text-xl font-semibold tabular-nums">{vacationPending} por decidir</p><p className="text-xs text-mist tabular-nums">{vacationApproved} aprovadas</p></div>
+        <div className="rounded-xl border border-line bg-sand p-4"><p className="text-xs font-medium text-mist">Trocas</p><p className="mt-1 text-xl font-semibold tabular-nums">{swapPending} propostas</p><p className="text-xs text-mist tabular-nums">{incomingSwapCount} à espera da sua resposta</p></div>
+        <div className="rounded-xl border border-line bg-sand p-4"><p className="text-xs font-medium text-mist">Baixas / justificações</p><p className="mt-1 text-xl font-semibold tabular-nums">{absencePending} pendentes</p><p className="text-xs text-mist">Estado dos seus pedidos</p></div>
+      </section>
+      {deskLooksEmpty ? <Notice>Esta página está vazia porque não tem escala, presenças nem pedidos neste mês. É normal em perfis de direção/administração sem turno; os pedidos que criar aparecem aqui com o estado.</Notice> : null}
 
       <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3" aria-label="Resumo mensal">
         <div className="rounded-xl border border-line bg-sand p-3.5">
@@ -431,33 +448,33 @@ export function PessoalPage() {
       </section>
 
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
-        <div role="tablist" aria-label="Registos pessoais" className="flex items-center gap-2 border-b border-line pb-3">
+        <div role="tablist" aria-label="Registos pessoais" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'ponto'}
             onClick={() => setActiveTab('ponto')}
-            className={`h-9 cursor-pointer rounded-lg px-3 text-sm font-medium ${activeTab === 'ponto' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink hover:bg-sand-muted'}`}
+            className={`min-h-11 shrink-0 cursor-pointer rounded-full px-4 text-sm font-medium whitespace-nowrap ${activeTab === 'ponto' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
           >
-            Presença
+            Presença ({desk?.attendance.length ?? 0})
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'ferias'}
             onClick={() => setActiveTab('ferias')}
-            className={`h-9 cursor-pointer rounded-lg px-3 text-sm font-medium ${activeTab === 'ferias' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink hover:bg-sand-muted'}`}
+            className={`min-h-11 shrink-0 cursor-pointer rounded-full px-4 text-sm font-medium whitespace-nowrap ${activeTab === 'ferias' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
           >
-            Férias
+            Férias ({desk?.vacations.length ?? 0})
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'trocas'}
             onClick={() => setActiveTab('trocas')}
-            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium ${activeTab === 'trocas' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink hover:bg-sand-muted'}`}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium whitespace-nowrap ${activeTab === 'trocas' ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
           >
-            <span>Trocas</span>
+            <span>Trocas ({desk?.swaps.length ?? 0})</span>
             {incomingSwapCount > 0 ? (
               <span
                 className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
@@ -477,6 +494,8 @@ export function PessoalPage() {
               { key: 'out', header: 'Saída', numeric: true, cell: (row) => (row.clockOut ? formatPtDateTime(row.clockOut) : '—') },
             ]}
             rows={desk?.attendance ?? []}
+            loading={desk === null}
+            emptyMessage="Sem presenças registadas neste mês."
           />
         ) : activeTab === 'ferias' ? (
           <DataTable
@@ -497,6 +516,8 @@ export function PessoalPage() {
               },
             ]}
             rows={desk?.vacations ?? []}
+            loading={desk === null}
+            emptyMessage="Sem pedidos de férias."
           />
         ) : (
           <DataTable
@@ -526,6 +547,8 @@ export function PessoalPage() {
               },
             ]}
             rows={desk?.swaps ?? []}
+            loading={desk === null}
+            emptyMessage="Sem propostas de troca."
           />
         )}
       </section>

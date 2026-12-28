@@ -16,7 +16,7 @@ export const contractStatuses = ['ativo', 'suspenso', 'encerrado'] as const
 export const invoiceStatuses = ['rascunho', 'emitida', 'paga_parcial', 'paga', 'em_atraso', 'anulada'] as const
 export const invoiceDocTypes = ['fatura', 'nota_credito'] as const
 export const lineKinds = ['mensalidade', 'extra', 'acerto'] as const
-export const chargeStatuses = ['pendente', 'faturado', 'cancelado'] as const
+export const chargeStatuses = ['pendente', 'faturado', 'fechado', 'cancelado'] as const
 export const paymentMethods = ['transferencia', 'mbway', 'multibanco', 'numerario', 'debito_direto', 'cartao'] as const
 export const supplyCategories = ['clinico', 'higiene', 'limpeza', 'alimentacao', 'manutencao', 'outros'] as const
 export const supplierCategories = ['insumos', 'clinico', 'higiene', 'limpeza', 'alimentacao', 'servicos', 'manutencao', 'energia', 'agua', 'outros'] as const
@@ -112,10 +112,13 @@ export const prepareDraftSchema = z.strictObject({
 export const invoiceIdSchema = z.strictObject({ invoiceId: uuidSchema })
 
 export const registerPaymentSchema = z.strictObject({
-  invoiceId: uuidSchema,
+  invoiceId: uuidSchema.nullable().optional(),
+  closingId: uuidSchema.nullable().optional(),
   amountCents: z.number().int().positive().max(10_000_000_000),
   method: paymentMethodSchema,
   notes: noteSchema,
+}).refine((value) => Boolean(value.invoiceId) !== Boolean(value.closingId), {
+  message: 'indique uma fatura antiga ou um fecho',
 })
 
 export const creditNoteSchema = z.strictObject({
@@ -258,6 +261,26 @@ export const createResidentInvoiceSchema = z.strictObject({
   mode: z.enum(['rascunho', 'emitida']),
 })
 
+export const closeAccountingSchema = z.strictObject({
+  residentId: uuidSchema,
+  refYear: z.number().int().min(2000).max(2100),
+  refMonth: z.number().int().min(1).max(12),
+  includeBase: z.boolean(),
+  recurringChargeIds: z.array(uuidSchema).max(200),
+  chargeIds: z.array(uuidSchema).max(500),
+})
+
+export const reopenAccountingSchema = z.strictObject({
+  closingId: uuidSchema,
+  reason: z.string().trim().min(1).max(500),
+  authorizerStaffId: uuidSchema,
+  authorizerPassword: z.string().min(1).max(200),
+})
+
+export const exportAccountingSchema = z.strictObject({
+  closingIds: z.array(uuidSchema).min(1).max(500),
+})
+
 export const payBillSchema = z.strictObject({
   billId: uuidSchema,
   amountCents: z.number().int().positive().max(10_000_000_000),
@@ -379,6 +402,8 @@ export type InvoicePreview = {
   dueOn: string
   hasActiveContract: boolean
   alreadyInvoicedBase: boolean
+  closingId: string | null
+  closingStatus: AccountingClosingStatus | null
   baseItem: {
     contractId: string
     description: string
@@ -445,11 +470,69 @@ export type BillingResident = {
   financialResponsibleName: string | null
 }
 
+export type AccountingClosingStatus = 'em_revisao' | 'fechado' | 'exportado'
+
+export type AccountingClosingLine = {
+  id: string
+  kind: 'mensalidade' | 'recorrente' | 'extra' | 'acerto'
+  description: string
+  quantityMilli: number
+  unitCents: number
+  taxRateBps: number
+  exemptionReason: string | null
+  netCents: number
+  taxCents: number
+  totalCents: number
+  chargeDate: string | null
+}
+
+export type AccountingClosingView = {
+  id: string
+  residentId: string
+  residentName: string
+  responsibleName: string
+  responsibleTaxId: string | null
+  responsibleAddress: string | null
+  refYear: number
+  refMonth: number
+  status: AccountingClosingStatus
+  dueOn: string
+  subtotalCents: number
+  taxCents: number
+  totalCents: number
+  paidCents: number
+  openCents: number
+  baseCents: number
+  recurringCents: number
+  extrasCents: number
+  closedByName: string | null
+  closedAt: string | null
+  exportedByName: string | null
+  exportedAt: string | null
+  exportBatchId: string | null
+  reopenedCount: number
+  lastReopenedByName: string | null
+  lastReopenedAt: string | null
+  lastReopenReason: string | null
+  lines: AccountingClosingLine[]
+}
+
+export type AccountingExport = {
+  board: BillingBoard
+  batchId: string
+  filename: string
+  csv: string
+  closingIds: string[]
+  totalCents: number
+}
+
 export type BillingBoard = {
   contracts: BillingContract[]
   charges: ChargeLine[]
   recurringCharges: RecurringChargeLine[]
   invoices: InvoiceView[]
+  closings: AccountingClosingView[]
+  closingAuthorizers: Array<{ staffId: string; fullName: string }>
   extras: CatalogExtra[]
   residents: BillingResident[]
 }
@@ -561,10 +644,24 @@ export type CashBill = {
   status: BillStatus
 }
 
+export type CashClosing = {
+  id: string
+  residentName: string
+  responsibleName: string
+  period: string
+  dueOn: string
+  openCents: number
+  status: AccountingClosingStatus
+}
+
 export type CashBoard = {
   receivableCents: number
+  closingReceivableCents: number
+  legacyReceivableCents: number
   payableCents: number
   stockCents: number
+  netOpenCents: number
+  closings: CashClosing[]
   invoices: CashInvoice[]
   bills: CashBill[]
 }

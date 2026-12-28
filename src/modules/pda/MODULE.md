@@ -36,3 +36,4 @@ A página pessoal exige sessão `work`, `personal` ou `pda` do próprio colabora
 - Cada escrita de campo valida uma permissão atómica antes de chamar o serviço do outro módulo. O `facility_id` sai da sessão ou do aparelho autorizado.
 - O PIN não se compara com a lista inteira. O bloqueio grava-se no colaborador. A temperatura entra em décimos e o ecrã mostra °C. Datas em português. Sem nomes de permissões nem identificadores visíveis.
 - Prova: `tests/invariants/pda-kiosk.test.ts`.
+- UI: Página Pessoal mostra próximo turno e contadores por estado; PDA em coluna mobile com motivo exato quando o botão está desativado.

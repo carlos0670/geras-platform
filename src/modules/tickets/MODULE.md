@@ -22,3 +22,4 @@ Coordenação interna entre setores (Admissão de Utente, Mudança de Quarto, Al
 - Todas as queries filtradas por `facility_id = $1` (ADR-0001 §2).
 - Prova: `tests/invariants/tickets.test.ts`.
 - Snapshot `resident_safe_label` (`Pronome + Último Nome`) sem NIF, SNS ou dados clínicos na descrição geral.
+- UI: abertos mais antigos primeiro, responsável por setor, idade e ausência de prazo registado explícita; filtro de setor com etiqueta visível.

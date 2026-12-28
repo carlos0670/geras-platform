@@ -72,7 +72,7 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
   const families = board?.residents.find((resident) => resident.id === draft.residentId)?.families ?? []
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const needle = normalize(search)
-  const rows = (board?.visits ?? []).filter((visit) => {
+  const rows = [...(board?.visits ?? [])].sort((a, b) => (a.status === 'pedido' ? 0 : 1) - (b.status === 'pedido' ? 0 : 1) || a.scheduledAt.localeCompare(b.scheduledAt)).filter((visit) => {
     if (filter === 'pendentes' && visit.status !== 'pedido') return false
     if (dateFilter && !visit.scheduledAt.startsWith(dateFilter)) return false
     if (!needle) return true
@@ -107,6 +107,15 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
     { key: 'utente', header: 'Utente', cell: (row) => row.residentName },
     { key: 'tipo', header: 'Tipo', cell: (row) => kindLabel(row.kind) },
     { key: 'quando', header: 'Quando', numeric: true, cell: (row) => <span className="whitespace-nowrap">{formatPtDateTime(row.scheduledAt)}</span> },
+    { key: 'urgencia', header: 'Urgência', cell: (row) => {
+      if (row.status !== 'pedido') return '—'
+      const when = new Date(row.scheduledAt.replace(' ', 'T'))
+      const diff = Math.round((when.getTime() - Date.now()) / 60000)
+      if (!Number.isFinite(diff)) return 'Por decidir'
+      if (diff < 0) return <StatusBadge tone="danger">Atrasada {Math.abs(diff) >= 1440 ? `${Math.floor(Math.abs(diff) / 1440)} d` : `${Math.floor(Math.abs(diff) / 60)} h`}</StatusBadge>
+      if (diff <= 120) return <StatusBadge tone="warn">Nas próximas 2 h</StatusBadge>
+      return <StatusBadge tone="neutral">Por decidir</StatusBadge>
+    } },
     {
       key: 'estado',
       header: 'Estado',
@@ -115,21 +124,22 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
     {
       key: 'acoes',
       header: '',
+      align: 'right',
       cell: (row) =>
         manage ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             {row.status === 'pedido' ? (
               <Btn size="sm" disabled={pending} onClick={() => decide(row.id, 'approve', 'Visita aprovada.')}>
                 Aprovar
               </Btn>
             ) : null}
             {row.status === 'pedido' ? (
-              <Btn size="sm" tone="danger" disabled={pending} onClick={() => decide(row.id, 'refuse', 'Visita recusada.')}>
+              <Btn size="sm" tone="ghost" disabled={pending} onClick={() => decide(row.id, 'refuse', 'Visita recusada.')}>
                 Recusar
               </Btn>
             ) : null}
             {row.status === 'pedido' || row.status === 'aprovado' ? (
-              <Btn size="sm" tone="neutral" disabled={pending} onClick={() => decide(row.id, 'cancel', 'Visita cancelada.')}>
+              <Btn size="sm" tone="ghost" disabled={pending} onClick={() => decide(row.id, 'cancel', 'Visita cancelada.')}>
                 Cancelar
               </Btn>
             ) : null}
@@ -142,7 +152,7 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
     <div className="mt-6 flex flex-col gap-4">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Lista de visitas" className="flex flex-wrap gap-2">
+        <div role="tablist" aria-label="Lista de visitas" className="flex gap-1 overflow-x-auto rounded-full bg-sand-muted p-1">
           {(
             [
               ['pendentes', `Pendentes (${pendingCount})`],
@@ -154,7 +164,7 @@ export function VisitasPanel({ manage }: { manage: boolean }) {
               type="button"
               role="tab"
               aria-selected={filter === id}
-              className={`h-8 rounded-lg px-3 text-sm font-medium tabular-nums ${filter === id ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`min-h-11 shrink-0 rounded-full px-4 whitespace-nowrap text-sm font-medium tabular-nums ${filter === id ? 'bg-sand text-pine shadow-sm ring-1 ring-line' : 'text-mist hover:text-ink'}`}
               onClick={() => setFilter(id)}
             >
               {label}

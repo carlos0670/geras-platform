@@ -79,6 +79,8 @@ import {
   recordAttendanceForTenant,
   reviewAbsence,
   confirmMissedShift,
+  confirmMissedShiftsBulk,
+  reopenTimesheet,
   approveAttendance,
   readStaffAttendanceSheet,
 } from './service-presencas.ts'
@@ -450,5 +452,5 @@ export async function refuseOwnShiftSwap(ctx: TenantContext & { staffId: string 
 export type { AttendanceBoard, DayScaleEntry, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }
 export { acceptShiftSwap, confirmShiftSwap, editScaleCell, proposeShiftSwap, publishScale, readScale, refuseShiftSwap }
 export { listStaff, listStaffForTenant, saveStaff, deactivateStaff } from './service-colaboradores.ts'
-export { addTimesheetAdjustment, approveAttendance, closeTimesheet, confirmMissedShift, decideOvertime, readAttendance, readStaffAttendanceSheet, recordAbsence, recordAttendanceForTenant, recordManualAttendance, rectifyAttendance, reviewAbsence }
+export { addTimesheetAdjustment, approveAttendance, closeTimesheet, confirmMissedShift, confirmMissedShiftsBulk, reopenTimesheet, decideOvertime, readAttendance, readStaffAttendanceSheet, recordAbsence, recordAttendanceForTenant, recordManualAttendance, rectifyAttendance, reviewAbsence }
 export { approveVacation, cancelVacation, countPendingRhRequests, readVacations, refuseVacation, requestVacation, rescheduleVacation } from './service-ferias.ts'

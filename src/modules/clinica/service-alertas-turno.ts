@@ -12,6 +12,7 @@ import {
   type AlertLine,
   type HandoverView,
 } from './schemas.ts'
+import { readStaffNamesReference } from '../gestao/service.ts'
 import { assertAlertTransition, assertIsoDate, handoverDraft, shiftBounds } from './rules.ts'
 import {
   approveHandoverRow,
@@ -34,7 +35,7 @@ import {
   nameOf,
 } from './service-comum.ts'
 
-function toAlert(row: { id: string; resident_id: string | null; level: string; status: string; title: string; details: string | null; created_at: Date }, residentName: string | null): AlertLine {
+function toAlert(row: { id: string; resident_id: string | null; level: string; status: string; title: string; details: string | null; created_at: Date; assigned_to: string | null; assigned_at: Date | null; resolved_by: string | null; resolved_at: Date | null }, residentName: string | null, staffNames: Map<string, string>): AlertLine {
   const level = alertLevelSchema.safeParse(row.level)
   const status = alertStatusSchema.safeParse(row.status)
   if (!level.success || !status.success) throw new HttpError(400, 'dados inválidos')
@@ -46,6 +47,10 @@ function toAlert(row: { id: string; resident_id: string | null; level: string; s
     title: row.title,
     details: row.details,
     createdAt: iso(row.created_at),
+    ownerName: row.assigned_to ? (staffNames.get(row.assigned_to) ?? 'Colaborador') : null,
+    ownerSince: row.assigned_at ? iso(row.assigned_at) : null,
+    resolvedByName: row.resolved_by ? (staffNames.get(row.resolved_by) ?? 'Colaborador') : null,
+    resolvedAt: row.resolved_at ? iso(row.resolved_at) : null,
   }
 }
 
@@ -55,8 +60,12 @@ export async function listAlerts(token: string | null): Promise<AlertBoard> {
     listAlertRows(principal.facilityId),
     listResidentRows(principal.facilityId),
   ])
+  const staffNames = await readStaffNamesReference(
+    { facilityId: principal.facilityId },
+    alerts.flatMap((row) => [row.assigned_to ?? '', row.resolved_by ?? '']),
+  )
   return {
-    alerts: alerts.map((row) => toAlert(row, row.resident_id ? nameOf(residents, row.resident_id) : null)),
+    alerts: alerts.map((row) => toAlert(row, row.resident_id ? nameOf(residents, row.resident_id) : null, staffNames)),
   }
 }
 
@@ -78,7 +87,7 @@ export async function resolveAlert(token: string | null, input: unknown): Promis
         entityType: 'alert',
         entityId: saved.id,
         before: { status: current.status },
-        after: { status: saved.status },
+        after: { status: saved.status, assignedTo: saved.assigned_to },
       })
     })
   } catch (error) {

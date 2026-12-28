@@ -6,7 +6,7 @@ import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { Kpi, ShiftAlert, ShiftBoard, ShiftCrew, ShiftMovement, ShiftOrder } from '../schemas.ts'
+import type { Kpi, ShiftAlert, ShiftBoard, ShiftCrew, ShiftMovement, ShiftOrder, ShiftUrgency } from '../schemas.ts'
 import { formatCelsius, formatEuros, formatIsoDate, formatPercent, formatPtDateTime } from './display-units.ts'
 import {
   alertLevelLabel,
@@ -24,6 +24,18 @@ import {
 } from './labels.ts'
 import { loadShiftPanelFn } from './visao-fns.ts'
 
+function ageLabel(minutes: number | null): string {
+  if (minutes === null) return 'Sem idade registada'
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+  return `${Math.floor(minutes / 1440)} d ${Math.floor((minutes % 1440) / 60)} h`
+}
+const KPI_GROUPS = [
+  ['clinico', 'Clínico'],
+  ['operacao', 'Operação'],
+  ['financeiro', 'Financeiro'],
+  ['pessoal', 'Pessoal'],
+] as const
 function formatKpi(kpi: Kpi): string {
   if (kpi.kind === 'count') return String(kpi.value)
   if (kpi.kind === 'cents') return formatEuros(kpi.value)
@@ -46,7 +58,16 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
     },
     { key: 'titulo', header: 'Alerta', cell: (row) => row.title },
     { key: 'utente', header: 'Utente', cell: (row) => row.residentName ?? '—' },
+    { key: 'dono', header: 'Responsável', cell: (row) => row.ownerName ?? 'Sem dono' },
+    { key: 'idade', header: 'Idade', numeric: true, cell: (row) => ageLabel(row.ageMinutes) },
     { key: 'quando', header: 'Quando', cell: (row) => formatPtDateTime(row.createdAt) },
+    { key: 'acao', header: '', align: 'right', cell: () => <Link to="/clinica" search={{ tab: 'alertas', status: 'aberto' }} className="text-sm font-medium text-pine hover:underline">Tratar</Link> },
+  ]
+  const urgencyColumns: Array<DataTableColumn<ShiftUrgency>> = [
+    { key: 'urgencia', header: 'Urgência', cell: (row) => <span className="flex flex-col"><strong className="font-medium">{row.title}</strong><span className="text-xs text-mist">{row.detail}</span></span> },
+    { key: 'dono', header: 'Responsável', cell: (row) => row.owner },
+    { key: 'idade', header: 'Idade', numeric: true, cell: (row) => ageLabel(row.ageMinutes) },
+    { key: 'acao', header: '', align: 'right', cell: (row) => <Link to={row.link.to as never} search={row.link.search as never} className="text-sm font-medium text-pine hover:underline">Abrir</Link> },
   ]
 
   const movementColumns: Array<DataTableColumn<ShiftMovement>> = [
@@ -123,31 +144,49 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
         </Btn>
       </div>
       {notice ? <Notice>{notice}</Notice> : null}
+      <section className="flex flex-col gap-3" aria-labelledby="urgencias-turno">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="urgencias-turno" className="text-xl">Urgências primeiro</h2>
+          <StatusBadge tone={board.urgencies.length > 0 ? 'warn' : 'success'}>{board.urgencies.length} por tratar</StatusBadge>
+        </div>
+        {board.urgencies.length > 0 ? (
+          <DataTable columns={urgencyColumns} rows={board.urgencies} rowKey={(row) => row.key} density="compact" />
+        ) : (
+          <Notice tone="success">Sem urgências neste turno. Os zeros abaixo são apenas indicadores, não alertas.</Notice>
+        )}
+      </section>
       {board.kpis.length === 0 ? <Notice tone="warn">Nada a mostrar neste turno.</Notice> : null}
       {board.kpis.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {board.kpis.map((kpi) => (
-            <li key={kpi.label} className="rounded-xl border border-line bg-sand p-4">
-              {kpi.link ? (
-                <Link
-                  to={kpi.link.to as never}
-                  search={kpi.link.search as never}
-                  className="block rounded-lg hover:border-pine"
-                >
-                  <p className="text-sm text-mist">{kpi.label}</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
-                  {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
-                </Link>
-              ) : (
-                <>
-                  <p className="text-sm text-mist">{kpi.label}</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
-                  {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-5">
+          {KPI_GROUPS.map(([group, label]) => {
+            const rows = board.kpis.filter((kpi) => kpi.group === group)
+            if (rows.length === 0) return null
+            return (
+              <section key={group} className="flex flex-col gap-3" aria-label={`Indicadores: ${label}`}>
+                <h2 className="text-lg">{label}</h2>
+                <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {rows.map((kpi) => (
+                    <li key={kpi.label} className="rounded-xl border border-line bg-sand p-4">
+                      {kpi.link ? (
+                        <Link to={kpi.link.to as never} search={kpi.link.search as never} className="block rounded-lg hover:border-pine">
+                          <p className="text-sm text-mist">{kpi.label}</p>
+                          <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
+                          {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
+                        </Link>
+                      ) : (
+                        <>
+                          <p className="text-sm text-mist">{kpi.label}</p>
+                          <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKpi(kpi)}</p>
+                          {kpi.detail ? <p className="mt-1 text-sm text-mist">{kpi.detail}</p> : null}
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
+        </div>
       ) : null}
       {board.alerts ? (
         <section className="flex flex-col gap-3">

@@ -1,4 +1,4 @@
-import type { Kpi, ShiftBoard, ShiftCode, ShiftCrew, ShiftSources } from './schemas.ts'
+import type { Kpi, KpiGroup, ShiftBoard, ShiftCode, ShiftCrew, ShiftSources, ShiftUrgency } from './schemas.ts'
 
 const OPEN_ORDER = new Set(['aberta', 'em_curso'])
 const ORDER_PRIORITY = new Set(['baixa', 'normal', 'alta', 'urgente'])
@@ -41,13 +41,19 @@ export function currentShift(now: Date): { shiftDate: string; shiftCode: ShiftCo
   return { shiftDate: addIsoDays(clock.date, -1), shiftCode: 'N' }
 }
 
-function countKpi(
-  label: string,
-  value: number,
-  detail: string | null = null,
-  link?: { to: string; search?: Record<string, string> },
-): Kpi {
-  return { label, kind: 'count', value, detail, link }
+function groupFor(label: string): KpiGroup {
+  if (['Alertas abertos', 'Utentes ativos', 'Em vigilância', 'Internados', 'Limiar de temperatura', 'Medicação por dar', 'Última temperatura'].includes(label)) return 'clinico'
+  if (['A receber', 'A pagar', 'Valor em stock', 'Stock baixo', 'Em atraso', 'Custo das ordens'].includes(label)) return 'financeiro'
+  if (label === 'O seu posto') return 'pessoal'
+  return 'operacao'
+}
+function countKpi(label: string, value: number, detail: string | null = null, link?: { to: string; search?: Record<string, string> }): Kpi {
+  return { label, group: groupFor(label), kind: 'count', value, detail, link }
+}
+function ageMinutes(from: string, now: Date): number {
+  const parsed = new Date(from.includes('T') && !from.endsWith('Z') ? `${from}:00`.replace(':00:00', ':00') : from)
+  const time = parsed.getTime()
+  return Number.isFinite(time) ? Math.max(0, Math.floor((now.getTime() - time) / 60000)) : 0
 }
 
 function centsKpi(
@@ -56,7 +62,7 @@ function centsKpi(
   detail: string | null = null,
   link?: { to: string; search?: Record<string, string> },
 ): Kpi {
-  return { label, kind: 'cents', value, detail, link }
+  return { label, group: groupFor(label), kind: 'cents', value, detail, link }
 }
 
 function dueCents(total: number, paid: number): number {
@@ -113,9 +119,9 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
   if (sources.map) {
     const detail =
       sources.map.lodgingRooms > 0
-        ? `${sources.map.occupiedRooms} de ${sources.map.lodgingRooms} quartos`
+        ? `${sources.map.occupiedBeds} de ${sources.map.lodgingBeds} camas · ${sources.map.occupiedRooms} de ${sources.map.lodgingRooms} quartos`
         : 'Sem quartos de alojamento'
-    kpis.push({ label: 'Ocupação', kind: 'bps', value: sources.map.occupancyBps, detail, link: { to: '/estrutura', search: { tab: 'mapa' } } })
+    kpis.push({ label: 'Ocupação', group: 'operacao', kind: 'bps', value: sources.map.occupancyBps, detail, link: { to: '/estrutura', search: { tab: 'mapa' } } })
   }
 
   const passes = sources.gate?.passes ?? null
@@ -139,6 +145,7 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
   if (tempHigh !== null && tempHigh !== undefined) {
     kpis.push({
       label: 'Limiar de temperatura',
+      group: 'clinico',
       kind: 'celsius',
       tenths: tempHigh,
       detail: null,
@@ -157,7 +164,7 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
       .filter((vital) => vital.tempTenths !== null)
       .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0]
     if (latest?.tempTenths !== null && latest?.tempTenths !== undefined) {
-      kpis.push({ label: 'Última temperatura', kind: 'celsius', tenths: latest.tempTenths, detail: latest.residentName, link: { to: '/clinica', search: { tab: 'enfermaria' } } })
+      kpis.push({ label: 'Última temperatura', group: 'clinico', kind: 'celsius', tenths: latest.tempTenths, detail: latest.residentName, link: { to: '/clinica', search: { tab: 'enfermaria' } } })
     }
   }
 
@@ -166,11 +173,12 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
         .filter((cell) => cell.workDate === shift.shiftDate && onShift(cell.cellCode, shift.shiftCode))
         .map((cell) => ({ staffName: cell.staffName, cellCode: cell.cellCode }))
     : null
-  if (crew) kpis.push(countKpi('Equipa de turno', crew.length, null, { to: '/rh', search: { tab: 'escala' } }))
+  const presentCount = sources.attendance?.records.filter((record) => record.workDate === shift.shiftDate && record.clockOut === null).length ?? null
+  if (crew) kpis.push(countKpi('Equipa de turno', crew.length, presentCount === null ? 'Escalados neste turno' : `${presentCount} presentes de ${crew.length} escalados`, { to: '/rh', search: { tab: 'escala' } }))
 
   if (sources.attendance) {
     const present = sources.attendance.records.filter((record) => record.workDate === shift.shiftDate && record.clockOut === null)
-    kpis.push(countKpi('Presentes', present.length, null, { to: '/rh', search: { tab: 'ponto' } }))
+    kpis.push(countKpi('Presentes', present.length, crew ? `${present.length} presentes de ${crew.length} escalados` : 'Presenças em aberto hoje', { to: '/rh', search: { tab: 'ponto' } }))
     kpis.push(
       countKpi(
         'Extras por decidir',
@@ -208,23 +216,71 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
   }
 
   if (sources.cash) {
-    kpis.push(centsKpi('A receber', sources.cash.receivableCents, null, { to: '/financeiro', search: { tab: 'caixa' } }))
+    kpis.push(centsKpi('A receber', sources.cash.receivableCents, `Fechos e faturas antigas reconciliados na Caixa`, { to: '/financeiro', search: { tab: 'caixa' } }))
     kpis.push(centsKpi('A pagar', sources.cash.payableCents, null, { to: '/financeiro', search: { tab: 'caixa' } }))
     kpis.push(centsKpi('Valor em stock', sources.cash.stockCents, null, { to: '/financeiro', search: { tab: 'caixa' } }))
   }
 
   if (sources.stockLow !== null) kpis.push(countKpi('Stock baixo', sources.stockLow, null, { to: '/financeiro', search: { tab: 'stock' } }))
 
-  if (sources.invoices) {
-    const late = sources.invoices.filter((invoice) => invoice.status === 'em_atraso')
-    const open = sumCents(late.map((invoice) => dueCents(invoice.totalCents, invoice.paidCents)))
-    kpis.push(centsKpi('Em atraso', open, late.length === 1 ? '1 fatura' : `${late.length} faturas`, { to: '/financeiro', search: { tab: 'faturacao' } }))
+  if (sources.invoices || sources.closings) {
+    const late = (sources.invoices ?? []).filter((invoice) => invoice.status === 'em_atraso')
+    const lateClosings = (sources.closings ?? []).filter((closing) => closing.openCents > 0 && closing.dueDate < shift.shiftDate && closing.status !== 'em_revisao')
+    const open = sumCents([...late.map((invoice) => dueCents(invoice.totalCents, invoice.paidCents)), ...lateClosings.map((closing) => closing.openCents)])
+    kpis.push(centsKpi('Em atraso', open, `${lateClosings.length} fechos · ${late.length} faturas antigas`, { to: '/financeiro', search: { tab: 'faturacao' } }))
   }
 
   if (sources.own) {
     const detail = sources.own.clockedIn ? 'Presença em aberto' : sources.own.vacationLeft === 1 ? '1 dia de férias' : `${sources.own.vacationLeft} dias de férias`
-    kpis.push({ label: 'O seu posto', kind: 'text', value: cellLabel(sources.own.cellCode), detail, link: { to: '/pessoal' } })
+    kpis.push({ label: 'O seu posto', group: 'pessoal', kind: 'text', value: cellLabel(sources.own.cellCode), detail, link: { to: '/pessoal' } })
   }
+
+  const urgencies: ShiftUrgency[] = []
+  for (const alert of openAlerts ?? []) {
+    urgencies.push({
+      key: `alert-${alert.createdAt}-${alert.title}`,
+      title: alert.title,
+      detail: alert.residentName ? `Utente: ${alert.residentName}` : 'Alerta clínico aberto',
+      owner: alert.ownerName ?? 'Sem dono — assumir na Enfermaria',
+      ageMinutes: ageMinutes(alert.createdAt, now),
+      tone: alert.level === 'critico' ? 'danger' : 'warn',
+      link: { to: '/clinica', search: { tab: 'alertas', status: 'aberto' } },
+    })
+  }
+  const clock = lisbonClock(now)
+  for (const med of sources.nursing?.meds ?? []) {
+    if (med.status !== 'aprazado' || !med.dueTime) continue
+    const [hour, minute] = med.dueTime.split(':').map(Number)
+    const due = (hour ?? 0) * 60 + (minute ?? 0)
+    const current = clock.hour * 60 + clock.minute
+    if (due <= current) urgencies.push({ key: `med-${med.residentName}-${med.name}-${med.dueTime}`, title: `Medicação em atraso: ${med.name}`, detail: `${med.residentName} · prevista ${med.dueTime}`, owner: 'Enfermaria', ageMinutes: current - due, tone: 'danger', link: { to: '/clinica', search: { tab: 'enfermaria' } } })
+  }
+  if (sources.handover && sources.handover.status !== 'aprovado') {
+    urgencies.push({ key: 'handover', title: sources.handover.status === 'por_criar' ? 'Passagem de turno por criar' : 'Passagem de turno em rascunho', detail: 'Fechar antes da troca de turno', owner: 'Equipa de turno', ageMinutes: null, tone: 'warn', link: { to: '/clinica', search: { tab: 'passagem' } } })
+  }
+  for (const visit of sources.visits ?? []) {
+    if (visit.status !== 'pedido') continue
+    const age = ageMinutes(visit.scheduledAt, now)
+    if (visit.scheduledAt.slice(0, 10) <= shift.shiftDate) urgencies.push({ key: `visit-${visit.visitorName}-${visit.scheduledAt}`, title: `Visita por decidir: ${visit.visitorName}`, detail: `Para ${visit.residentName}`, owner: 'Receção', ageMinutes: age, tone: age > 0 ? 'warn' : 'neutral', link: { to: '/rececao', search: { tab: 'visitas' } } })
+  }
+  for (const order of sources.orders ?? []) {
+    if (!OPEN_ORDER.has(order.status) || (order.priority !== 'alta' && order.priority !== 'urgente')) continue
+    urgencies.push({ key: `order-${order.title}-${order.openedAt}`, title: `Ordem ${order.priority}: ${order.title}`, detail: order.place, owner: order.providerName ?? 'Manutenção', ageMinutes: ageMinutes(order.openedAt, now), tone: order.priority === 'urgente' ? 'danger' : 'warn', link: { to: '/estrutura', search: { tab: 'ordens' } } })
+  }
+  const overtimePending = sources.attendance?.overtime.filter((row) => row.status === 'pendente_aprovacao').length ?? 0
+  if (overtimePending > 0) urgencies.push({ key: 'overtime', title: `${overtimePending} horas extra por decidir`, detail: 'Bloqueiam o fecho da folha', owner: 'RH / aprovador', ageMinutes: null, tone: 'warn', link: { to: '/rh', search: { tab: 'ponto' } } })
+  const vacationPending = sources.vacations?.filter((row) => row.status === 'pedido').length ?? 0
+  if (vacationPending > 0) urgencies.push({ key: 'vacations', title: `${vacationPending} pedidos de férias por decidir`, detail: 'A aguardar decisão', owner: 'RH', ageMinutes: null, tone: 'neutral', link: { to: '/rh', search: { tab: 'ferias' } } })
+  if ((sources.stockLow ?? 0) > 0) urgencies.push({ key: 'stock-low', title: `${sources.stockLow} artigos em stock baixo`, detail: 'Verificar antes de faltar', owner: 'Financeiro / stock', ageMinutes: null, tone: 'warn', link: { to: '/financeiro', search: { tab: 'stock' } } })
+  for (const closing of sources.closings ?? []) {
+    if (closing.openCents > 0 && closing.dueDate < shift.shiftDate && closing.status !== 'em_revisao') {
+      urgencies.push({ key: `closing-${closing.residentName}-${closing.dueDate}`, title: `Fecho vencido: ${closing.residentName}`, detail: `Venceu em ${closing.dueDate}`, owner: 'Financeiro', ageMinutes: ageMinutes(`${closing.dueDate}T00:00:00Z`, now), tone: 'warn', link: { to: '/financeiro', search: { tab: 'faturacao' } } })
+    }
+  }
+  urgencies.sort((a, b) => {
+    const rank = (tone: ShiftUrgency['tone']) => tone === 'danger' ? 0 : tone === 'warn' ? 1 : 2
+    return rank(a.tone) - rank(b.tone) || (b.ageMinutes ?? -1) - (a.ageMinutes ?? -1)
+  })
 
   const holiday = sources.facility?.holidays.find((row) => row.holidayDate === shift.shiftDate) ?? null
 
@@ -238,18 +294,21 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
     holidayName: holiday?.name ?? null,
     pdaPinDefined: sources.own ? sources.own.pinDefined : null,
     kpis,
+    urgencies,
     alerts: openAlerts
       ? [...openAlerts]
           .sort((left, right) => {
             const rank = (LEVEL_RANK[left.level] ?? 9) - (LEVEL_RANK[right.level] ?? 9)
             if (rank !== 0) return rank
-            return right.createdAt.localeCompare(left.createdAt)
+            return left.createdAt.localeCompare(right.createdAt)
           })
           .map((alert) => ({
             level: asLevel(alert.level),
             title: alert.title,
             residentName: alert.residentName,
+            ownerName: alert.ownerName,
             createdAt: alert.createdAt,
+            ageMinutes: ageMinutes(alert.createdAt, now),
           }))
       : null,
     movements: passes

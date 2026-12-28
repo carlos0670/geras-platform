@@ -40,12 +40,12 @@ export function RhPage({
   const can = (permission: Permission) => permissions.includes(permission)
 
   return (
-    <div className="flex flex-col gap-6 print:gap-0">
+    <div className="flex flex-col gap-4 print:gap-0 sm:gap-6">
       <div className="flex items-center gap-2 print:hidden">
         <Users className="size-5 text-pine" aria-hidden="true" />
-        <h1 className="text-2xl">Equipa e RH</h1>
+        <div><p className="text-xs font-semibold tracking-wider text-mist uppercase">Equipa e RH</p><h1 className="text-2xl sm:text-3xl">{current.title}</h1></div>
       </div>
-      <div role="tablist" aria-label="Equipa e RH" className="flex flex-wrap gap-2 print:hidden">
+      <div role="tablist" aria-label="Equipa e RH" className="flex gap-1 overflow-x-auto border-b border-line print:hidden">
         {tabs.map((tab) => {
           const active = tab.id === current.id
           const badge = tab.id === 'ferias' && pendingRequests > 0 ? pendingRequests : 0
@@ -57,7 +57,7 @@ export function RhPage({
               id={`rh-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`rh-panel-${tab.id}`}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`-mb-px inline-flex min-h-12 shrink-0 items-center gap-2 border-b-[3px] px-3 text-sm font-medium whitespace-nowrap ${active ? 'border-pine text-pine' : 'border-transparent text-mist hover:text-ink'}`}
               onClick={() => {
                 setSelected(tab.id)
                 onTabChange?.(tab.id)
@@ -68,7 +68,7 @@ export function RhPage({
                 <span
                   aria-label={`${badge} pedidos pendentes`}
                   className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
-                    active ? 'bg-sand text-pine' : 'bg-warn text-sand'
+                    active ? 'bg-pine-subtle text-pine' : 'bg-warn text-sand'
                   }`}
                 >
                   {badge}
@@ -78,8 +78,7 @@ export function RhPage({
           )
         })}
       </div>
-      <section role="tabpanel" id={`rh-panel-${current.id}`} aria-labelledby={`rh-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-6 print:border-0 print:bg-transparent print:p-0">
-        <h2 className="text-xl print:hidden">{current.title}</h2>
+      <section role="tabpanel" id={`rh-panel-${current.id}`} aria-labelledby={`rh-tab-${current.id}`} className="rounded-xl border border-line bg-sand p-4 sm:p-6 print:border-0 print:bg-transparent print:p-0">
         {current.id === 'colaboradores' ? (
           <StaffPanel staffId={staffId} manage={can('rh.staff.manage')} salary={can('rh.staff.salary_view')} />
         ) : null}
@@ -96,6 +95,7 @@ export function RhPage({
         ) : null}
         {current.id === 'ponto' ? (
           <AttendancePanel
+            staffId={staffId}
             manage={can('rh.attendance.manage')}
             approveOvertime={can('rh.overtime.approve')}
             closeSheet={can('rh.timesheet.close')}

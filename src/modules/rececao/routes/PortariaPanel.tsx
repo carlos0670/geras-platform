@@ -850,6 +850,23 @@ export function PortariaPanel() {
 
       {ready && board ? (
         <div className="flex flex-col gap-6">
+          <section aria-label="Resumo reconciliado da portaria" className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            {[
+              ['Escalados', scheduledCount, 'Escala do dia'],
+              ['Dentro', insideStaffCount, 'Portaria aberta'],
+              ['Fora da escala', offScheduleCount, 'Entradas sem escala'],
+              ['Utentes fora', residentsOutCount, 'Por regressar'],
+              ['Visitas no lar', visitsInsideCount, 'Entradas abertas'],
+              ['Chegadas previstas', arrivals.length, 'Aprovadas para hoje'],
+            ].map(([label, value, detail]) => (
+              <div key={label} className="rounded-xl border border-line bg-sand p-3">
+                <p className="text-xs font-medium text-mist">{label}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+                <p className="text-xs text-mist">{detail}</p>
+              </div>
+            ))}
+          </section>
+          <p className="-mt-3 text-sm text-mist">A portaria reconcilia escala e entradas/saídas do dia; as picagens e divergências tratam-se em Presenças.</p>
           <section aria-labelledby="portaria-colaboradores" className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

@@ -3,7 +3,7 @@
 > Id `mod_estrutura`. Rota `/estrutura` em `src/routes/estrutura.tsx`, composta por `EstruturaPage.tsx`.
 
 ## 1. Responsabilidade
-Mapa de pisos e ocupação, equipamentos e ordens de manutenção. Não guarda dados clínicos, não edita pisos e não emite faturas de utentes.
+Mapa por piso com cartões de quarto por estado e ocupação camas/quartos, equipamentos com atenção primeiro e ordens com prestador real, idade e prioridade. Não guarda dados clínicos, não edita pisos e não emite faturas de utentes.
 
 A ordem liga-se a um piso, a um quarto ou a um equipamento. Ao concluir, o custo é a soma dos insumos retirados do stock e da conta do prestador. O mapa mostra o estado do quarto, sem ficha clínica.
 
