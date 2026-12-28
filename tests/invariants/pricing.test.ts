@@ -52,7 +52,7 @@ test('ADR-0005: cêntimos e pontos base recusam float', () => {
 })
 
 test('ADR-0003: preçário exige config.pricing.manage antes da transação', () => {
-  const service = source('src/modules/gestao/service.ts')
+  const service = ['service', 'service-comum', 'service-precario'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   for (const name of ['saveResidentType', 'savePrice', 'saveExtra']) {
     const start = service.indexOf(`export async function ${name}`)
     const next = service.indexOf('export async function', start + 10)

@@ -1,7 +1,14 @@
 import { HttpError } from '../../core/auth/http-error.ts'
 import { requirePermission } from '../../core/auth/require-permission.ts'
-import { type RoomTypeRow } from './repo.ts'
-import { roomStatusSchema, type RoomStatus, type RoomType } from './schemas.ts'
+import { type RoomTypeRow, type ExtraRow, type PriceRow } from './repo.ts'
+import {
+  roomStatusSchema,
+  type RoomStatus,
+  type RoomType,
+  type ExtraService,
+  type PriceCell,
+} from './schemas.ts'
+import { assertTaxRateBps, centsFromDb } from './rules.ts'
 
 export function parseInput<T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
   const parsed = schema.safeParse(input)
@@ -49,4 +56,29 @@ export function asStatus(value: string): RoomStatus {
 
 export function toRoomType(row: RoomTypeRow): RoomType {
   return { id: row.id, name: row.name, defaultCapacity: row.default_capacity }
+}
+
+export function toPrice(row: PriceRow): PriceCell {
+  return {
+    id: row.id,
+    roomTypeId: row.room_type_id,
+    roomTypeName: row.room_type_name,
+    residentTypeId: row.resident_type_id,
+    residentTypeName: row.resident_type_name,
+    monthlyCents: centsFromDb(row.monthly_cents),
+    taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+    exemptionReason: row.exemption_reason,
+  }
+}
+
+export function toExtra(row: ExtraRow): ExtraService {
+  return {
+    id: row.id,
+    name: row.name,
+    defaultCents: centsFromDb(row.default_cents),
+    taxRateBps: assertTaxRateBps(row.tax_rate_bps),
+    exemptionReason: row.exemption_reason,
+    isRecurringDefault: row.is_recurring_default === true,
+    active: row.active,
+  }
 }
