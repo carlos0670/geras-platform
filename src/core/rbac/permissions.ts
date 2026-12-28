@@ -29,6 +29,7 @@ export const PERMISSIONS = [
   'rh.scale.manage',
   'rh.scale.edit_past',
   'rh.vacation.approve',
+  'rh.swap.view_all',
   'rh.swap.confirm',
   'rh.attendance.manage',
   'rh.overtime.approve',

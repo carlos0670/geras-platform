@@ -5,17 +5,20 @@ import { HttpError } from '../../../core/auth/http-error.ts'
 import { loadSessionContext } from '../../../core/auth/work-context.ts'
 import { readSession, SESSION_COOKIE, sessionCookie, type SessionArea } from '../../../core/auth/session-middleware.ts'
 import {
+  acceptPersonalSwap,
   askPersonalVacation,
   enterKiosk,
+  proposePersonalSwap,
   readFieldBoard,
   readKioskBoard,
   readPersonalDesk,
   recordFieldEvent,
+  refusePersonalSwap,
   reportFieldFault,
   savePersonalPin,
   submitPersonalAbsence,
 } from '../service.ts'
-import { ownDeskSchema, submitOwnAbsenceSchema } from '../../rh/schemas.ts'
+import { ownDeskSchema, ownProposeSwapSchema, submitOwnAbsenceSchema, swapIdSchema } from '../../rh/schemas.ts'
 import {
   enterKioskSchema,
   pairKioskSchema,
@@ -199,6 +202,39 @@ export const askVacationFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     try {
       const desk = await askPersonalVacation(sessionToken(), data)
+      return { ok: true as const, desk }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const proposePersonalSwapFn = createServerFn({ method: 'POST' })
+  .validator(ownProposeSwapSchema)
+  .handler(async ({ data }) => {
+    try {
+      const desk = await proposePersonalSwap(sessionToken(), data)
+      return { ok: true as const, desk }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const acceptPersonalSwapFn = createServerFn({ method: 'POST' })
+  .validator(swapIdSchema)
+  .handler(async ({ data }) => {
+    try {
+      const desk = await acceptPersonalSwap(sessionToken(), data)
+      return { ok: true as const, desk }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const refusePersonalSwapFn = createServerFn({ method: 'POST' })
+  .validator(swapIdSchema)
+  .handler(async ({ data }) => {
+    try {
+      const desk = await refusePersonalSwap(sessionToken(), data)
       return { ok: true as const, desk }
     } catch (error) {
       return failure(error)

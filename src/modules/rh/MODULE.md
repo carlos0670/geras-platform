@@ -35,7 +35,7 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 - `mod_financeiro` — ainda sem função pública para o custo da folha
 
 ## 6. Permissões Atómicas Utilizadas
-`rh.staff.view`, `rh.staff.manage`, `rh.staff.salary_view`, `rh.scale.view`, `rh.scale.manage`, `rh.scale.edit_past`, `rh.vacation.approve`, `rh.swap.confirm`, `rh.attendance.manage`, `rh.overtime.approve`, `rh.timesheet.close`.
+`rh.staff.view`, `rh.staff.manage`, `rh.staff.salary_view`, `rh.scale.view`, `rh.scale.manage`, `rh.scale.edit_past`, `rh.vacation.approve`, `rh.swap.view_all`, `rh.swap.confirm`, `rh.attendance.manage`, `rh.overtime.approve`, `rh.timesheet.close`.
 
 ## 7. Regras de Negócio & Testes de Invariante
 - Sem sessão `work`, `/rh` vai para `/login`. Sem `rh.*`, a rota responde 403. A aba segue a permissão.

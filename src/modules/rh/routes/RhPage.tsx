@@ -9,23 +9,29 @@ import { VacationPanel } from './VacationPanel.tsx'
 const TABS = [
   { id: 'colaboradores', title: 'Colaboradores', permissions: ['rh.staff.view'] },
   { id: 'escala', title: 'Escala', permissions: ['rh.scale.view'] },
-  { id: 'ferias', title: 'Férias', permissions: ['rh.scale.view', 'rh.vacation.approve'] },
+  { id: 'ferias', title: 'Férias e Pedidos', permissions: ['rh.scale.view', 'rh.vacation.approve', 'rh.swap.view_all', 'rh.swap.confirm'] },
   { id: 'ponto', title: 'Ponto', permissions: ['rh.attendance.manage', 'rh.timesheet.close', 'rh.overtime.approve'] },
 ] as const
 
 export function RhPage({
   permissions,
   staffId,
+  initialPendingRequests = 0,
   tab,
   onTabChange,
 }: {
   permissions: readonly Permission[]
   staffId: string
+  initialPendingRequests?: number
   tab?: 'colaboradores' | 'escala' | 'ferias' | 'ponto'
   onTabChange?: (tab: 'colaboradores' | 'escala' | 'ferias' | 'ponto') => void
 }) {
   const tabs = TABS.filter((tab) => tab.permissions.some((permission) => permissions.includes(permission)))
   const [selected, setSelected] = useState<(typeof TABS)[number]['id'] | null>(null)
+  const [pendingRequests, setPendingRequests] = useState(initialPendingRequests)
+  useEffect(() => {
+    setPendingRequests(initialPendingRequests)
+  }, [initialPendingRequests])
   useEffect(() => {
     if (tab && tabs.some((item) => item.id === tab)) setSelected(tab)
   }, [tab, permissions])
@@ -42,6 +48,7 @@ export function RhPage({
       <div role="tablist" aria-label="Equipa e RH" className="flex flex-wrap gap-2 print:hidden">
         {tabs.map((tab) => {
           const active = tab.id === current.id
+          const badge = tab.id === 'ferias' && pendingRequests > 0 ? pendingRequests : 0
           return (
             <button
               key={tab.id}
@@ -50,13 +57,23 @@ export function RhPage({
               id={`rh-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`rh-panel-${tab.id}`}
-              className={`h-10 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
+              className={`inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium ${active ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink'}`}
               onClick={() => {
                 setSelected(tab.id)
                 onTabChange?.(tab.id)
               }}
             >
-              {tab.title}
+              <span>{tab.title}</span>
+              {badge > 0 ? (
+                <span
+                  aria-label={`${badge} pedidos pendentes`}
+                  className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
+                    active ? 'bg-sand text-pine' : 'bg-warn text-sand'
+                  }`}
+                >
+                  {badge}
+                </span>
+              ) : null}
             </button>
           )
         })}
@@ -67,9 +84,16 @@ export function RhPage({
           <StaffPanel staffId={staffId} manage={can('rh.staff.manage')} salary={can('rh.staff.salary_view')} />
         ) : null}
         {current.id === 'escala' ? (
-          <ScalePanel manage={can('rh.scale.manage')} confirmSwap={can('rh.swap.confirm')} editPast={can('rh.scale.edit_past')} />
+          <ScalePanel manage={can('rh.scale.manage')} editPast={can('rh.scale.edit_past')} />
         ) : null}
-        {current.id === 'ferias' ? <VacationPanel approve={can('rh.vacation.approve')} /> : null}
+        {current.id === 'ferias' ? (
+          <VacationPanel
+            approve={can('rh.vacation.approve')}
+            manageSwaps={can('rh.scale.manage')}
+            confirmSwap={can('rh.swap.confirm')}
+            onPendingChange={setPendingRequests}
+          />
+        ) : null}
         {current.id === 'ponto' ? (
           <AttendancePanel
             manage={can('rh.attendance.manage')}

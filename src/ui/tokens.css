@@ -5,19 +5,21 @@
   --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
 
   /* Identidade Pinheiro Manso (defaults sobrescritíveis via white-label no runtime) */
-  --color-pine: #1b4332;
+  --color-pine: #123b2a;
   --color-pine-deep: #0f281e;
-  --color-pine-light: #2d6a4f;
-  --color-pine-subtle: #e9f2ec;
-  --color-pine-accent: #40916c;
+  --color-pine-light: #1b4332;
+  --color-pine-subtle: #dff3e7;
+  --color-pine-accent: #52b788;
+  --color-cream: #f2ead8;
+  --color-glow: #d8f3dc;
 
   /* Superfícies e Tipografia */
   --color-paper: #f4f6f4;
   --color-sand: #ffffff;
   --color-sand-muted: #f8faf8;
-  --color-ink: #112117;
-  --color-mist: #53675a;
-  --color-line: #dbe4dc;
+  --color-ink: #14231b;
+  --color-mist: #64746a;
+  --color-line: #dfe7e1;
 
   /* Semânticos fechados (proibido usar Tailwind cru fora destes tokens) */
   --color-clay: #b83a2c;

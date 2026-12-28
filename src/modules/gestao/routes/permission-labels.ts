@@ -1,6 +1,7 @@
 import { PERMISSIONS, isPermission, type Permission } from '../../../core/rbac/permissions.ts'
 
 const OVERTIME: Permission = 'rh.overtime.approve'
+const SWAP_VIEW_ALL: Permission = 'rh.swap.view_all'
 
 const PERMISSION_LABEL: Record<Permission, string> = {
   'dashboard.view': 'Ver o painel de visão geral do turno',
@@ -32,6 +33,7 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'rh.scale.manage': 'Editar o mês seguinte, publicar e corrigir até 3 dias atrás',
   'rh.scale.edit_past': 'Retificar a escala com mais de 3 dias, no ciclo aberto',
   'rh.vacation.approve': 'Aprovar, recusar e remarcar férias futuras',
+  'rh.swap.view_all': 'Ver todas as trocas de turno do lar',
   'rh.swap.confirm': 'Confirmar trocas de turno aceites',
   'rh.attendance.manage': 'Consultar o ponto e fazer retificações manuais',
   'rh.overtime.approve': 'Aprovar ou rejeitar horas extra pendentes',
@@ -53,7 +55,7 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'config.spaces.manage': 'Gerir pisos, tipos de quarto e quartos',
   'config.pricing.manage': 'Gerir tipos de utente, mensalidades e extras',
   'config.clinical_mode.manage': 'Escolher o modo das notas e os limiares clínicos',
-  'config.rbac.manage': 'Gerir perfis e quem aprova horas extra',
+  'config.rbac.manage': 'Gerir perfis, quem aprova horas extra e quem vê todas as trocas',
   'config.devices.manage': 'Autorizar ou recusar aparelhos de campo e de ponto',
   'config.integrations.manage': 'Configurar pagamentos, faturação fiscal e mensagens',
   'config.audit.view': 'Consultar o registo de auditoria',
@@ -70,7 +72,7 @@ export function permissionLabel(permission: string): string {
 }
 
 export function isProfilePermission(permission: string): permission is Permission {
-  return isPermission(permission) && permission !== OVERTIME
+  return isPermission(permission) && permission !== OVERTIME && permission !== SWAP_VIEW_ALL
 }
 
 export function profilePermissions(): Permission[] {

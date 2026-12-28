@@ -1,7 +1,7 @@
 import type { StatusTone } from '../../../ui/StatusBadge.tsx'
 import type { CareKind } from '../../clinica/schemas.ts'
 import type { OrderPriority } from '../../estrutura/schemas.ts'
-import type { VacationStatus } from '../../rh/schemas.ts'
+import type { SwapStatus, VacationStatus } from '../../rh/schemas.ts'
 
 export const CARE_KIND_LABEL: Record<CareKind, string> = {
   higiene: 'Higiene',
@@ -46,12 +46,34 @@ const VACATION_LABEL: Record<VacationStatus, string> = {
   cancelado: 'Cancelado',
 }
 
+const SWAP_TONE: Record<SwapStatus, StatusTone> = {
+  proposta: 'warn',
+  aceite: 'neutral',
+  recusada: 'danger',
+  confirmada: 'success',
+}
+
+const SWAP_LABEL: Record<SwapStatus, string> = {
+  proposta: 'Proposta',
+  aceite: 'Aceite pelo colega',
+  recusada: 'Recusada',
+  confirmada: 'Confirmada',
+}
+
 export function vacationTone(status: VacationStatus): StatusTone {
   return VACATION_TONE[status]
 }
 
 export function vacationLabel(status: VacationStatus): string {
   return VACATION_LABEL[status]
+}
+
+export function swapTone(status: SwapStatus): StatusTone {
+  return SWAP_TONE[status]
+}
+
+export function swapLabel(status: SwapStatus): string {
+  return SWAP_LABEL[status]
 }
 
 export function shiftLabel(code: string): string {

@@ -8,21 +8,50 @@ import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { SearchField } from '../../../ui/SearchField.tsx'
 import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
-import type { VacationBoard, VacationView } from '../schemas.ts'
+import type { ShiftSwapView, VacationBoard, VacationView } from '../schemas.ts'
 import { formatIsoDate } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
-import { vacationLabel, vacationTone } from './labels.ts'
-import { approveVacationFn, cancelVacationFn, loadVacationsFn, refuseVacationFn, requestVacationFn, rescheduleVacationFn } from './rh-fns.ts'
+import { swapLabel, swapTone, vacationLabel, vacationTone } from './labels.ts'
+import {
+  acceptSwapFn,
+  approveVacationFn,
+  cancelVacationFn,
+  confirmSwapFn,
+  loadVacationsFn,
+  refuseSwapFn,
+  refuseVacationFn,
+  requestVacationFn,
+  rescheduleVacationFn,
+} from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 
-export function VacationPanel({ approve }: { approve: boolean }) {
+function countPending(board: VacationBoard): number {
+  const pendingVacations = board.requests.filter((row) => row.status === 'pedido').length
+  const pendingSwaps = board.swaps.filter((row) => row.status === 'proposta' || row.status === 'aceite').length
+  return pendingVacations + pendingSwaps
+}
+
+export function VacationPanel({
+  approve,
+  manageSwaps = false,
+  confirmSwap = false,
+  onPendingChange,
+}: {
+  approve: boolean
+  manageSwaps?: boolean
+  confirmSwap?: boolean
+  onPendingChange?: (count: number) => void
+}) {
   const load = useServerFn(loadVacationsFn)
   const request = useServerFn(requestVacationFn)
   const accept = useServerFn(approveVacationFn)
   const refuse = useServerFn(refuseVacationFn)
   const cancel = useServerFn(cancelVacationFn)
   const reschedule = useServerFn(rescheduleVacationFn)
+  const acceptSwap = useServerFn(acceptSwapFn)
+  const refuseSwap = useServerFn(refuseSwapFn)
+  const confirmSwapAction = useServerFn(confirmSwapFn)
   const [board, setBoard] = useState<VacationBoard | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
@@ -37,6 +66,11 @@ export function VacationPanel({ approve }: { approve: boolean }) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'' | VacationView['status']>('')
 
+  function applyBoard(next: VacationBoard) {
+    setBoard(next)
+    onPendingChange?.(countPending(next))
+  }
+
   useEffect(() => {
     let active = true
     void load().then((result) => {
@@ -45,11 +79,12 @@ export function VacationPanel({ approve }: { approve: boolean }) {
         setNotice({ tone: 'danger', text: result.message })
         return
       }
-      setBoard(result.board)
+      applyBoard(result.board)
     })
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load])
 
   function run(action: () => Promise<{ ok: true; board: VacationBoard } | { ok: false; message: string }>, success: string) {
@@ -61,10 +96,27 @@ export function VacationPanel({ approve }: { approve: boolean }) {
           setNotice({ tone: 'danger', text: result.message })
           return
         }
-        setBoard(result.board)
+        applyBoard(result.board)
         setOpen(false)
         setMoving(null)
         setDecisionTarget(null)
+        setNotice({ tone: 'success', text: success })
+      })
+      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+      .finally(() => setPending(false))
+  }
+
+  function runSwap(action: () => Promise<{ ok: true } | { ok: false; message: string }>, success: string) {
+    setPending(true)
+    setNotice(null)
+    void action()
+      .then(async (result) => {
+        if (!result.ok) {
+          setNotice({ tone: 'danger', text: result.message })
+          return
+        }
+        const refreshed = await load()
+        if (refreshed.ok) applyBoard(refreshed.board)
         setNotice({ tone: 'success', text: success })
       })
       .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
@@ -120,30 +172,77 @@ export function VacationPanel({ approve }: { approve: boolean }) {
     },
   ]
 
+  const swapColumns: Array<DataTableColumn<ShiftSwapView>> = [
+    { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
+    { key: 'de', header: 'De', cell: (row) => row.proposerName },
+    { key: 'para', header: 'Com', cell: (row) => row.colleagueName },
+    {
+      key: 'estado',
+      header: 'Estado',
+      cell: (row) => <StatusBadge tone={swapTone(row.status)}>{swapLabel(row.status)}</StatusBadge>,
+    },
+    {
+      key: 'acoes',
+      header: '',
+      cell: (row) => (
+        <span className="flex justify-end gap-2">
+          {manageSwaps && row.status === 'proposta' ? (
+            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => runSwap(() => acceptSwap({ data: { swapId: row.id } }), 'Aceitação registada.')}>
+              Registar aceitação
+            </Btn>
+          ) : null}
+          {manageSwaps && row.status === 'proposta' ? (
+            <Btn size="sm" tone="danger" disabled={pending} onClick={() => runSwap(() => refuseSwap({ data: { swapId: row.id } }), 'Troca recusada.')}>
+              Recusar
+            </Btn>
+          ) : null}
+          {confirmSwap && row.status === 'aceite' ? (
+            <Btn size="sm" disabled={pending} onClick={() => runSwap(() => confirmSwapAction({ data: { swapId: row.id } }), 'Troca confirmada.')}>
+              Confirmar
+            </Btn>
+          ) : null}
+        </span>
+      ),
+    },
+  ]
+
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    <div className="mt-6 flex flex-col gap-6">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid flex-1 gap-3 md:grid-cols-2">
-          <SearchField value={search} onChange={setSearch} placeholder="Pesquisar colaborador" ariaLabel="Pesquisar pedidos de férias" />
-          <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | VacationView['status'])}>
-            <option value="">Todos</option>
-            {(['pedido', 'aprovado', 'recusado', 'cancelado'] as const).map((item) => (
-              <option key={item} value={item}>{vacationLabel(item)}</option>
-            ))}
-          </SelectField>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="grid flex-1 gap-3 md:grid-cols-2">
+            <SearchField value={search} onChange={setSearch} placeholder="Pesquisar colaborador" ariaLabel="Pesquisar pedidos de férias" />
+            <SelectField label="Estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as '' | VacationView['status'])}>
+              <option value="">Todos</option>
+              {(['pedido', 'aprovado', 'recusado', 'cancelado'] as const).map((item) => (
+                <option key={item} value={item}>{vacationLabel(item)}</option>
+              ))}
+            </SelectField>
+          </div>
+          {approve ? <Btn onClick={() => setOpen(true)}>Pedir férias</Btn> : null}
         </div>
-        {approve ? <Btn onClick={() => setOpen(true)}>Pedir férias</Btn> : null}
+        <DataTable
+          columns={columns}
+          rows={(board?.requests ?? []).filter((row) => {
+            if (statusFilter && row.status !== statusFilter) return false
+            const needle = search.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+            return !needle || row.staffName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+          })}
+          loading={board === null}
+        />
       </div>
-      <DataTable
-        columns={columns}
-        rows={(board?.requests ?? []).filter((row) => {
-          if (statusFilter && row.status !== statusFilter) return false
-          const needle = search.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-          return !needle || row.staffName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
-        })}
-        loading={board === null}
-      />
+      <div className="flex flex-col gap-3 border-t border-line pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg">Pedidos de troca de turno</h3>
+            <p className="text-sm text-mist">
+              As propostas de troca são iniciadas pelo colaborador na Página Pessoal e só ficam visíveis aos envolvidos e perfis autorizados.
+            </p>
+          </div>
+        </div>
+        <DataTable columns={swapColumns} rows={board?.swaps ?? []} density="compact" loading={board === null} />
+      </div>
       <Sheet open={open} title="Pedir férias" side="right" onClose={() => setOpen(false)}>
         {board ? (
           <form

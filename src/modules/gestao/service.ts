@@ -60,6 +60,7 @@ import {
   readFacilityIdentityRow,
   readRhSettingsRow,
   replaceOvertimeApprovers,
+  replaceSwapViewers,
   replaceRolePermissions,
   updateAccessRole,
   updateClinicalSettings,
@@ -1058,7 +1059,7 @@ function rhAudit(row: RhSettingsRow) {
 }
 
 function toRole(row: OvertimeRoleRow): OvertimeRole {
-  return { id: row.id, name: row.name, approver: row.approver === true }
+  return { id: row.id, name: row.name, approver: row.approver === true, swapViewer: row.swap_viewer === true }
 }
 
 function sameRoleIds(left: readonly string[], right: readonly string[]): boolean {
@@ -1153,6 +1154,7 @@ export async function saveRhConfig(token: string | null, input: unknown): Promis
   const night = assertNightWindow(data.nightShiftStart, data.nightShiftEnd)
   const overtimeDestination = assertOvertimeDestination(data.overtimeDestination)
   const approverRoleIds = assertApproverRoleIds(data.approverRoleIds)
+  const swapViewerRoleIds = data.swapViewerRoleIds === undefined ? null : assertApproverRoleIds(data.swapViewerRoleIds)
   try {
     await withTransaction(async (tx) => {
       const current = await lockRhSettings(tx, principal.facilityId)
@@ -1168,6 +1170,11 @@ export async function saveRhConfig(token: string | null, input: unknown): Promis
       if (!saved) throw new HttpError(400, 'configuração do lar em falta')
       const grants = await replaceOvertimeApprovers(tx, principal.facilityId, approverRoleIds)
       if (!sameRoleIds(grants.after, approverRoleIds)) throw new HttpError(400, 'perfil não encontrado')
+      const swapGrants =
+        swapViewerRoleIds === null ? null : await replaceSwapViewers(tx, principal.facilityId, swapViewerRoleIds)
+      if (swapGrants && swapViewerRoleIds && !sameRoleIds(swapGrants.after, swapViewerRoleIds)) {
+        throw new HttpError(400, 'perfil não encontrado')
+      }
       // ADR-0004: o corte, o destino e os aprovadores gravam-se na mesma transação.
       await writeAudit(tx, {
         facilityId: principal.facilityId,
@@ -1188,6 +1195,17 @@ export async function saveRhConfig(token: string | null, input: unknown): Promis
         before: { permission: 'rh.overtime.approve', roleIds: grants.before },
         after: { permission: 'rh.overtime.approve', roleIds: grants.after },
       })
+      if (swapGrants) {
+        await writeAudit(tx, {
+          facilityId: principal.facilityId,
+          actorStaffId: principal.staffId,
+          action: 'swap_viewers.update',
+          entityType: 'role_permissions',
+          entityId: principal.facilityId,
+          before: { permission: 'rh.swap.view_all', roleIds: swapGrants.before },
+          after: { permission: 'rh.swap.view_all', roleIds: swapGrants.after },
+        })
+      }
     })
   } catch (error) {
     rethrowClinicalRh(error)

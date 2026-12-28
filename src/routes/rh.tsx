@@ -29,6 +29,7 @@ function RhRoute() {
         <RhPage
           permissions={gate.context.permissions}
           staffId={gate.context.staff.id}
+          initialPendingRequests={gate.pendingRequests}
           tab={search.tab}
           onTabChange={(tab) => void navigate({ search: (previous) => ({ ...previous, tab }), replace: true })}
         />

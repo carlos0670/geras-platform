@@ -18,9 +18,9 @@ export const DEFAULT_THEME_CONFIG: FacilityThemeConfig = {
   facilityName: "G.E.R.A.S.",
   logoUrl: null,
   colors: {
-    pine: "#1b4332",
+    pine: "#123b2a",
     pineDeep: "#0f281e",
-    pineSubtle: "#e9f2ec",
+    pineSubtle: "#dff3e7",
     paper: "#f4f6f4",
   },
 };

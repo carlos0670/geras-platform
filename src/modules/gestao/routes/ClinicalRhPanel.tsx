@@ -107,6 +107,7 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
   const [rh, setRh] = useState<RhDraft | null>(null)
   const [roles, setRoles] = useState<OvertimeRole[]>([])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [selectedSwapViewers, setSelectedSwapViewers] = useState<ReadonlySet<string>>(new Set())
   const [clinicalNotice, setClinicalNotice] = useState<NoticeState | null>(null)
   const [rhNotice, setRhNotice] = useState<NoticeState | null>(null)
   const [pending, setPending] = useState(false)
@@ -129,6 +130,7 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
           setRh(rhDraft(result.config))
           setRoles(result.config.roles)
           setSelected(new Set(result.config.roles.filter((role) => role.approver).map((role) => role.id)))
+          setSelectedSwapViewers(new Set(result.config.roles.filter((role) => role.swapViewer).map((role) => role.id)))
         }
       }
     })()
@@ -139,6 +141,15 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
 
   function toggleApprover(id: string) {
     setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleSwapViewer(id: string) {
+    setSelectedSwapViewers((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -221,6 +232,7 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
             nightShiftEnd: rh.nightShiftEnd,
             overtimeDestination: rh.overtimeDestination,
             approverRoleIds: [...selected],
+            swapViewerRoleIds: [...selectedSwapViewers],
           },
         })
         if (!result.ok) {
@@ -230,7 +242,8 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
         setRh(rhDraft(result.config))
         setRoles(result.config.roles)
         setSelected(new Set(result.config.roles.filter((role) => role.approver).map((role) => role.id)))
-        setRhNotice({ tone: 'success', text: 'RH e aprovadores guardados.' })
+        setSelectedSwapViewers(new Set(result.config.roles.filter((role) => role.swapViewer).map((role) => role.id)))
+        setRhNotice({ tone: 'success', text: 'RH, aprovadores e visibilidade guardados.' })
       } catch {
         setRhNotice({ tone: 'danger', text: 'dados inválidos' })
       } finally {
@@ -263,6 +276,32 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
           checked={selected.has(row.id)}
           aria-label={`Aprovador ${row.name}`}
           onChange={() => toggleApprover(row.id)}
+        />
+      ),
+    },
+  ]
+
+  const swapViewerColumns: Array<DataTableColumn<OvertimeRole>> = [
+    { key: 'name', header: 'Perfil', cell: (row) => row.name },
+    {
+      key: 'state',
+      header: 'Trocas de turno',
+      cell: (row) => (
+        <StatusBadge tone={selectedSwapViewers.has(row.id) ? 'success' : 'neutral'}>
+          {selectedSwapViewers.has(row.id) ? 'Vê todas' : 'Só as próprias'}
+        </StatusBadge>
+      ),
+    },
+    {
+      key: 'pick',
+      header: 'Selecionar',
+      cell: (row) => (
+        <input
+          type="checkbox"
+          className="size-4"
+          checked={selectedSwapViewers.has(row.id)}
+          aria-label={`Ver trocas ${row.name}`}
+          onChange={() => toggleSwapViewer(row.id)}
         />
       ),
     },
@@ -466,6 +505,14 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
               <Notice tone="warn">Sem perfil aprovador, as horas extra ficam pendentes e a folha não pode fechar.</Notice>
             ) : null}
             <DataTable columns={columns} rows={roles} />
+          </div>
+          <div className="flex flex-col gap-3">
+            <h3 className="text-lg">Visibilidade de trocas de turno</h3>
+            <p className="text-sm text-mist">
+              Por defeito, cada troca de turno só é visível para os dois colaboradores envolvidos. Os perfis marcados abaixo podem
+              ver todas as trocas do lar.
+            </p>
+            <DataTable columns={swapViewerColumns} rows={roles} />
           </div>
           <div>
             <Btn type="submit" disabled={pending}>

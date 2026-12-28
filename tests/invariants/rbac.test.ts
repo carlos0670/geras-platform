@@ -60,7 +60,7 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
   const fromSeed = [...seed.matchAll(/'([a-z0-9_.]+)'\)(?:,|;)/g)]
     .map((match) => match[1] ?? '')
     .filter((value) => value.includes('.'))
-  assert.equal(fromCode.length, 59)
+  assert.equal(fromCode.length, 60)
   assert.deepEqual(fromCode, fromMarkdown)
   assert.deepEqual(new Set(fromSeed), new Set(fromCode))
   assert.deepEqual([...ROLE_CODES], [
@@ -83,7 +83,7 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
     const code = match[2] ?? ''
     if ((ROLE_CODES as readonly string[]).includes(code)) roleById.set(id, code)
   }
-  assert.equal(seedGrants.length, 187)
+  assert.equal(seedGrants.length, 189)
   for (const match of seedGrants) {
     const role = roleById.get(match[1] ?? '')
     const permission = match[2] ?? ''

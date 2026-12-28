@@ -18,6 +18,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as PdaRouteImport } from './routes/pda'
 import { Route as PdaKioskRouteImport } from './routes/pda-kiosk'
 import { Route as PessoalRouteImport } from './routes/pessoal'
+import { Route as QaRouteImport } from './routes/qa'
 import { Route as RececaoRouteImport } from './routes/rececao'
 import { Route as RhRouteImport } from './routes/rh'
 import { Route as StorageRouteImport } from './routes/storage'
@@ -69,6 +70,11 @@ const PessoalRoute = PessoalRouteImport.update({
   path: '/pessoal',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QaRoute = QaRouteImport.update({
+  id: '/qa',
+  path: '/qa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RececaoRoute = RececaoRouteImport.update({
   id: '/rececao',
   path: '/rececao',
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/pda': typeof PdaRoute
   '/pda-kiosk': typeof PdaKioskRoute
   '/pessoal': typeof PessoalRoute
+  '/qa': typeof QaRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -121,6 +128,7 @@ export interface FileRoutesByTo {
   '/pda': typeof PdaRoute
   '/pda-kiosk': typeof PdaKioskRoute
   '/pessoal': typeof PessoalRoute
+  '/qa': typeof QaRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -138,6 +146,7 @@ export interface FileRoutesById {
   '/pda': typeof PdaRoute
   '/pda-kiosk': typeof PdaKioskRoute
   '/pessoal': typeof PessoalRoute
+  '/qa': typeof QaRoute
   '/rececao': typeof RececaoRoute
   '/rh': typeof RhRoute
   '/storage': typeof StorageRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
     | '/pda'
     | '/pda-kiosk'
     | '/pessoal'
+    | '/qa'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/pda'
     | '/pda-kiosk'
     | '/pessoal'
+    | '/qa'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/pda'
     | '/pda-kiosk'
     | '/pessoal'
+    | '/qa'
     | '/rececao'
     | '/rh'
     | '/storage'
@@ -205,6 +217,7 @@ export interface RootRouteChildren {
   PdaRoute: typeof PdaRoute
   PdaKioskRoute: typeof PdaKioskRoute
   PessoalRoute: typeof PessoalRoute
+  QaRoute: typeof QaRoute
   RececaoRoute: typeof RececaoRoute
   RhRoute: typeof RhRoute
   StorageRoute: typeof StorageRoute
@@ -277,6 +290,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PessoalRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/qa': {
+      id: '/qa'
+      path: '/qa'
+      fullPath: '/qa'
+      preLoaderRoute: typeof QaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rececao': {
       id: '/rececao'
       path: '/rececao'
@@ -325,6 +345,7 @@ const rootRouteChildren: RootRouteChildren = {
   PdaRoute: PdaRoute,
   PdaKioskRoute: PdaKioskRoute,
   PessoalRoute: PessoalRoute,
+  QaRoute: QaRoute,
   RececaoRoute: RececaoRoute,
   RhRoute: RhRoute,
   StorageRoute: StorageRoute,

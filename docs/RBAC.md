@@ -59,6 +59,7 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | `rh.scale.manage` | Editar mês seguinte, publicar e editar até 3 dias atrás | ✓ | ✓ | — | — | — | — | — | — |
 | `rh.scale.edit_past` | Retificar escala com mais de 3 dias atrás (ciclo aberto) | ✓ | ✓ | — | — | — | — | — | — |
 | `rh.vacation.approve` | Aprovar, recusar e remarcar férias futuras | ✓ | ✓ | — | — | — | — | — | — |
+| `rh.swap.view_all` | Ver todas as trocas de turno do lar (configurável) | ✓ | ✓ | — | — | — | — | — | — |
 | `rh.swap.confirm` | Confirmar trocas de turno aceites | ✓ | ✓ | — | — | — | — | — | — |
 | `rh.attendance.manage` | Consultar ponto e fazer retificação manual auditada | ✓ | ✓ | — | — | — | ✓ | — | — |
 | `rh.overtime.approve` | Aprovar/rejeitar horas extras pendentes (configurável) | ✓ | ⚙ | — | — | — | ⚙ | — | — |

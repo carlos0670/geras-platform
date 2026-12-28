@@ -489,7 +489,12 @@ export type SwapRow = {
   status: string
 }
 
-export async function listSwapsBetween(facilityId: string, start: string, end: string): Promise<SwapRow[]> {
+export async function listSwapsBetween(
+  facilityId: string,
+  start: string,
+  end: string,
+  viewer: { staffId: string; viewAll: boolean },
+): Promise<SwapRow[]> {
   return query<SwapRow>(
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
@@ -497,9 +502,29 @@ export async function listSwapsBetween(facilityId: string, start: string, end: s
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
-     WHERE w.facility_id = $1 AND w.work_date BETWEEN $2::date AND $3::date
+     WHERE w.facility_id = $1
+       AND w.work_date BETWEEN $2::date AND $3::date
+       AND ($4::boolean = TRUE OR w.proposer_id = $5::uuid OR w.colleague_id = $5::uuid)
      ORDER BY w.work_date, w.created_at`,
-    [start, end],
+    [start, end, viewer.viewAll, viewer.staffId],
+  )
+}
+
+export async function listSwapsForViewer(
+  facilityId: string,
+  viewer: { staffId: string; viewAll: boolean },
+): Promise<SwapRow[]> {
+  return query<SwapRow>(
+    { facilityId },
+    `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status
+     FROM shift_swaps w
+     JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
+     JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
+     WHERE w.facility_id = $1
+       AND ($2::boolean = TRUE OR w.proposer_id = $3::uuid OR w.colleague_id = $3::uuid)
+     ORDER BY w.work_date DESC, w.created_at DESC`,
+    [viewer.viewAll, viewer.staffId],
   )
 }
 

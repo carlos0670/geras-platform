@@ -155,20 +155,21 @@ export function assertApproverRoleIds(ids: readonly string[]): string[] {
 }
 
 const OVERTIME_PERMISSION = 'rh.overtime.approve'
+const SWAP_VIEW_ALL_PERMISSION = 'rh.swap.view_all'
 
 export function assertRoleCode(code: string): string {
   if (!/^[a-z][a-z0-9_]{1,31}$/.test(code)) throw new HttpError(400, 'código de perfil inválido')
   return code
 }
 
-// A permissão rh.overtime.approve fica na aba Clínica & RH. Aqui não se concede nem se retira.
+// As permissões rh.overtime.approve e rh.swap.view_all ficam na aba Clínica & RH. Aqui não se concedem nem se retiram.
 export function assertEditablePermissions(values: readonly string[]): Permission[] {
   if (values.length > 80) throw new HttpError(400, 'permissão inválida')
   const normalized = values.map((value) => value.trim())
   if (new Set(normalized).size !== normalized.length) throw new HttpError(400, 'permissão repetida')
   const editable: Permission[] = []
   for (const value of normalized) {
-    if (value === OVERTIME_PERMISSION) continue
+    if (value === OVERTIME_PERMISSION || value === SWAP_VIEW_ALL_PERMISSION) continue
     if (!isPermission(value)) throw new HttpError(400, 'permissão inválida')
     editable.push(value)
   }

@@ -867,6 +867,7 @@ export type OvertimeRoleRow = {
   id: string
   name: string
   approver: boolean
+  swap_viewer: boolean
 }
 
 const clinicalColumns = `
@@ -994,7 +995,7 @@ export async function updateRhSettings(
 }
 
 export async function listOvertimeRoleRows(facilityId: string): Promise<OvertimeRoleRow[]> {
-  // ADR-0007: o seletor lista perfis do lar e a permissão rh.overtime.approve.
+  // ADR-0007: o seletor lista perfis do lar e as permissões rh.overtime.approve e rh.swap.view_all.
   return query<OvertimeRoleRow>(
     { facilityId },
     `SELECT r.id, r.name,
@@ -1004,16 +1005,24 @@ export async function listOvertimeRoleRows(facilityId: string): Promise<Overtime
               WHERE rp.facility_id = r.facility_id
                 AND rp.role_id = r.id
                 AND rp.permission = 'rh.overtime.approve'
-            ) AS approver
+            ) AS approver,
+            EXISTS (
+              SELECT 1
+              FROM role_permissions rp
+              WHERE rp.facility_id = r.facility_id
+                AND rp.role_id = r.id
+                AND rp.permission = 'rh.swap.view_all'
+            ) AS swap_viewer
      FROM roles r
      WHERE r.facility_id = $1
      ORDER BY r.name`,
   )
 }
 
-export async function replaceOvertimeApprovers(
+async function replaceSinglePermissionForRoles(
   tx: Transaction,
   facilityId: string,
+  permission: 'rh.overtime.approve' | 'rh.swap.view_all',
   roleIds: readonly string[],
 ): Promise<{ before: string[]; after: string[] }> {
   const beforeRows = await queryInTransaction<{ role_id: string }>(
@@ -1021,9 +1030,10 @@ export async function replaceOvertimeApprovers(
     { facilityId },
     `SELECT role_id
      FROM role_permissions
-     WHERE facility_id = $1 AND permission = 'rh.overtime.approve'
+     WHERE facility_id = $1 AND permission = $2
      ORDER BY role_id
      FOR UPDATE`,
+    [permission],
   )
   if (roleIds.length > 0) {
     const owned = await queryInTransaction<{ id: string }>(
@@ -1044,17 +1054,17 @@ export async function replaceOvertimeApprovers(
     { facilityId },
     `DELETE FROM role_permissions
      WHERE facility_id = $1
-       AND permission = 'rh.overtime.approve'
-       AND NOT (role_id = ANY($2::uuid[]))`,
-    [roleIds],
+       AND permission = $2
+       AND NOT (role_id = ANY($3::uuid[]))`,
+    [permission, roleIds],
   )
   if (roleIds.length > 0) {
     await queryInTransaction(
       tx,
       { facilityId },
       `INSERT INTO role_permissions (facility_id, role_id, permission)
-       SELECT $1, ids.role_id, 'rh.overtime.approve'
-       FROM unnest($2::uuid[]) AS ids(role_id)
+       SELECT $1, ids.role_id, $2
+       FROM unnest($3::uuid[]) AS ids(role_id)
        WHERE EXISTS (
          SELECT 1 FROM roles r WHERE r.facility_id = $1 AND r.id = ids.role_id
        )
@@ -1063,9 +1073,9 @@ export async function replaceOvertimeApprovers(
          FROM role_permissions rp
          WHERE rp.facility_id = $1
            AND rp.role_id = ids.role_id
-           AND rp.permission = 'rh.overtime.approve'
+           AND rp.permission = $2
        )`,
-      [roleIds],
+      [permission, roleIds],
     )
   }
   const afterRows = await queryInTransaction<{ role_id: string }>(
@@ -1073,13 +1083,30 @@ export async function replaceOvertimeApprovers(
     { facilityId },
     `SELECT role_id
      FROM role_permissions
-     WHERE facility_id = $1 AND permission = 'rh.overtime.approve'
+     WHERE facility_id = $1 AND permission = $2
      ORDER BY role_id`,
+    [permission],
   )
   return {
     before: beforeRows.map((row) => row.role_id),
     after: afterRows.map((row) => row.role_id),
   }
+}
+
+export async function replaceOvertimeApprovers(
+  tx: Transaction,
+  facilityId: string,
+  roleIds: readonly string[],
+): Promise<{ before: string[]; after: string[] }> {
+  return replaceSinglePermissionForRoles(tx, facilityId, 'rh.overtime.approve', roleIds)
+}
+
+export async function replaceSwapViewers(
+  tx: Transaction,
+  facilityId: string,
+  roleIds: readonly string[],
+): Promise<{ before: string[]; after: string[] }> {
+  return replaceSinglePermissionForRoles(tx, facilityId, 'rh.swap.view_all', roleIds)
 }
 
 export type AccessRoleRow = {
@@ -1220,7 +1247,7 @@ export async function replaceRolePermissions(
   roleId: string,
   permissions: readonly string[],
 ): Promise<{ before: string[]; after: string[] }> {
-  // ADR-0007: rh.overtime.approve não se altera neste ecrã.
+  // ADR-0007: rh.overtime.approve e rh.swap.view_all não se alteram neste ecrã.
   const beforeRows = await queryInTransaction<{ permission: string }>(
     tx,
     { facilityId },
@@ -1237,7 +1264,8 @@ export async function replaceRolePermissions(
     `DELETE FROM role_permissions
      WHERE facility_id = $1
        AND role_id = $2
-       AND permission <> 'rh.overtime.approve'`,
+       AND permission <> 'rh.overtime.approve'
+       AND permission <> 'rh.swap.view_all'`,
     [roleId],
   )
   if (permissions.length > 0) {
@@ -1247,7 +1275,8 @@ export async function replaceRolePermissions(
       `INSERT INTO role_permissions (facility_id, role_id, permission)
        SELECT $1, $2, item.permission
        FROM unnest($3::text[]) AS item(permission)
-       WHERE item.permission <> 'rh.overtime.approve'`,
+       WHERE item.permission <> 'rh.overtime.approve'
+         AND item.permission <> 'rh.swap.view_all'`,
       [roleId, permissions],
     )
   }

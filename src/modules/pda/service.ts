@@ -7,9 +7,12 @@ import { listResidentsForTenant, recordFieldCareForTenant } from '../clinica/ser
 import { listOrderTargetsForTenant, openOrderForTenant } from '../estrutura/service.ts'
 import { readAuthorizedKiosk } from '../gestao/service.ts'
 import {
+  acceptOwnShiftSwap,
   checkPdaPin,
   listPdaCaregivers,
+  proposeOwnShiftSwap,
   readOwnDesk,
+  refuseOwnShiftSwap,
   requestOwnVacation,
   setOwnPdaPin,
   submitOwnAbsence,
@@ -180,4 +183,19 @@ export async function savePersonalPin(token: string | null, input: unknown): Pro
 export async function askPersonalVacation(token: string | null, input: unknown): Promise<OwnDesk> {
   const own = await authorizeOwn(token)
   return requestOwnVacation({ facilityId: own.facilityId, staffId: own.staffId }, input)
+}
+
+export async function proposePersonalSwap(token: string | null, input: unknown): Promise<OwnDesk> {
+  const own = await authorizeOwn(token)
+  return proposeOwnShiftSwap({ facilityId: own.facilityId, staffId: own.staffId }, input)
+}
+
+export async function acceptPersonalSwap(token: string | null, input: unknown): Promise<OwnDesk> {
+  const own = await authorizeOwn(token)
+  return acceptOwnShiftSwap({ facilityId: own.facilityId, staffId: own.staffId }, input)
+}
+
+export async function refusePersonalSwap(token: string | null, input: unknown): Promise<OwnDesk> {
+  const own = await authorizeOwn(token)
+  return refuseOwnShiftSwap({ facilityId: own.facilityId, staffId: own.staffId }, input)
 }

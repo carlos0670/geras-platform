@@ -258,6 +258,7 @@ export const saveRhConfigSchema = z.strictObject({
   nightShiftEnd: timeField,
   overtimeDestination: overtimeDestinationSchema,
   approverRoleIds: z.array(uuidSchema).max(40),
+  swapViewerRoleIds: z.array(uuidSchema).max(40).optional(),
 })
 
 export type ClinicalSettings = {
@@ -274,6 +275,7 @@ export type OvertimeRole = {
   id: string
   name: string
   approver: boolean
+  swapViewer: boolean
 }
 
 export type RhConfig = {

@@ -6,13 +6,22 @@ import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
+import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge, type StatusTone } from '../../../ui/StatusBadge.tsx'
 import { dayAttendanceState, todayLisbon } from '../../rh/rules.ts'
 import { formatIsoDate, formatMonth, formatPtDateTime } from './display-units.ts'
 import { FormStack } from './fields.tsx'
-import { shiftLabel, vacationLabel, vacationTone } from './labels.ts'
-import { askVacationFn, loadPersonalFn, savePersonalPinFn, submitPersonalAbsenceFn } from './pda-fns.ts'
+import { shiftLabel, swapLabel, swapTone, vacationLabel, vacationTone } from './labels.ts'
+import {
+  acceptPersonalSwapFn,
+  askVacationFn,
+  loadPersonalFn,
+  proposePersonalSwapFn,
+  refusePersonalSwapFn,
+  savePersonalPinFn,
+  submitPersonalAbsenceFn,
+} from './pda-fns.ts'
 
 type VisualKind = 'morning' | 'afternoon' | 'night' | 'off' | 'vacation' | 'justified' | 'absence' | 'none'
 
@@ -171,12 +180,15 @@ export function PessoalPage() {
   const savePin = useServerFn(savePersonalPinFn)
   const askVacation = useServerFn(askVacationFn)
   const submitAbsence = useServerFn(submitPersonalAbsenceFn)
+  const proposeSwap = useServerFn(proposePersonalSwapFn)
+  const acceptSwap = useServerFn(acceptPersonalSwapFn)
+  const refuseSwap = useServerFn(refusePersonalSwapFn)
   const today = todayLisbon()
   const [year, setYear] = useState(Number(today.slice(0, 4)))
   const [month, setMonth] = useState(Number(today.slice(5, 7)))
   const [desk, setDesk] = useState<OwnDesk | null>(null)
   const [selected, setSelected] = useState<string>(today)
-  const [activeTab, setActiveTab] = useState<'ponto' | 'ferias'>('ponto')
+  const [activeTab, setActiveTab] = useState<'ponto' | 'ferias' | 'trocas'>('ponto')
   const [absenceOpen, setAbsenceOpen] = useState(false)
   const [absenceKind, setAbsenceKind] = useState<'baixa_medica' | 'falta_justificada' | 'licenca'>('baixa_medica')
   const [absenceNotes, setAbsenceNotes] = useState('')
@@ -187,6 +199,9 @@ export function PessoalPage() {
   const [noticeTone, setNoticeTone] = useState<'success' | 'danger'>('success')
   const [pinOpen, setPinOpen] = useState(false)
   const [vacationOpen, setVacationOpen] = useState(false)
+  const [swapOpen, setSwapOpen] = useState(false)
+  const [swapColleagueId, setSwapColleagueId] = useState('')
+  const [swapDate, setSwapDate] = useState(today)
   const [pin, setPin] = useState('')
   const [confirm, setConfirm] = useState('')
   const [startsOn, setStartsOn] = useState('')
@@ -249,6 +264,40 @@ export function PessoalPage() {
     setNotice('Pedido de férias registado.')
   }
 
+  async function submitSwap() {
+    if (!swapColleagueId || !swapDate) return
+    setPending(true)
+    setNotice(null)
+    const result = await proposeSwap({ data: { colleagueId: swapColleagueId, workDate: swapDate } })
+    setPending(false)
+    if (!result.ok) {
+      setNoticeTone('danger')
+      setNotice(result.message)
+      return
+    }
+    setDesk(result.desk)
+    setSwapColleagueId('')
+    setSwapOpen(false)
+    setActiveTab('trocas')
+    setNoticeTone('success')
+    setNotice('Proposta de troca enviada ao colega.')
+  }
+
+  async function respondSwap(action: 'aceitar' | 'recusar', swapId: string) {
+    setPending(true)
+    setNotice(null)
+    const result = action === 'aceitar' ? await acceptSwap({ data: { swapId } }) : await refuseSwap({ data: { swapId } })
+    setPending(false)
+    if (!result.ok) {
+      setNoticeTone('danger')
+      setNotice(result.message)
+      return
+    }
+    setDesk(result.desk)
+    setNoticeTone('success')
+    setNotice(action === 'aceitar' ? 'Troca aceite. A aguardar confirmação de RH.' : 'Troca recusada.')
+  }
+
   const holidayMap = new Map<string, OwnHoliday>((desk?.holidays ?? []).map((item) => [item.date, item]))
   const holidayDates = new Set(holidayMap.keys())
 
@@ -289,6 +338,7 @@ export function PessoalPage() {
   }
 
   const selectedBusinessDays = countRangeBusinessDays(startsOn, endsOn || startsOn, holidayDates)
+  const incomingSwapCount = (desk?.swaps ?? []).filter((row) => row.colleagueId === desk?.staffId && row.status === 'proposta').length
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
@@ -308,6 +358,16 @@ export function PessoalPage() {
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
           <Btn tone="neutral" onClick={() => setPinOpen(true)}>Definir PIN</Btn>
           <Btn tone="neutral" onClick={openVacationPicker}>Pedir férias</Btn>
+          <Btn
+            tone="neutral"
+            onClick={() => {
+              setSwapDate(selected >= today ? selected : today)
+              setSwapColleagueId('')
+              setSwapOpen(true)
+            }}
+          >
+            Propor troca
+          </Btn>
           <div className="col-span-2 sm:col-span-1">
             <Btn className="w-full sm:w-auto" onClick={() => openAbsenceFor(selected <= today ? selected : today)}>
               Submeter baixa / justificação
@@ -390,6 +450,24 @@ export function PessoalPage() {
           >
             Férias
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'trocas'}
+            onClick={() => setActiveTab('trocas')}
+            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium ${activeTab === 'trocas' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink hover:bg-sand-muted'}`}
+          >
+            <span>Trocas</span>
+            {incomingSwapCount > 0 ? (
+              <span
+                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${
+                  activeTab === 'trocas' ? 'bg-sand text-pine' : 'bg-warn text-sand'
+                }`}
+              >
+                {incomingSwapCount}
+              </span>
+            ) : null}
+          </button>
         </div>
         {activeTab === 'ponto' ? (
           <DataTable
@@ -400,7 +478,7 @@ export function PessoalPage() {
             ]}
             rows={desk?.attendance ?? []}
           />
-        ) : (
+        ) : activeTab === 'ferias' ? (
           <DataTable
             columns={[
               { key: 'start', header: 'Início', cell: (row) => formatIsoDate(row.startsOn) },
@@ -420,8 +498,58 @@ export function PessoalPage() {
             ]}
             rows={desk?.vacations ?? []}
           />
+        ) : (
+          <DataTable
+            columns={[
+              { key: 'date', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
+              { key: 'from', header: 'De', cell: (row) => row.proposerName },
+              { key: 'to', header: 'Com', cell: (row) => row.colleagueName },
+              {
+                key: 'status',
+                header: 'Estado',
+                cell: (row) => <StatusBadge tone={swapTone(row.status)}>{swapLabel(row.status)}</StatusBadge>,
+              },
+              {
+                key: 'actions',
+                header: '',
+                cell: (row) =>
+                  row.status === 'proposta' && row.colleagueId === desk?.staffId ? (
+                    <span className="flex justify-end gap-2">
+                      <Btn size="sm" disabled={pending} onClick={() => void respondSwap('aceitar', row.id)}>
+                        Aceitar
+                      </Btn>
+                      <Btn size="sm" tone="danger" disabled={pending} onClick={() => void respondSwap('recusar', row.id)}>
+                        Recusar
+                      </Btn>
+                    </span>
+                  ) : null,
+              },
+            ]}
+            rows={desk?.swaps ?? []}
+          />
         )}
       </section>
+
+      <Sheet open={swapOpen} title="Propor troca de turno" side="right" onClose={() => setSwapOpen(false)}>
+        <div className="px-4 pb-6">
+          <FormStack>
+            <p className="text-sm text-mist">
+              Escolha o colega e o dia que pretende trocar. O pedido fica visível apenas para os envolvidos e perfis autorizados.
+            </p>
+            <SearchableSelect
+              label="Colega"
+              value={swapColleagueId}
+              onChange={setSwapColleagueId}
+              placeholder="Escolha o colega"
+              options={(desk?.colleagues ?? []).map((person) => ({ value: person.id, label: person.fullName }))}
+            />
+            <Field label="Data" type="date" min={today} value={swapDate} onChange={(event) => setSwapDate(event.target.value)} />
+            <Btn disabled={pending || !swapColleagueId || !swapDate} onClick={() => void submitSwap()}>
+              Enviar proposta
+            </Btn>
+          </FormStack>
+        </div>
+      </Sheet>
 
       <Sheet open={absenceOpen} title="Submeter baixa / justificação" side="right" onClose={() => setAbsenceOpen(false)}>
         <div className="px-4 pb-6">

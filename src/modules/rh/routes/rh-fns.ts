@@ -12,6 +12,7 @@ import {
   closeTimesheet,
   confirmMissedShift,
   confirmShiftSwap,
+  countPendingRhRequests,
   deactivateStaff,
   decideOvertime,
   editScaleCell,
@@ -71,14 +72,16 @@ function token(): string | null {
 }
 
 export const loadRhRouteFn = createServerFn({ method: 'GET' }).handler(async () => {
-  const context = await loadWorkContext(token())
+  const session = token()
+  const context = await loadWorkContext(session)
   if (!context.authenticated) return { access: 'anonymous' as const }
   if (!context.permissions.some((permission) => permission.startsWith('rh.'))) {
     // ADR-0003: sem permissão de RH a resposta é 403.
     setResponseStatus(403)
     return { access: 'forbidden' as const, context }
   }
-  return { access: 'allowed' as const, context }
+  const pendingRequests = await countPendingRhRequests(session)
+  return { access: 'allowed' as const, context, pendingRequests }
 })
 
 export const loadStaffFn = createServerFn({ method: 'GET' }).handler(async () => {

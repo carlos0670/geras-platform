@@ -36,15 +36,6 @@ export const loadConfigRoute = createServerFn({ method: 'GET' }).handler(async (
 })
 
 export const logoutWork = createServerFn({ method: 'POST' }).handler(async () => {
-  if (typeof __BUILD_QA_LAYER__ !== 'undefined' && __BUILD_QA_LAYER__) {
-    // ADR-0011: revogação de origem QA eliminada fisicamente no build de produção.
-    return performWorkLogout({
-      getCookie,
-      deleteCookie,
-      qaOriginCookieName: 'geras_qa_origin',
-      revokeSessionFn: revokeSession,
-    })
-  }
   return performWorkLogout({
     getCookie,
     deleteCookie,

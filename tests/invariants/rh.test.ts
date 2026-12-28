@@ -227,12 +227,13 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
       'rh.scale.manage',
       'rh.scale.edit_past',
       'rh.vacation.approve',
+      'rh.swap.view_all',
       'rh.swap.confirm',
       'rh.attendance.manage',
       'rh.overtime.approve',
       'rh.timesheet.close',
     ])
-    ids.viewerRole = await insertRole(`rhv_${probe}`, 'Leitura RH prova', ['rh.staff.view'])
+    ids.viewerRole = await insertRole(`rhv_${probe}`, 'Leitura RH prova', ['rh.staff.view', 'rh.scale.view'])
     ids.manager = await insertActor(ids.managerRole, `RHG-${probe}`, 'Gestora prova')
     ids.viewer = await insertActor(ids.viewerRole, `RHV-${probe}`, 'Leitor prova')
     const manager = await createSession({ facilityId: FACILITY_ID, staffId: ids.manager, area: 'work' })
@@ -416,6 +417,23 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
     })
     const swap = proposed.swaps.find((item) => item.workDate === '2027-01-12')
     assert.ok(swap)
+    const anaSession = await createSession({ facilityId: FACILITY_ID, staffId: ana.id, area: 'work' })
+    const anaScale = await readScale(anaSession.token, { year: 2027, month: 1 })
+    assert.equal(anaScale.swaps.some((item) => item.id === swap.id), true)
+    const viewerScaleBefore = await readScale(viewer.token, { year: 2027, month: 1 })
+    assert.equal(viewerScaleBefore.swaps.some((item) => item.id === swap.id), false)
+    await pool.query(
+      `INSERT INTO role_permissions (facility_id, role_id, permission) VALUES ($1, $2, 'rh.swap.view_all')`,
+      [FACILITY_ID, ids.viewerRole],
+    )
+    const viewerScaleGranted = await readScale(viewer.token, { year: 2027, month: 1 })
+    assert.equal(viewerScaleGranted.swaps.some((item) => item.id === swap.id), true)
+    await pool.query(
+      `DELETE FROM role_permissions WHERE facility_id = $1 AND role_id = $2 AND permission = 'rh.swap.view_all'`,
+      [FACILITY_ID, ids.viewerRole],
+    )
+    const viewerScaleRevoked = await readScale(viewer.token, { year: 2027, month: 1 })
+    assert.equal(viewerScaleRevoked.swaps.some((item) => item.id === swap.id), false)
     const accepted = await acceptShiftSwap(manager.token, { swapId: swap.id })
     assert.equal(accepted.swaps.find((item) => item.id === swap.id)?.status, 'aceite')
     await confirmShiftSwap(manager.token, { swapId: swap.id })

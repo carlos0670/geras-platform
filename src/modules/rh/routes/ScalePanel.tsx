@@ -2,19 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
-import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { MonthNav } from '../../../ui/MonthNav.tsx'
-import type { CellCode, ScaleBoard, ShiftSwapView } from '../schemas.ts'
+import type { CellCode, ScaleBoard } from '../schemas.ts'
 import { eachDate, manualCellCodes, monthBounds, scaleEditLayer, todayLisbon, weekdayIndex, type ScaleLayer } from '../rules.ts'
 import { formatIsoDate } from './display-units.ts'
-import { FormStack, SelectField } from './fields.tsx'
-import { CELL_LABEL, monthLabel, swapLabel, swapTone } from './labels.ts'
+import { FormStack } from './fields.tsx'
+import { CELL_LABEL, monthLabel } from './labels.ts'
 import { PrintMasthead, PrintSignatures, ScalePrintStyle } from './print.tsx'
-import { acceptSwapFn, confirmSwapFn, editScaleCellFn, loadScaleFn, proposeSwapFn, publishScaleFn, refuseSwapFn } from './rh-fns.ts'
+import { editScaleCellFn, loadScaleFn, publishScaleFn } from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 type Draft = { staffId: string; workDate: string; cellCode: CellCode }
@@ -99,21 +98,15 @@ function currentMonth(): { year: number; month: number } {
 
 export function ScalePanel({
   manage,
-  confirmSwap,
   editPast,
 }: {
   manage: boolean
-  confirmSwap: boolean
   editPast: boolean
 }) {
   const initial = currentMonth()
   const load = useServerFn(loadScaleFn)
   const edit = useServerFn(editScaleCellFn)
   const publish = useServerFn(publishScaleFn)
-  const propose = useServerFn(proposeSwapFn)
-  const accept = useServerFn(acceptSwapFn)
-  const refuse = useServerFn(refuseSwapFn)
-  const confirm = useServerFn(confirmSwapFn)
   const [year, setYear] = useState(initial.year)
   const [month, setMonth] = useState(initial.month)
   const [board, setBoard] = useState<ScaleBoard | null>(null)
@@ -125,10 +118,6 @@ export function ScalePanel({
   const [printOpen, setPrintOpen] = useState(false)
   const [printMode, setPrintMode] = useState<'single' | 'aggregate'>('single')
   const [printTabIds, setPrintTabIds] = useState<string[]>([])
-  const [swapOpen, setSwapOpen] = useState(false)
-  const [staffId, setStaffId] = useState('')
-  const [colleagueId, setColleagueId] = useState('')
-  const [workDate, setWorkDate] = useState(`${initial.year}-${String(initial.month).padStart(2, '0')}-01`)
   const tabsStripRef = useRef<HTMLDivElement | null>(null)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(false)
@@ -149,22 +138,6 @@ export function ScalePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function runSwap(action: () => Promise<{ ok: true; board: ScaleBoard } | { ok: false; message: string }>, success: string) {
-    setPending(true)
-    setNotice(null)
-    void action()
-      .then((result) => {
-        if (!result.ok) {
-          setNotice({ tone: 'danger', text: result.message })
-          return
-        }
-        setBoard(result.board)
-        setNotice({ tone: 'success', text: success })
-      })
-      .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
-      .finally(() => setPending(false))
-  }
-
   function commit(next: Draft, motive: string) {
     setPending(true)
     setNotice(null)
@@ -182,40 +155,6 @@ export function ScalePanel({
       .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
       .finally(() => setPending(false))
   }
-
-  const swaps: Array<DataTableColumn<ShiftSwapView>> = [
-    { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-    { key: 'de', header: 'De', cell: (row) => row.proposerName },
-    { key: 'para', header: 'Com', cell: (row) => row.colleagueName },
-    {
-      key: 'estado',
-      header: 'Estado',
-      cell: (row) => <StatusBadge tone={swapTone(row.status)}>{swapLabel(row.status)}</StatusBadge>,
-    },
-    {
-      key: 'acoes',
-      header: '',
-      cell: (row) => (
-        <span className="flex justify-end gap-2">
-          {manage && row.status === 'proposta' ? (
-            <Btn size="sm" tone="neutral" disabled={pending} onClick={() => runSwap(() => accept({ data: { swapId: row.id } }), 'Aceitação registada.')}>
-              Registar aceitação
-            </Btn>
-          ) : null}
-          {manage && row.status === 'proposta' ? (
-            <Btn size="sm" tone="danger" disabled={pending} onClick={() => runSwap(() => refuse({ data: { swapId: row.id } }), 'Troca recusada.')}>
-              Recusar
-            </Btn>
-          ) : null}
-          {confirmSwap && row.status === 'aceite' ? (
-            <Btn size="sm" disabled={pending} onClick={() => runSwap(() => confirm({ data: { swapId: row.id } }), 'Troca confirmada.')}>
-              Confirmar
-            </Btn>
-          ) : null}
-        </span>
-      ),
-    },
-  ]
 
   const today = todayLisbon()
   const days = board ? eachDate(monthBounds(year, month).start, monthBounds(year, month).end) : []
@@ -609,19 +548,6 @@ export function ScalePanel({
           </div>
         </>
       ) : null}
-      {board && board.swaps.length > 0 ? (
-        <div className="flex flex-col gap-3" data-print-hide>
-          <h3 className="text-lg">Trocas</h3>
-          <DataTable columns={swaps} rows={board.swaps} density="compact" />
-        </div>
-      ) : null}
-      {manage && board ? (
-        <div data-print-hide>
-          <Btn tone="neutral" onClick={() => setSwapOpen(true)}>
-            Propor troca
-          </Btn>
-        </div>
-      ) : null}
       <Sheet open={draft !== null} title="Motivo da alteração" side="right" onClose={() => setDraft(null)}>
         {draft ? (
           <form
@@ -641,52 +567,6 @@ export function ScalePanel({
               <Field label="Motivo" value={reason} onChange={(event) => setReason(event.target.value)} />
               <Btn type="submit" disabled={pending}>
                 Guardar
-              </Btn>
-            </FormStack>
-          </form>
-        ) : null}
-      </Sheet>
-      <Sheet open={swapOpen} title="Propor troca" side="right" onClose={() => setSwapOpen(false)}>
-        {board ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              setPending(true)
-              setNotice(null)
-              void propose({ data: { proposerId: staffId, colleagueId, workDate } })
-                .then((result) => {
-                  if (!result.ok) {
-                    setNotice({ tone: 'danger', text: result.message })
-                    return
-                  }
-                  setBoard(result.board)
-                  setSwapOpen(false)
-                  setNotice({ tone: 'success', text: 'Troca proposta.' })
-                })
-                .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
-                .finally(() => setPending(false))
-            }}
-          >
-            <FormStack>
-              <SelectField label="Colaborador" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                <option value="">Escolha o colaborador</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
-              <SelectField label="Colega" value={colleagueId} onChange={(event) => setColleagueId(event.target.value)}>
-                <option value="">Escolha o colega</option>
-                {board.staff.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </SelectField>
-              <Field label="Data" type="date" value={workDate} onChange={(event) => setWorkDate(event.target.value)} />
-              <Btn type="submit" disabled={pending}>
-                Propor
               </Btn>
             </FormStack>
           </form>

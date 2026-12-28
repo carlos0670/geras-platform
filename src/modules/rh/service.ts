@@ -44,6 +44,7 @@ import {
   listOvertimeBetween,
   listStaffRows,
   listSwapsBetween,
+  listSwapsForViewer,
   listVacationRows,
   lockPin,
   lockAbsence,
@@ -149,6 +150,7 @@ import {
   checkPinSchema,
   ownDeskSchema,
   ownPinSchema,
+  ownProposeSwapSchema,
   ownVacationSchema,
   tenantAttendanceSchema,
   vacationDecisionSchema,
@@ -486,13 +488,30 @@ function closedDatesIn(periods: Array<{ period_start: string; period_end: string
   return [...dates]
 }
 
-async function loadScale(token: string | null, facilityId: string, year: number, month: number): Promise<ScaleBoard> {
+async function hasPermission(token: string | null, permission: Permission): Promise<boolean> {
+  try {
+    await authorize(token, permission)
+    return true
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 403) return false
+    throw error
+  }
+}
+
+async function loadScale(
+  token: string | null,
+  facilityId: string,
+  viewerStaffId: string,
+  year: number,
+  month: number,
+): Promise<ScaleBoard> {
   const bounds = monthBounds(year, month)
+  const viewAllSwaps = await hasPermission(token, 'rh.swap.view_all')
   const [rows, monthRow, cells, swaps, reference, periods, home] = await Promise.all([
     listStaffRows(facilityId),
     readScaleMonth(facilityId, year, month),
     listCellsBetween(facilityId, bounds.start, bounds.end),
-    listSwapsBetween(facilityId, bounds.start, bounds.end),
+    listSwapsBetween(facilityId, bounds.start, bounds.end, { staffId: viewerStaffId, viewAll: viewAllSwaps }),
     readRhReference({ facilityId }),
     listClosedPeriods(facilityId, bounds.start, bounds.end),
     loadHome(token),
@@ -532,7 +551,7 @@ async function loadScale(token: string | null, facilityId: string, year: number,
 export async function readScale(token: string | null, input: unknown): Promise<ScaleBoard> {
   const principal = await authorize(token, 'rh.scale.view')
   const data = parseInput(scaleLookupSchema, input)
-  return loadScale(token, principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, principal.staffId, data.year, data.month)
 }
 
 async function preparePastEdit(token: string | null, reference: RhReference, workDate: string): Promise<void> {
@@ -605,7 +624,7 @@ export async function editScaleCell(token: string | null, input: unknown): Promi
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(token, principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, principal.staffId, data.year, data.month)
 }
 
 export async function publishScale(token: string | null, input: unknown): Promise<ScaleBoard> {
@@ -628,7 +647,7 @@ export async function publishScale(token: string | null, input: unknown): Promis
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(token, principal.facilityId, data.year, data.month)
+  return loadScale(token, principal.facilityId, principal.staffId, data.year, data.month)
 }
 
 async function activePair(tx: Transaction, facilityId: string, proposerId: string, colleagueId: string) {
@@ -663,7 +682,7 @@ export async function proposeShiftSwap(token: string | null, input: unknown): Pr
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(token, principal.facilityId, Number(bounds.start.slice(0, 4)), Number(bounds.start.slice(5, 7)))
+  return loadScale(token, principal.facilityId, principal.staffId, Number(bounds.start.slice(0, 4)), Number(bounds.start.slice(5, 7)))
 }
 
 async function moveSwap(token: string | null, input: unknown, from: SwapStatus, to: SwapStatus, action: string): Promise<ScaleBoard> {
@@ -692,7 +711,7 @@ async function moveSwap(token: string | null, input: unknown, from: SwapStatus, 
   }
   const year = Number(workDate.slice(0, 4))
   const month = Number(workDate.slice(5, 7))
-  return loadScale(token, principal.facilityId, year, month)
+  return loadScale(token, principal.facilityId, principal.staffId, year, month)
 }
 
 export async function acceptShiftSwap(token: string | null, input: unknown): Promise<ScaleBoard> {
@@ -770,7 +789,7 @@ export async function confirmShiftSwap(token: string | null, input: unknown): Pr
   } catch (error) {
     rethrow(error)
   }
-  return loadScale(token, principal.facilityId, Number(workDate.slice(0, 4)), Number(workDate.slice(5, 7)))
+  return loadScale(token, principal.facilityId, principal.staffId, Number(workDate.slice(0, 4)), Number(workDate.slice(5, 7)))
 }
 
 function toVacation(row: VacationRow): VacationView {
@@ -788,10 +807,16 @@ function toVacation(row: VacationRow): VacationView {
   }
 }
 
-async function loadVacations(facilityId: string): Promise<VacationBoard> {
-  const [rows, requests] = await Promise.all([listStaffRows(facilityId), listVacationRows(facilityId)])
+async function loadVacations(token: string | null, facilityId: string, viewerStaffId: string): Promise<VacationBoard> {
+  const viewAllSwaps = await hasPermission(token, 'rh.swap.view_all')
+  const [rows, requests, swaps] = await Promise.all([
+    listStaffRows(facilityId),
+    listVacationRows(facilityId),
+    listSwapsForViewer(facilityId, { staffId: viewerStaffId, viewAll: viewAllSwaps }),
+  ])
   return {
     requests: requests.map(toVacation),
+    swaps: swaps.map(toSwap),
     staff: rows.map((row) => ({
       id: row.id,
       fullName: row.full_name,
@@ -816,8 +841,25 @@ async function authorizeAny(token: string | null, permissions: readonly Permissi
 }
 
 export async function readVacations(token: string | null): Promise<VacationBoard> {
-  const principal = await authorizeAny(token, ['rh.scale.view', 'rh.vacation.approve'])
-  return loadVacations(principal.facilityId)
+  const principal = await authorizeAny(token, ['rh.scale.view', 'rh.vacation.approve', 'rh.swap.view_all', 'rh.swap.confirm'])
+  return loadVacations(token, principal.facilityId, principal.staffId)
+}
+
+export async function countPendingRhRequests(token: string | null): Promise<number> {
+  try {
+    const principal = await authorizeAny(token, ['rh.scale.view', 'rh.vacation.approve', 'rh.swap.view_all', 'rh.swap.confirm'])
+    const viewAllSwaps = await hasPermission(token, 'rh.swap.view_all')
+    const [requests, swaps] = await Promise.all([
+      listVacationRows(principal.facilityId),
+      listSwapsForViewer(principal.facilityId, { staffId: principal.staffId, viewAll: viewAllSwaps }),
+    ])
+    const pendingVacations = requests.filter((row) => row.status === 'pedido').length
+    const pendingSwaps = swaps.filter((row) => row.status === 'proposta' || row.status === 'aceite').length
+    return pendingVacations + pendingSwaps
+  } catch (error) {
+    if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return 0
+    throw error
+  }
 }
 
 function holidayDates(reference: RhReference): string[] {
@@ -882,7 +924,7 @@ export async function requestVacation(token: string | null, input: unknown): Pro
   } catch (error) {
     rethrow(error)
   }
-  return loadVacations(principal.facilityId)
+  return loadVacations(token, principal.facilityId, principal.staffId)
 }
 
 export async function approveVacation(token: string | null, input: unknown): Promise<VacationBoard> {
@@ -929,7 +971,7 @@ export async function approveVacation(token: string | null, input: unknown): Pro
   } catch (error) {
     rethrow(error)
   }
-  return loadVacations(principal.facilityId)
+  return loadVacations(token, principal.facilityId, principal.staffId)
 }
 
 export async function refuseVacation(token: string | null, input: unknown): Promise<VacationBoard> {
@@ -965,7 +1007,7 @@ export async function refuseVacation(token: string | null, input: unknown): Prom
   } catch (error) {
     rethrow(error)
   }
-  return loadVacations(principal.facilityId)
+  return loadVacations(token, principal.facilityId, principal.staffId)
 }
 
 export async function cancelVacation(token: string | null, input: unknown): Promise<VacationBoard> {
@@ -1017,7 +1059,7 @@ export async function cancelVacation(token: string | null, input: unknown): Prom
   } catch (error) {
     rethrow(error)
   }
-  return loadVacations(principal.facilityId)
+  return loadVacations(token, principal.facilityId, principal.staffId)
 }
 
 export async function rescheduleVacation(token: string | null, input: unknown): Promise<VacationBoard> {
@@ -1072,7 +1114,7 @@ export async function rescheduleVacation(token: string | null, input: unknown): 
   } catch (error) {
     rethrow(error)
   }
-  return loadVacations(principal.facilityId)
+  return loadVacations(token, principal.facilityId, principal.staffId)
 }
 
 function instant(value: Date | string | null): string | null {
@@ -1936,10 +1978,11 @@ function clockIso(value: Date | string | null): string | null {
 
 async function ownDesk(facilityId: string, staffId: string, year: number, month: number): Promise<OwnDesk> {
   const bounds = monthBounds(year, month)
-  const [staffRows, cells, vacations, attendance, pinDefined, absences, overtime, reference] = await Promise.all([
+  const [staffRows, cells, vacations, swaps, attendance, pinDefined, absences, overtime, reference] = await Promise.all([
     listStaffRows(facilityId),
     listCellsBetween(facilityId, bounds.start, bounds.end),
     listVacationRows(facilityId),
+    listSwapsForViewer(facilityId, { staffId, viewAll: false }),
     listAttendanceBetween(facilityId, bounds.start, bounds.end),
     readPinDefined(facilityId, staffId),
     listAbsencesBetween(facilityId, bounds.start, bounds.end),
@@ -1949,6 +1992,7 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
   const staff = staffRows.find((row) => row.id === staffId)
   if (!staff || staff.active !== true) throw new HttpError(403, 'permissão recusada')
   return {
+    staffId,
     year,
     month,
     vacationLeft: Number(staff.vacation_left),
@@ -1973,6 +2017,10 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
           status: status.data,
         }
       }),
+    swaps: swaps.map(toSwap),
+    colleagues: staffRows
+      .filter((row) => row.active === true && row.id !== staffId)
+      .map((row) => ({ id: row.id, fullName: row.full_name })),
     attendance: attendance
       .filter((row) => row.staff_id === staffId)
       .map((row) => ({
@@ -2471,6 +2519,82 @@ export async function requestOwnVacation(ctx: TenantContext & { staffId: string 
     rethrow(error)
   }
   return ownDesk(facilityId, ctx.staffId, year, month)
+}
+
+export async function proposeOwnShiftSwap(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(ownProposeSwapSchema, input)
+  const today = todayLisbon()
+  if (data.workDate < today) throw new HttpError(400, 'só pode propor trocas a partir de hoje')
+  const reference = await readRhReference({ facilityId })
+  const year = Number(data.workDate.slice(0, 4))
+  const month = Number(data.workDate.slice(5, 7))
+  try {
+    await withTransaction(async (tx) => {
+      const closed = await dateIsClosed(tx, facilityId, data.workDate)
+      openLayer(reference, data.workDate, closed)
+      await activePair(tx, facilityId, ctx.staffId, data.colleagueId)
+      const id = await insertSwap(tx, facilityId, {
+        proposerId: ctx.staffId,
+        colleagueId: data.colleagueId,
+        workDate: data.workDate,
+      })
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action: 'swap.propose.own',
+        entityType: 'shift_swap',
+        entityId: id,
+        after: { workDate: data.workDate, proposerId: ctx.staffId, colleagueId: data.colleagueId },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return ownDesk(facilityId, ctx.staffId, year, month)
+}
+
+async function moveOwnShiftSwap(
+  ctx: TenantContext & { staffId: string },
+  input: unknown,
+  to: 'aceite' | 'recusada',
+  action: string,
+): Promise<OwnDesk> {
+  const facilityId = requireFacilityId(ctx)
+  assertActor(ctx.staffId)
+  const data = parseInput(swapIdSchema, input)
+  let workDate = todayLisbon()
+  try {
+    await withTransaction(async (tx) => {
+      const swap = await lockSwap(tx, facilityId, data.swapId)
+      if (!swap || swap.status !== 'proposta') throw new HttpError(400, 'troca não encontrada')
+      if (swap.colleague_id !== ctx.staffId) throw new HttpError(403, 'permissão recusada')
+      workDate = swap.work_date
+      const saved = await updateSwapStatus(tx, facilityId, swap.id, to, null)
+      if (!saved) throw new HttpError(400, 'troca não encontrada')
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: ctx.staffId,
+        action,
+        entityType: 'shift_swap',
+        entityId: swap.id,
+        before: { status: 'proposta' },
+        after: { status: to },
+      })
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+  return ownDesk(facilityId, ctx.staffId, Number(workDate.slice(0, 4)), Number(workDate.slice(5, 7)))
+}
+
+export async function acceptOwnShiftSwap(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  return moveOwnShiftSwap(ctx, input, 'aceite', 'swap.accept.own')
+}
+
+export async function refuseOwnShiftSwap(ctx: TenantContext & { staffId: string }, input: unknown): Promise<OwnDesk> {
+  return moveOwnShiftSwap(ctx, input, 'recusada', 'swap.refuse.own')
 }
 
 export type { AttendanceBoard, DayScaleEntry, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }

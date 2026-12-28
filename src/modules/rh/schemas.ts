@@ -302,6 +302,7 @@ export type VacationView = {
 
 export type VacationBoard = {
   requests: VacationView[]
+  swaps: ShiftSwapView[]
   staff: { id: string; fullName: string; vacationLeft: number; vacationPrevious: number; active: boolean }[]
 }
 
@@ -468,6 +469,11 @@ export const ownVacationSchema = z.strictObject({
   endsOn: isoDate,
 })
 
+export const ownProposeSwapSchema = z.strictObject({
+  colleagueId: uuidSchema,
+  workDate: isoDate,
+})
+
 export type PdaCaregiver = {
   id: string
   fullName: string
@@ -512,6 +518,7 @@ export type OwnHoliday = {
 }
 
 export type OwnDesk = {
+  staffId: string
   year: number
   month: number
   vacationLeft: number
@@ -519,6 +526,8 @@ export type OwnDesk = {
   pinDefined: boolean
   shifts: OwnShift[]
   vacations: OwnVacation[]
+  swaps: ShiftSwapView[]
+  colleagues: { id: string; fullName: string }[]
   attendance: OwnAttendance[]
   absences: OwnAbsence[]
   extraDates: string[]
