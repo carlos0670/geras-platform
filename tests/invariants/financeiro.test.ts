@@ -65,7 +65,7 @@ function rejected(status: 400 | 401 | 403) {
 
 test('ADR-0005: financeiro guarda cêntimos, respeita a fronteira e mostra euros', () => {
   const service = ['service', 'service-comum', 'service-contratos', 'service-faturacao', 'service-stock-compras', 'service-caixa'].map((name) => source(`src/modules/financeiro/${name}.ts`)).join('\n')
-  const repo = source('src/modules/financeiro/repo.ts')
+  const repo = ['repo', 'repo-contratos'].map((name) => source(`src/modules/financeiro/${name}.ts`)).join('\n')
   assert.match(service, /from '\.\.\/clinica\/service\.ts'/)
   assert.match(service, /from '\.\.\/gestao\/service\.ts'/)
   assert.match(service, /from '\.\.\/rececao\/service\.ts'/)
