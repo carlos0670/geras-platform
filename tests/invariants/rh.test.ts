@@ -53,7 +53,7 @@ function rejected(status: 400 | 401 | 403) {
 }
 
 test('ADR-0003: RH valida permissão, corte e revogação antes da escrita', () => {
-  const service = source('src/modules/rh/service.ts') + '\n' + source('src/modules/rh/service-escala.ts')
+  const service = ['service', 'service-comum', 'service-escala', 'service-presencas'].map((name) => source(`src/modules/rh/${name}.ts`)).join('\n')
   const repo = source('src/modules/rh/repo.ts')
   const auth = source('src/core/auth/authenticate.ts')
   const reference = sliceFn(source('src/modules/gestao/service.ts'), 'readRhReference')
