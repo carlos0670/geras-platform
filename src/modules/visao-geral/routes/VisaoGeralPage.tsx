@@ -67,6 +67,7 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
     { key: 'turno', header: 'Turno', cell: (row) => cellLabel(row.cellCode) },
   ]
 
+  const showOrderCosts = (board.orders ?? []).some((row) => row.totalCents !== null)
   const orderColumns: Array<DataTableColumn<ShiftOrder>> = [
     { key: 'titulo', header: 'Ordem', cell: (row) => row.title },
     { key: 'local', header: 'Local', cell: (row) => row.place },
@@ -76,7 +77,9 @@ export function VisaoGeralPage({ initial }: { initial: ShiftBoard }) {
       header: 'Estado',
       cell: (row) => <StatusBadge tone={orderStatusTone(row.status)}>{orderStatusLabel(row.status)}</StatusBadge>,
     },
-    { key: 'custo', header: 'Custo', align: 'right', numeric: true, cell: (row) => formatEuros(row.totalCents) },
+    ...(showOrderCosts
+      ? [{ key: 'custo', header: 'Custo', align: 'right' as const, numeric: true, cell: (row: ShiftOrder) => (row.totalCents !== null ? formatEuros(row.totalCents) : '—') }]
+      : []),
   ]
 
   return (

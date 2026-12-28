@@ -71,6 +71,7 @@ export const ROLE_CODES = [
   'financeiro',
   'manutencao',
   'chefia_cuidados',
+  'rh',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]

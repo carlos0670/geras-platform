@@ -31,11 +31,13 @@ const PRIORITIES: OrderPriority[] = ['baixa', 'normal', 'alta', 'urgente']
 export function OrdensPanel({
   create,
   manage,
+  viewValues = false,
   initialFloorId,
   initialStatus,
 }: {
   create: boolean
   manage: boolean
+  viewValues?: boolean
   initialFloorId?: string
   initialStatus?: OrderStatus
 }) {
@@ -120,9 +122,13 @@ export function OrdensPanel({
       header: 'Estado',
       cell: (row) => <StatusBadge tone={orderStatusTone(row.status)}>{orderStatusLabel(row.status)}</StatusBadge>,
     },
-    { key: 'insumos', header: 'Insumos', align: 'right', numeric: true, cell: (row) => formatEuros(row.stockCostCents) },
-    { key: 'prestador', header: 'Prestador', align: 'right', numeric: true, cell: (row) => formatEuros(row.externalCostCents) },
-    { key: 'total', header: 'Total', align: 'right', numeric: true, cell: (row) => formatEuros(row.totalCents) },
+    ...(viewValues
+      ? [
+          { key: 'insumos', header: 'Insumos', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.stockCostCents) },
+          { key: 'prestador', header: 'Prestador', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.externalCostCents) },
+          { key: 'total', header: 'Total', align: 'right' as const, numeric: true, cell: (row: OrderLine) => formatEuros(row.totalCents) },
+        ]
+      : []),
     { key: 'aberta', header: 'Aberta', numeric: true, cell: (row) => formatLisbonDateTime(row.openedAt) },
     {
       key: 'acao',
@@ -296,9 +302,13 @@ export function OrdensPanel({
             <p className="text-sm tabular-nums">Prioridade {priorityLabel(selected.priority)}</p>
             <p className="text-sm tabular-nums">Aberta em {formatLisbonDateTime(selected.openedAt)}</p>
             {selected.closedAt ? <p className="text-sm tabular-nums">Fecho {formatLisbonDateTime(selected.closedAt)}</p> : null}
-            <p className="text-right text-sm tabular-nums">Insumos {formatEuros(selected.stockCostCents)}</p>
-            <p className="text-right text-sm tabular-nums">Prestador {formatEuros(selected.externalCostCents)}</p>
-            <p className="text-right text-sm font-semibold tabular-nums">Total {formatEuros(selected.totalCents)}</p>
+            {viewValues ? (
+              <>
+                <p className="text-right text-sm tabular-nums">Insumos {formatEuros(selected.stockCostCents)}</p>
+                <p className="text-right text-sm tabular-nums">Prestador {formatEuros(selected.externalCostCents)}</p>
+                <p className="text-right text-sm font-semibold tabular-nums">Total {formatEuros(selected.totalCents)}</p>
+              </>
+            ) : null}
             {manage && selected.status === 'aberta' ? (
               <Btn type="button" disabled={pending} onClick={() => run(start({ data: { orderId: selected.id } }), 'Ordem em curso.')}>
                 Assumir

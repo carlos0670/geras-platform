@@ -24,7 +24,7 @@ function grantsFromMarkdown(markdown: string): Map<string, Set<string>> {
     if (!line.startsWith('| `')) continue
     const cells = line.split('|').slice(1).map((cell) => cell.trim())
     const permission = cells[0]?.replaceAll('`', '') ?? ''
-    const marks = cells.slice(2, 10)
+    const marks = cells.slice(2, 11)
     marks.forEach((mark, index) => {
       const role = roles[index]
       if (mark === '✓' && role) grants.get(role)?.add(permission)
@@ -72,6 +72,7 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
     'financeiro',
     'manutencao',
     'chefia_cuidados',
+    'rh',
   ])
   for (const code of ROLE_CODES) assert.match(seed, new RegExp(`'${code}'`))
 
@@ -83,14 +84,14 @@ test('ADR-0003: catálogo, 401/403, flag e último admin', async () => {
     const code = match[2] ?? ''
     if ((ROLE_CODES as readonly string[]).includes(code)) roleById.set(id, code)
   }
-  assert.equal(seedGrants.length, 189)
+  assert.equal(seedGrants.length, 206)
   for (const match of seedGrants) {
     const role = roleById.get(match[1] ?? '')
     const permission = match[2] ?? ''
     assert.equal(markdownGrants.get(role ?? '')?.has(permission), true, `${role} ${permission}`)
   }
   const overtime = seedGrants.filter((match) => match[2] === 'rh.overtime.approve')
-  assert.deepEqual(overtime.map((match) => roleById.get(match[1] ?? '')), ['admin'])
+  assert.deepEqual(overtime.map((match) => roleById.get(match[1] ?? '')), ['admin', 'rh'])
 
   const authSource = readFileSync('src/core/auth/authenticate.ts', 'utf8')
   assert.equal(authSource.includes('ENABLE_DEV_AUTH'), false)

@@ -6,6 +6,7 @@ export const TICKET_SECTORS = [
   'manutencao',
   'enfermagem',
   'cuidados',
+  'rh',
   'direcao',
 ] as const
 
@@ -51,7 +52,7 @@ export const createTicketSchema = z.object({
   templateCode: z.string().trim().max(60).optional(),
   title: z.string().trim().min(3, 'título obrigatório').max(160),
   description: z.string().trim().max(2000).default(''),
-  sectors: z.array(sectorSchema).min(1, 'selecione pelo menos um setor').max(6),
+  sectors: z.array(sectorSchema).min(1, 'selecione pelo menos um setor').max(7),
   sectorInstructions: z.partialRecord(sectorSchema, z.string().trim().max(2000)).optional(),
   subtasks: z.array(subtaskInputSchema).max(12).optional(),
   residentId: uuid.nullable().optional(),

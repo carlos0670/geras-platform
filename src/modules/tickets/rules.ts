@@ -47,6 +47,14 @@ export function sectorsForPermissions(permissions: readonly Permission[]): Ticke
   if (set.has('pda.record.create') && !set.has('clinica.nursing.view')) {
     sectors.push('cuidados')
   }
+  if (
+    set.has('rh.staff.manage') ||
+    set.has('rh.scale.manage') ||
+    set.has('rh.vacation.approve') ||
+    set.has('rh.swap.confirm')
+  ) {
+    sectors.push('rh')
+  }
   return sectors
 }
 
@@ -150,6 +158,7 @@ const DEFAULT_ADMISSION_TITLES: Record<TicketSector, string> = {
   manutencao: 'Preparar e inspecionar quarto (cama, campainha, iluminação, barras de apoio)',
   enfermagem: 'Rececionar medicação inicial, validar plano terapêutico e registar vitais de entrada',
   cuidados: 'Preparar acolhimento no piso, enxoval e alinhar equipa de turno',
+  rh: 'Ajustar alocação da equipa se necessário',
   direcao: 'Validar coordenação geral da admissão',
 }
 
@@ -160,6 +169,7 @@ const DEFAULT_ROOM_CHANGE_TITLES: Record<TicketSector, string> = {
   manutencao: 'Preparar novo quarto e rever quarto de origem após transferência',
   rececao: 'Atualizar localização do utente para orientação de visitas',
   financeiro: 'Rever mensalidade caso altere a tipologia do quarto',
+  rh: 'Rever impacto na escala da equipa',
 }
 
 const DEFAULT_DISCHARGE_TITLES: Record<TicketSector, string> = {
@@ -169,6 +179,7 @@ const DEFAULT_DISCHARGE_TITLES: Record<TicketSector, string> = {
   financeiro: 'Fechar conta corrente e emitir acerto final',
   rececao: 'Registar saída na portaria e encerrar contactos de visita',
   manutencao: 'Higienizar, rever equipamentos e libertar quarto',
+  rh: 'Atualizar necessidade de equipa após saída',
 }
 
 const DEFAULT_INSPECTION_TITLES: Record<TicketSector, string> = {
@@ -178,6 +189,7 @@ const DEFAULT_INSPECTION_TITLES: Record<TicketSector, string> = {
   cuidados: 'Validar condições de conforto, enxoval e rotinas de piso',
   financeiro: 'Confirmar documentação administrativa e inventários',
   rececao: 'Verificar livro de registos e acessos da portaria',
+  rh: 'Confirmar documentação e escalas da equipa',
 }
 
 export function buildDefaultSubtasks(input: {

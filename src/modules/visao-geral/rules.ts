@@ -197,7 +197,10 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
       })) ?? null
   if (openOrders) {
     kpis.push(countKpi('Ordens abertas', openOrders.length, null, { to: '/estrutura', search: { tab: 'ordens' } }))
-    kpis.push(centsKpi('Custo das ordens', sumCents(openOrders.map((order) => order.totalCents)), null, { to: '/estrutura', search: { tab: 'ordens' } }))
+    const costs = openOrders.map((order) => order.totalCents).filter((value): value is number => value !== null)
+    if (costs.length === openOrders.length && (openOrders.length === 0 ? sources.cash !== null : true)) {
+      kpis.push(centsKpi('Custo das ordens', sumCents(costs), null, { to: '/estrutura', search: { tab: 'ordens' } }))
+    }
   }
 
   if (sources.fieldResidents !== null) {

@@ -61,7 +61,7 @@ export const familyInputSchema = z.strictObject({
   financialResponsible: z.boolean(),
 })
 
-const ticketSectorSchema = z.enum(['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados', 'direcao'])
+const ticketSectorSchema = z.enum(['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados', 'rh', 'direcao'])
 
 export const saveResidentSchema = z.strictObject({
   id: uuidSchema.nullable(),

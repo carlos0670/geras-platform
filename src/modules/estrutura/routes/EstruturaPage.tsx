@@ -72,7 +72,13 @@ export function EstruturaPage({
           <MapaPanel canViewOrders={can('maintenance.order.create') || can('maintenance.order.manage')} />
         ) : null}
         {current.id === 'ordens' ? (
-          <OrdensPanel create={can('maintenance.order.create')} manage={can('maintenance.order.manage')} initialFloorId={floor} initialStatus={status} />
+          <OrdensPanel
+            create={can('maintenance.order.create')}
+            manage={can('maintenance.order.manage')}
+            viewValues={can('financeiro.cashflow.view')}
+            initialFloorId={floor}
+            initialStatus={status}
+          />
         ) : null}
         {current.id === 'equipamentos' ? <EquipamentosPanel /> : null}
       </section>

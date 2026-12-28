@@ -98,7 +98,7 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
           place: row.place,
           status: row.status,
           priority: row.priority,
-          totalCents: row.totalCents,
+          totalCents: allowed(permissions, ['financeiro.cashflow.view']) ? row.totalCents : null,
         }))
       : null,
     gate: gate

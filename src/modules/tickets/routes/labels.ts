@@ -36,6 +36,7 @@ export const SECTOR_LABEL: Record<TicketSector, string> = {
   manutencao: 'Manutenção',
   enfermagem: 'Enfermagem',
   cuidados: 'Cuidados',
+  rh: 'Recursos Humanos',
   direcao: 'Direção Técnica',
 }
 

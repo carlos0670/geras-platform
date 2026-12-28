@@ -27,7 +27,7 @@ export type ShiftOrder = {
   place: string
   status: 'aberta' | 'em_curso'
   priority: 'baixa' | 'normal' | 'alta' | 'urgente'
-  totalCents: number
+  totalCents: number | null
 }
 
 export type ShiftCrew = {
@@ -60,7 +60,7 @@ export type ShiftSources = {
   } | null
   handover: { status: string } | null
   map: { occupiedRooms: number; lodgingRooms: number; occupancyBps: number } | null
-  orders: Array<{ title: string; place: string; status: string; priority: string; totalCents: number }> | null
+  orders: Array<{ title: string; place: string; status: string; priority: string; totalCents: number | null }> | null
   gate: {
     day: string
     passes: Array<{ personName: string; personKind: string; openedAt: string; closedAt: string | null }>
