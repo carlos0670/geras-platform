@@ -70,7 +70,7 @@ test('ADR-0009: fronteiras, privacidade segura e regras de domínio', () => {
     sectorsForPermissions(['maintenance.order.manage', 'tickets.own_sector.view']),
     ['manutencao'],
   )
-  assert.equal(sectorsForPermissions(['tickets.all.view']).length, 6)
+  assert.equal(sectorsForPermissions(['tickets.all.view']).length, 7)
 
   assert.throws(
     () =>
