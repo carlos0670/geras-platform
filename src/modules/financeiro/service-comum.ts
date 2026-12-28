@@ -12,6 +12,12 @@ import {
   type ChargeRow,
   type InvoiceRow,
   type RecurringChargeRow,
+  listPharmacyRows,
+  listBillRows,
+  listItemRows,
+  listMovementRows,
+  listRequestRows,
+  listSupplierRows,
 } from './repo.ts'
 import {
   assertCents,
@@ -37,6 +43,18 @@ import {
   type InvoiceView,
   type MidMonthRule,
   type RecurringChargeLine,
+  billStatusSchema,
+  purchaseStatusSchema,
+  supplyCategorySchema,
+  type BillLine,
+  type BillStatus,
+  type MovementLine,
+  type PurchaseBoard,
+  type PurchaseLine,
+  type PurchaseStatus,
+  type StockBoard,
+  type StockMovement,
+  type SupplyCategory,
 } from './schemas.ts'
 
 export function parseInput<T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
@@ -246,5 +264,147 @@ export function toInvoice(row: InvoiceRow, resident: ResidentFile | undefined, h
     taxRateBps: impliedRate(centsFromDb(row.subtotal_cents), centsFromDb(row.tax_cents)),
     phone: family?.phone ?? null,
     hasBaseLine,
+  }
+}
+
+export function asPurchaseStatus(value: string): PurchaseStatus {
+  const parsed = purchaseStatusSchema.safeParse(value)
+  if (!parsed.success) throw new HttpError(400, 'dados inválidos')
+  return parsed.data
+}
+
+export function asCategory(value: string): SupplyCategory {
+  const parsed = supplyCategorySchema.safeParse(value)
+  if (!parsed.success) throw new HttpError(400, 'dados inválidos')
+  return parsed.data
+}
+
+export function asBillStatus(value: string): BillStatus {
+  const parsed = billStatusSchema.safeParse(value)
+  if (!parsed.success) throw new HttpError(400, 'dados inválidos')
+  return parsed.data
+}
+
+export function asMovement(value: string): StockMovement {
+  if (
+    value === 'entrada_compra' ||
+    value === 'saida_operacao' ||
+    value === 'saida_manutencao' ||
+    value === 'saida_utente' ||
+    value === 'ajuste_inventario'
+  ) {
+    return value
+  }
+  throw new HttpError(400, 'dados inválidos')
+}
+
+export function asUsage(value: string): 'interno' | 'utente' | 'misto' {
+  if (value === 'interno' || value === 'utente' || value === 'misto') return value
+  throw new HttpError(400, 'dados inválidos')
+}
+
+export async function loadStock(facilityId: string): Promise<StockBoard> {
+  const [items, movements, reference, pharmacy, people, suppliers] = await Promise.all([
+    listItemRows(facilityId),
+    listMovementRows(facilityId),
+    readFinanceReference({ facilityId }),
+    listPharmacyRows(facilityId),
+    listResidentsForTenant({ facilityId }),
+    listSupplierRows(facilityId),
+  ])
+  const names = new Map(items.map((item) => [item.id, item.name]))
+  const residentName = new Map(people.residents.map((resident) => [resident.id, resident.fullName]))
+  return {
+    items: items.map((item) => {
+      const quantityMilli = qtyFromDb(item.current_qty)
+      const minMilli = qtyFromDb(item.min_qty)
+      return {
+        id: item.id,
+        name: item.name,
+        category: asCategory(item.category),
+        unit: item.unit,
+        quantityMilli,
+        minMilli,
+        avgUnitCents: centsFromDb(item.avg_unit_cost_cents),
+        usageScope: asUsage(item.usage_scope),
+        defaultChargeCents: item.default_charge_cents === null ? null : centsFromDb(item.default_charge_cents),
+        low: item.active === true && quantityMilli <= minMilli,
+        active: item.active === true,
+      }
+    }),
+    floors: reference.floors.map((floor) => ({ id: floor.id, name: `${floor.code} · ${floor.name}` })),
+    residents: people.residents.map((resident) => ({ id: resident.id, name: resident.fullName })),
+    suppliers: suppliers.filter((supplier) => supplier.active).map((supplier) => ({ id: supplier.id, name: supplier.name })),
+    pharmacy: pharmacy.map((row) => {
+      const quantityMilli = qtyFromDb(row.current_qty)
+      const minMilli = qtyFromDb(row.min_qty)
+      const kind = row.item_kind === 'medicacao' || row.item_kind === 'higiene' || row.item_kind === 'outros' ? row.item_kind : 'outros'
+      const ownership = row.ownership === 'familia' || row.ownership === 'farmacia_utente' || row.ownership === 'farmacia_lar' ? row.ownership : 'familia'
+      return {
+        id: row.id,
+        residentId: row.resident_id,
+        residentName: residentName.get(row.resident_id) ?? 'Utente',
+        itemName: row.item_name,
+        itemKind: kind,
+        ownership,
+        unit: row.unit,
+        quantityMilli,
+        minMilli,
+        expiryDate: row.expiry_date,
+        low: row.active === true && quantityMilli <= minMilli,
+        active: row.active === true,
+      }
+    }),
+    movements: movements.map((row): MovementLine => ({
+      id: row.id,
+      itemName: names.get(row.supply_item_id) ?? 'Artigo',
+      movementType: asMovement(row.movement_type),
+      quantityMilli: qtyFromDb(row.quantity_delta),
+      unitCostCents: centsFromDb(row.unit_cost_cents),
+      reason: row.reason,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
+    })),
+  }
+}
+
+export async function loadPurchases(facilityId: string): Promise<PurchaseBoard> {
+  const [suppliers, items, requests, bills] = await Promise.all([
+    listSupplierRows(facilityId),
+    listItemRows(facilityId),
+    listRequestRows(facilityId),
+    listBillRows(facilityId),
+  ])
+  const supplierName = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]))
+  return {
+    suppliers: suppliers.map((supplier) => ({
+      id: supplier.id,
+      name: supplier.name,
+      taxId: supplier.tax_id,
+      phone: supplier.phone,
+      email: supplier.email,
+      category: supplier.category,
+    })),
+    items: items.filter((item) => item.active).map((item) => ({ id: item.id, name: item.name })),
+    requests: requests.map((row): PurchaseLine => ({
+      id: row.id,
+      supplierName: row.supplier_id ? (supplierName.get(row.supplier_id) ?? null) : null,
+      estimatedCents: centsFromDb(row.estimated_total_cents),
+      status: asPurchaseStatus(row.status),
+      notes: row.notes,
+      itemCount: Number(row.item_count),
+    })),
+    bills: bills.map((row): BillLine => ({
+      id: row.id,
+      supplierName: supplierName.get(row.supplier_id) ?? 'Fornecedor',
+      purchaseRequestId: row.purchase_request_id,
+      maintenanceOrderId: row.maintenance_order_id,
+      invoiceNumber: row.invoice_number,
+      issuedOn: row.issued_on,
+      dueOn: row.due_on,
+      totalCents: centsFromDb(row.total_cents),
+      paidCents: centsFromDb(row.paid_cents),
+      status: asBillStatus(row.status),
+      category: row.category,
+    })),
   }
 }

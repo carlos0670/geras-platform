@@ -55,7 +55,7 @@ test('ADR-0005: instalações guardam cêntimos, respeitam a fronteira e mostram
   const service = source('src/modules/estrutura/service.ts')
   const repo = source('src/modules/estrutura/repo.ts')
   const reference = sliceFn(source('src/modules/gestao/service.ts'), 'readStructureReference')
-  const catalog = sliceFn(source('src/modules/financeiro/service.ts'), 'readMaintenanceCatalog')
+  const catalog = sliceFn(source('src/modules/financeiro/service-stock-compras.ts'), 'readMaintenanceCatalog')
   assert.match(service, /from '\.\.\/gestao\/service\.ts'/)
   assert.match(service, /from '\.\.\/financeiro\/service\.ts'/)
   assert.match(service, /readStructureReference/)

@@ -27,7 +27,7 @@ function sliceFn(text: string, name: string): string {
 }
 
 test('ADR-0008: stock de utentes não atravessa módulos nem apaga movimentos', () => {
-  const service = source('src/modules/financeiro/service.ts')
+  const service = ['service', 'service-comum', 'service-stock-compras'].map((name) => source(`src/modules/financeiro/${name}.ts`)).join('\n')
   const repo = source('src/modules/financeiro/repo.ts')
   const panel = source('src/modules/financeiro/routes/StockPanel.tsx')
   assert.equal(/clinica\/repo|gestao\/repo/.test(service), false)
