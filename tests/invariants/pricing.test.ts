@@ -69,7 +69,7 @@ test('ADR-0003: preçário exige config.pricing.manage antes da transação', ()
   assert.equal(readFn.includes('withTransaction'), false)
   assert.equal(service.includes("PRICING_PERMISSION = 'config.pricing.manage'"), true)
 
-  const repo = source('src/modules/gestao/repo.ts')
+  const repo = ['repo', 'repo-precario'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   assert.equal(/LIMIT\s+1/i.test(repo), false)
   assert.match(repo, /FROM resident_types\s+WHERE facility_id = \$1/)
   assert.match(repo, /WHERE p\.facility_id = \$1/)
