@@ -344,7 +344,7 @@ export function assertUsername(value: string): string {
 export function assertEmail(value: string): string | null {
   const text = value.trim()
   if (!text) return null
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new HttpError(400, 'e-mail inválido')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new HttpError(400, 'email inválido')
   return text
 }
 

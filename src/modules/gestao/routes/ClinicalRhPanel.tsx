@@ -498,7 +498,7 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
           <div className="flex flex-col gap-3">
             <h3 className="text-lg">Aprovadores de horas extra</h3>
             <p className="text-sm text-mist">
-              Cada perfil marcado pode aprovar ou rejeitar horas extra pendentes. Sem aprovador, as horas extra ficam pendentes
+              Cada perfil marcado pode aprovar ou recusar horas extra pendentes. Sem aprovador, as horas extra ficam pendentes
               e a folha não fecha.
             </p>
             {selected.size === 0 ? (

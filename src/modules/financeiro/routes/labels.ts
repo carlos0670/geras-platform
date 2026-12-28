@@ -43,7 +43,7 @@ export function purchaseLabel(status: PurchaseStatus): string {
   if (status === 'rascunho') return 'Rascunho'
   if (status === 'pendente_aprovacao') return 'Pendente'
   if (status === 'aprovado') return 'Aprovado'
-  if (status === 'rejeitado') return 'Rejeitado'
+  if (status === 'rejeitado') return 'Recusado'
   if (status === 'faturado') return 'Faturado'
   return 'Cancelado'
 }

@@ -241,7 +241,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
       ? [
           {
             key: 'salario',
-            header: 'Salário',
+            header: 'Vencimento',
             align: 'right' as const,
             numeric: true,
             cell: (row: StaffMember) => (row.baseSalaryCents === null ? '—' : formatEuros(row.baseSalaryCents)),
@@ -527,7 +527,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                 }
                 const salaryCents = editor.salary.trim() ? eurosToCents(editor.salary) : null
                 if (salary && editor.salary.trim() && salaryCents === null) {
-                  setNotice({ tone: 'danger', text: 'salário inválido' })
+                  setNotice({ tone: 'danger', text: 'vencimento inválido' })
                   return
                 }
                 if (!editor.roleId) {
@@ -597,7 +597,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                   ))}
                 </SelectField>
                 <Field label="Telefone" value={editor.phone} onChange={(event) => update({ ...editor, phone: event.target.value })} />
-                <Field label="E-mail" value={editor.email} onChange={(event) => update({ ...editor, email: event.target.value })} />
+                <Field label="Email" value={editor.email} onChange={(event) => update({ ...editor, email: event.target.value })} />
                 <Field label="NIF" value={editor.taxId} onChange={(event) => update({ ...editor, taxId: event.target.value })} />
                 <Field label="NISS" value={editor.socialSecurityId} onChange={(event) => update({ ...editor, socialSecurityId: event.target.value })} />
                 <div className="grid grid-cols-2 gap-4">
@@ -630,7 +630,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                 <Field label="Férias anteriores" inputMode="numeric" value={editor.vacationPrevious} onChange={(event) => update({ ...editor, vacationPrevious: event.target.value })} />
                 {salary ? (
                   <Field
-                    label="Salário base"
+                    label="Vencimento base"
                     inputMode="decimal"
                     value={editor.salary}
                     placeholder="1 200,00"

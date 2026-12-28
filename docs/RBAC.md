@@ -15,7 +15,7 @@ Regida pelo **ADR-0001 (§3)**: a permissão atómica (`dominio.recurso.acao`) �
 8. `chefia_cuidados` — Cuidadora Responsável (herda `aad` + visão geral do turno + gestão de tickets do setor de cuidados).
 9. `rh` — Recursos Humanos (gestão completa de equipa, escala, férias, trocas, presenças, horas extra, fecho de folha e tickets do setor RH).
 
-*(Todo colaborador autenticado tem automaticamente acesso à sua própria `/pessoal` para consultar a sua escala, pedir/remarcar férias próprias, ver o seu ponto e gerir o seu PIN de PDA.)*
+*(Todo colaborador autenticado tem automaticamente acesso à sua própria `/pessoal` para consultar a sua escala, pedir/alterar férias próprias, ver o seu registo de presenças e gerir o seu PIN de PDA.)*
 
 ---
 
@@ -55,15 +55,15 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | **Equipa & RH** | | | | | | | | | | |
 | `rh.staff.view` | Consultar lista e fichas de colaboradores | ✓ | ✓ | — | — | — | ✓ | — | — | ✓ |
 | `rh.staff.manage` | Admitir, editar, desativar colaboradores e anexos | ✓ | ✓ | — | — | — | — | — | — | ✓ |
-| `rh.staff.salary_view` | Ver/editar campo opcional de salário base | ✓ | ✓ | — | — | — | ✓ | — | — | ✓ |
+| `rh.staff.salary_view` | Ver/editar campo opcional de vencimento base | ✓ | ✓ | — | — | — | ✓ | — | — | ✓ |
 | `rh.scale.view` | Consultar escala mensal da equipa | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | — | ✓ |
 | `rh.scale.manage` | Editar mês seguinte, publicar e editar até 3 dias atrás | ✓ | ✓ | — | — | — | — | — | — | ✓ |
 | `rh.scale.edit_past` | Retificar escala com mais de 3 dias atrás (ciclo aberto) | ✓ | ✓ | — | — | — | — | — | — | ✓ |
-| `rh.vacation.approve` | Aprovar, recusar e remarcar férias futuras | ✓ | ✓ | — | — | — | — | — | — | ✓ |
+| `rh.vacation.approve` | Aprovar, recusar e alterar férias futuras | ✓ | ✓ | — | — | — | — | — | — | ✓ |
 | `rh.swap.view_all` | Ver todas as trocas de turno do lar (configurável) | ✓ | ✓ | — | — | — | — | — | — | ✓ |
 | `rh.swap.confirm` | Confirmar trocas de turno aceites | ✓ | ✓ | — | — | — | — | — | — | ✓ |
 | `rh.attendance.manage` | Consultar ponto e fazer retificação manual auditada | ✓ | ✓ | — | — | — | ✓ | — | — | ✓ |
-| `rh.overtime.approve` | Aprovar/rejeitar horas extras pendentes (configurável) | ✓ | ⚙ | — | — | — | ⚙ | — | — | ✓ |
+| `rh.overtime.approve` | Aprovar/recusar horas extra pendentes (configurável) | ✓ | ⚙ | — | — | — | ⚙ | — | — | ✓ |
 | `rh.timesheet.close` | Rever, fechar folha mensal (corte dia 20) e exportar | ✓ | ✓ | — | — | — | ✓ | — | — | ✓ |
 | **Financeiro & Insumos** | | | | | | | | | | |
 | `financeiro.contract_template.manage` | Criar/editar modelos de regras de contrato | ✓ | ✓ | — | — | — | ✓ | — | — | — |
@@ -76,7 +76,7 @@ Legenda: `✓` ativo por omissão · `⚙` configurável no painel (ex.: aprovad
 | `financeiro.stock.consume` | Registar saída de insumos (piso / ordem manutenção) | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | — | — |
 | `financeiro.stock.manage` | Registar itens de stock, mínimos e ajustes auditados | ✓ | ✓ | — | — | — | ✓ | — | — | — |
 | `financeiro.purchase.request` | Criar pedido de orçamento/compra de insumos | ✓ | ✓ | — | — | — | ✓ | ✓ | — | — |
-| `financeiro.purchase.approve` | Aprovar ou rejeitar pedidos de compra (Etapa 1 → 2) | ✓ | ✓ | — | — | — | — | — | — | — |
+| `financeiro.purchase.approve` | Aprovar ou recusar pedidos de compra (Etapa 1 → 2) | ✓ | ✓ | — | — | — | — | — | — | — |
 | `financeiro.bill.manage` | Registar faturas de fornecedores, entrada de stock e pagamentos | ✓ | ✓ | — | — | — | ✓ | — | — | — |
 | `financeiro.cashflow.view` | Ver painel de fluxo de caixa e custos por área | ✓ | ✓ | — | — | — | ✓ | — | — | — |
 | **Configuração do Lar** | | | | | | | | | | |

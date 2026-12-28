@@ -206,11 +206,11 @@ export function ComprasPanel({ request, approve, bills }: { request: boolean; ap
               onClick={() => {
                 setPending(true)
                 void reject({ data: { requestId: row.id, note: '' } })
-                  .then((result) => apply(result, 'Pedido rejeitado.'))
+                  .then((result) => apply(result, 'Pedido recusado.'))
                   .finally(() => setPending(false))
               }}
             >
-              Rejeitar
+              Recusar
             </Btn>
           ) : null}
           {bills && row.status === 'aprovado' ? (
@@ -449,7 +449,7 @@ export function ComprasPanel({ request, approve, bills }: { request: boolean; ap
             </SelectField>
             <Field label="NIF" value={supplierTaxId} onChange={(event) => setSupplierTaxId(event.target.value)} />
             <Field label="Telefone" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} />
-            <Field label="E-mail" type="email" value={supplierEmail} onChange={(event) => setSupplierEmail(event.target.value)} />
+            <Field label="Email" type="email" value={supplierEmail} onChange={(event) => setSupplierEmail(event.target.value)} />
             <Btn type="submit" disabled={pending}>
               Guardar
             </Btn>

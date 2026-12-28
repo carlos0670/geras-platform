@@ -164,7 +164,7 @@ export function VacationPanel({
                   setEndsOn(row.endsOn)
                 }}
               >
-                Remarcar
+                Alterar
               </Btn>
             ) : null}
           </span>
@@ -300,12 +300,12 @@ export function VacationPanel({
           </FormStack>
         ) : null}
       </Sheet>
-      <Sheet open={moving !== null} title="Remarcar férias" side="right" onClose={() => setMoving(null)}>
+      <Sheet open={moving !== null} title="Alterar férias" side="right" onClose={() => setMoving(null)}>
         {moving ? (
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              run(() => reschedule({ data: { requestId: moving.id, startsOn, endsOn } }), 'Férias remarcadas.')
+              run(() => reschedule({ data: { requestId: moving.id, startsOn, endsOn } }), 'Férias alteradas.')
             }}
           >
             <FormStack>
@@ -313,7 +313,7 @@ export function VacationPanel({
               <Field label="Início" type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
               <Field label="Fim" type="date" value={endsOn} onChange={(event) => setEndsOn(event.target.value)} />
               <Btn type="submit" disabled={pending}>
-                Remarcar
+                Alterar
               </Btn>
             </FormStack>
           </form>

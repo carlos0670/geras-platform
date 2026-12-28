@@ -65,7 +65,7 @@ const OVERTIME_LABEL: Record<OvertimeStatus, string> = {
   pendente_aprovacao: 'Por aprovar',
   aprovada: 'Aprovada',
   aprovada_parcial: 'Aprovada em parte',
-  rejeitada: 'Rejeitada',
+  rejeitada: 'Recusada',
 }
 
 const CLOSING_TONE: Record<ClosingStatus, StatusTone> = {

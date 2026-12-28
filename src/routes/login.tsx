@@ -105,7 +105,7 @@ function LoginForm() {
           <h1 className="mt-2 mb-1.5 text-[32px] font-semibold tracking-[-0.02em] text-ink">
             Iniciar sessão
           </h1>
-          <p className="mb-7 text-mist">Introduza o nome de utilizador e a senha.</p>
+          <p className="mb-7 text-mist">Introduza o nome de utilizador e a palavra-passe.</p>
 
           <form
             method="post"

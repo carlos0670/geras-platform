@@ -237,12 +237,12 @@ export function AttendancePanel({
                 setPending(true)
                 setNotice(null)
                 void decide({ data: { overtimeId: row.id, decision: 'rejeitada', approvedMinutes: null, reason: decisionReason } })
-                  .then((result) => apply(result, 'Hora extra rejeitada.'))
+                  .then((result) => apply(result, 'Hora extra recusada.'))
                   .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                   .finally(() => setPending(false))
               }}
             >
-              Rejeitar
+              Recusar
             </Btn>
           </span>
         ) : null,

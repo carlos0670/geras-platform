@@ -443,7 +443,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
               }`}
             >
               <LayoutGrid className="size-4" />
-              Cards
+              Cartões
             </button>
           </div>
           {canCreate ? (
@@ -542,7 +542,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         </div>
       </div>
 
-      {/* Conteúdo: Tabela ou Cards */}
+      {/* Conteúdo: Tabela ou Cartões */}
       {loading && !board ? (
         <div className="rounded-xl border border-line bg-sand p-6 text-sm text-mist">A carregar tickets…</div>
       ) : viewMode === 'table' ? (
@@ -676,7 +676,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                     name="substitutionReason"
                     value={substitutionReason}
                     onChange={(event) => setSubstitutionReason(event.target.value)}
-                    placeholder="Ex.: Solicitante ausente em férias; validado pela Direção."
+                    placeholder="Ex.: Requerente ausente em férias; validado pela Direção."
                   />
                 ) : null}
                 {showReopenBox ? (
