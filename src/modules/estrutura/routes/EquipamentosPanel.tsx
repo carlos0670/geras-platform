@@ -8,7 +8,7 @@ import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { SearchField } from '../../../ui/SearchField.tsx'
 import type { EquipmentBoard, EquipmentLine, EquipmentStatus } from '../schemas.ts'
-import { FormStack, SelectField } from './fields.tsx'
+import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import { equipmentStatusLabel, equipmentStatusTone } from './labels.ts'
 import { loadEquipmentFn, saveEquipmentFn } from './estrutura-fns.ts'
 

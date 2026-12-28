@@ -10,7 +10,7 @@ import { SearchField } from '../../../ui/SearchField.tsx'
 import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { ContractBoard, ContractLine, TemplateLine } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatIsoDate, formatPercent, lisbonToday, percentToBps } from './display-units.ts'
-import { FormStack, SelectField } from './fields.tsx'
+import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import { contractLabel, contractTone, timingLabel } from './labels.ts'
 import { loadContractsFn, loadTemplatesFn, saveContractFn, saveTemplateFn } from './financeiro-fns.ts'
 

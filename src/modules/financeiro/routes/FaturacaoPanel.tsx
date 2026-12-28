@@ -31,7 +31,7 @@ import {
   percentToBps,
   qtyToMilli,
 } from './display-units.ts'
-import { FormStack, SelectField } from './fields.tsx'
+import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import {
   cancelChargeFn,
   createResidentInvoiceFn,

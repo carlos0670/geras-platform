@@ -9,7 +9,7 @@ import { StatusBadge } from '../../../ui/StatusBadge.tsx'
 import { SearchField } from '../../../ui/SearchField.tsx'
 import type { OrderBoard, OrderLine, OrderPriority, OrderStatus } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatLisbonDateTime, formatQty, lisbonToday, qtyToMilli } from './display-units.ts'
-import { AreaField, FormStack, SelectField } from './fields.tsx'
+import { AreaField, FormStack, SelectField } from '../../../ui/fields.tsx'
 import { orderStatusLabel, orderStatusTone, priorityLabel } from './labels.ts'
 import {
   cancelOrderFn,

@@ -6,7 +6,7 @@ import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import type { FamilyBoard, FamilyThread, MessageChannel } from '../schemas.ts'
 import { formatPtDateTime } from './display-units.ts'
-import { AreaField, FormStack, SelectField } from './fields.tsx'
+import { AreaField, FormStack, SelectField } from '../../../ui/fields.tsx'
 import { channelLabel, directionLabel, presenceLabel } from './labels.ts'
 import { loadFamiliesFn, sendFamilyMessageFn } from './rececao-fns.ts'
 

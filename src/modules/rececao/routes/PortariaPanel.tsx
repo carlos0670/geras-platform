@@ -10,7 +10,7 @@ import { StatusBadge, type StatusTone } from '../../../ui/StatusBadge.tsx'
 import type { DirectoryPerson, GateBoard, GateLine, GateStaffMember, ScheduleShiftCode, WaitingVisit } from '../schemas.ts'
 import { currentLisbonTime, todayLisbon } from '../rules.ts'
 import { formatPtDateTime, formatPtTime, lisbonDayFromIso, longDayPt, shiftIsoDate } from './display-units.ts'
-import { FormStack } from './fields.tsx'
+import { FormStack } from '../../../ui/fields.tsx'
 import { kindLabel, personLabel, scheduleLabel, scheduleShiftGroup } from './labels.ts'
 import { closeGateFn, loadGateFn, openResidentGateFn, openStaffGateFn, openVisitGateFn } from './rececao-fns.ts'
 

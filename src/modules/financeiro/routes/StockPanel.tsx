@@ -10,7 +10,7 @@ import { SearchField } from '../../../ui/SearchField.tsx'
 import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { ResidentOwnership, StockBoard, StockItemLine, SupplyCategory, UsageScope } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatQty, qtyToMilli } from './display-units.ts'
-import { AreaField, FormStack, SelectField } from './fields.tsx'
+import { AreaField, FormStack, SelectField } from '../../../ui/fields.tsx'
 import { movementLabel, ownershipLabel, scopeLabel } from './labels.ts'
 import { adjustStockFn, changeResidentStockFn, consumeStockFn, issueResidentStockFn, loadStockFn, receiveResidentGoodsFn, saveItemFn } from './financeiro-fns.ts'
 

@@ -17,7 +17,7 @@ import {
   type SupplierCategory,
 } from '../schemas.ts'
 import { eurosToCents, formatEuros, formatIsoDate, lisbonToday, qtyToMilli } from './display-units.ts'
-import { FormStack, SelectField } from './fields.tsx'
+import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import {
   approvePurchaseFn,
   cancelPurchaseFn,

@@ -10,7 +10,7 @@ import { SearchableSelect } from '../../../ui/SearchableSelect.tsx'
 import type { MedLine, NoteLine, NoteStatus, NursingBoard, VitalLine } from '../schemas.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { celsiusToTenths, formatCelsius, formatPtDateTime, optionalWhole } from './display-units.ts'
-import { AreaField, FormStack, SelectField } from './fields.tsx'
+import { AreaField, FormStack, SelectField } from '../../../ui/fields.tsx'
 import { medLabel, medTone, noteLabel, noteTone } from './labels.ts'
 import {
   addAddendumFn,

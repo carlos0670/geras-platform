@@ -11,7 +11,7 @@ import { residentStatuses, stayRegimes, type ResidentBoard, type ResidentFile, t
 import { todayLisbon } from '../rules.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { formatIsoDate } from './display-units.ts'
-import { FormStack, SelectField } from './fields.tsx'
+import { FormStack, SelectField } from '../../../ui/fields.tsx'
 import { regimeLabel, regimeTone, residentLabel, residentTone } from './labels.ts'
 import { loadResidentPharmacyFn, loadResidentsFn, saveResidentFn, setWatchFn } from './clinica-fns.ts'
 

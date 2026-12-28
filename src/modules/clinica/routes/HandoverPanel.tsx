@@ -8,7 +8,7 @@ import type { HandoverView, ShiftCode } from '../schemas.ts'
 import { currentShift } from '../rules.ts'
 import { readDraft, writeDraft } from './draft.ts'
 import { formatPtDateTime } from './display-units.ts'
-import { AreaField, SelectField } from './fields.tsx'
+import { AreaField, SelectField } from '../../../ui/fields.tsx'
 import { handoverLabel, handoverTone, shiftLabel } from './labels.ts'
 import { approveHandoverFn, loadHandoverFn, prepareHandoverFn, saveHandoverFn } from './clinica-fns.ts'
 
