@@ -135,7 +135,7 @@ test('ADR-0003: acessos, aparelhos, integrações e auditoria exigem a permissã
   assert.equal(service.includes('openSecret'), false)
   assert.equal(/role\s*===|job_function\s*===/.test(service), false)
 
-  const repo = ['repo', 'repo-acessos', 'repo-aparelhos-integracoes'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
+  const repo = ['repo', 'repo-acessos', 'repo-aparelhos-integracoes', 'repo-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   assert.equal(/LIMIT\s+1/i.test(repo), false)
   assert.match(repo, /FROM roles r/)
   assert.match(repo, /WHERE r\.facility_id = \$1/)

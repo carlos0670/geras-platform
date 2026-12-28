@@ -51,7 +51,7 @@ test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', ()
   for (const name of ['readFacilityIdentity', 'saveFacilityIdentity', 'addFacilityHoliday', 'removeFacilityHoliday']) {
     assert.equal(sliceFn(service, name).includes('facility_settings'), false, name)
   }
-  const repo = source('src/modules/gestao/repo.ts')
+  const repo = ['repo', 'repo-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   for (const name of [
     'readFacilityIdentityRow',
     'lockFacilityIdentityRow',
