@@ -12,7 +12,7 @@ Regida pelo **ADR-0001 (§3)**: a permissão atómica (`dominio.recurso.acao`) �
 5. `rececao` — Receção & Portaria (portaria, visitas, comunicação básica).
 6. `financeiro` — Financeiro & Administrativo (contratos, faturação, cobranças, compras, stock, caixa).
 7. `manutencao` — Manutenção (pisos/ocupação sem dados clínicos sensíveis, ordens de manutenção, retirada de insumos).
-8. `chefia_cuidados` — Cuidadora Chefe (herda `aad` + visão geral do turno + gestão de tickets do setor de cuidados).
+8. `chefia_cuidados` — Cuidadora Responsável (herda `aad` + visão geral do turno + gestão de tickets do setor de cuidados).
 
 *(Todo colaborador autenticado tem automaticamente acesso à sua própria `/pessoal` para consultar a sua escala, pedir/remarcar férias próprias, ver o seu ponto e gerir o seu PIN de PDA.)*
 

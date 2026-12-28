@@ -1235,7 +1235,7 @@ function divergencesOf(
     }
   }
   for (const row of attendance) {
-    if (!row.clock_out) found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Ponto em aberto' })
+    if (!row.clock_out) found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Presença em aberto' })
     if (row.approval_status === 'pendente_rh') {
       found.push({ staffId: row.staff_id, staffName: row.staff_name, workDate: row.work_date, detail: 'Hora manual por aprovar pelo RH' })
     }
@@ -1448,7 +1448,7 @@ export async function rectifyAttendance(token: string | null, input: unknown): P
   try {
     await withTransaction(async (tx) => {
       const current = await lockAttendance(tx, principal.facilityId, data.attendanceId)
-      if (!current) throw new HttpError(400, 'ponto não encontrado')
+      if (!current) throw new HttpError(400, 'registo de presença não encontrado')
       workDate = current.work_date
       if (await dateIsClosed(tx, principal.facilityId, current.work_date)) {
         throw new HttpError(400, 'a folha deste dia já está fechada')
@@ -1467,7 +1467,7 @@ export async function rectifyAttendance(token: string | null, input: unknown): P
         reviewedBy: principal.staffId,
         setReviewedAt: true,
       })
-      if (!saved) throw new HttpError(400, 'ponto não encontrado')
+      if (!saved) throw new HttpError(400, 'registo de presença não encontrado')
       await syncOvertime(tx, principal.facilityId, principal.staffId, reference, {
         id: current.id,
         staffId: current.staff_id,
@@ -1638,11 +1638,11 @@ export async function closeTimesheet(token: string | null, input: unknown): Prom
       const pendingApprovals = await countPendingAttendanceApprovals(tx, principal.facilityId, window.periodStart, window.periodEnd)
       const missing = await countWorkWithoutAttendance(tx, principal.facilityId, window.periodStart, window.periodEnd)
       if (pending > 0) throw new HttpError(400, 'existem horas extra por aprovar')
-      if (open > 0) throw new HttpError(400, 'existe ponto em aberto')
-      if (pendingApprovals > 0) throw new HttpError(400, 'existem registos de ponto por aprovar pelo RH')
+      if (open > 0) throw new HttpError(400, 'existe presença em aberto')
+      if (pendingApprovals > 0) throw new HttpError(400, 'existem registos de presença por aprovar pelo RH')
       const pendingAbsences = await countPendingAbsences(tx, principal.facilityId, window.periodStart, window.periodEnd)
       if (pendingAbsences > 0) throw new HttpError(400, 'existem baixas por aprovar')
-      if (missing > 0) throw new HttpError(400, 'existe turno sem ponto')
+      if (missing > 0) throw new HttpError(400, 'existe turno sem presença')
       let closing = await lockClosing(tx, principal.facilityId, data.refYear, data.refMonth)
       if (closing?.status === 'fechado') throw new HttpError(400, 'a folha já está fechada')
       if (closing && (closing.period_start !== window.periodStart || closing.period_end !== window.periodEnd)) {
@@ -1880,7 +1880,7 @@ export async function recordAttendanceForTenant(
           source: data.source,
           approvalStatus: finalApprovalStatus,
         })
-        if (!saved) throw new HttpError(400, 'ponto não encontrado')
+        if (!saved) throw new HttpError(400, 'registo de presença não encontrado')
         attendanceId = open.id
         finalIn = open.clock_in
       } else if (clockIn) {
@@ -2160,7 +2160,7 @@ export async function confirmMissedShift(token: string | null, input: unknown): 
         startsOn: data.workDate,
         endsOn: data.workDate,
         kind: 'falta_injustificada',
-        notes: 'Falta confirmada no ponto',
+        notes: 'Falta confirmada no registo de presença',
         recordedBy: principal.staffId,
         status: 'aprovada',
         attachmentId: null,
@@ -2192,7 +2192,7 @@ export async function approveAttendance(token: string | null, input: unknown): P
   try {
     await withTransaction(async (tx) => {
       const current = await lockAttendance(tx, principal.facilityId, data.attendanceId)
-      if (!current) throw new HttpError(400, 'ponto não encontrado')
+      if (!current) throw new HttpError(400, 'registo de presença não encontrado')
       if (current.approval_status !== 'pendente_rh') throw new HttpError(400, 'o registo não está pendente de aprovação')
       workDate = current.work_date
       if (await dateIsClosed(tx, principal.facilityId, current.work_date)) {

@@ -742,7 +742,7 @@ async function seedStaff(token: string, hiredOn: string) {
     { prefix: 'CM', count: 24, role: ROLES.aad, shift: 'M', minutes: 480, job: 'Cuidador' },
     { prefix: 'CT', count: 24, role: ROLES.aad, shift: 'T', minutes: 480, job: 'Cuidador' },
     { prefix: 'CN', count: 6, role: ROLES.aad, shift: 'N', minutes: 480, job: 'Cuidador' },
-    { prefix: 'CR', count: 2, role: ROLES.chefia, shift: 'D', minutes: 480, job: 'Cuidadora chefe' },
+    { prefix: 'CR', count: 2, role: ROLES.chefia, shift: 'D', minutes: 480, job: 'Cuidadora responsável' },
     { prefix: 'PD', count: 2, role: ROLES.rececao, shift: 'D', minutes: 720, job: 'Portaria' },
     { prefix: 'PN', count: 2, role: ROLES.rececao, shift: 'N', minutes: 720, job: 'Portaria' },
     { prefix: 'EN', count: 5, role: ROLES.enfermagem, shift: null, minutes: 480, job: 'Enfermagem' },

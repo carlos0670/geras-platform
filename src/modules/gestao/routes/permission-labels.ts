@@ -35,7 +35,7 @@ const PERMISSION_LABEL: Record<Permission, string> = {
   'rh.vacation.approve': 'Aprovar, recusar e remarcar férias futuras',
   'rh.swap.view_all': 'Ver todas as trocas de turno do lar',
   'rh.swap.confirm': 'Confirmar trocas de turno aceites',
-  'rh.attendance.manage': 'Consultar o ponto e fazer retificações manuais',
+  'rh.attendance.manage': 'Consultar as presenças e fazer retificações manuais',
   'rh.overtime.approve': 'Aprovar ou rejeitar horas extra pendentes',
   'rh.timesheet.close': 'Rever, fechar a folha mensal e exportar',
   'financeiro.contract_template.manage': 'Criar e editar modelos de contrato',

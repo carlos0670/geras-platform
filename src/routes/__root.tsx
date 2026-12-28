@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import {
   HeadContent,
   Outlet,
@@ -10,6 +10,8 @@ import '@fontsource/ibm-plex-sans/500.css'
 import '@fontsource/ibm-plex-sans/600.css'
 import '@fontsource/ibm-plex-sans/700.css'
 import tokensCss from '../ui/tokens.css?url'
+
+const DevNotice = __BUILD_QA_LAYER__ ? lazy(() => import('../core/qa/DevNotice.tsx')) : null
 
 export const Route = createRootRoute({
   head: () => ({
@@ -38,6 +40,11 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         <HeadContent />
       </head>
       <body>
+        {__BUILD_QA_LAYER__ && DevNotice ? (
+          <Suspense fallback={null}>
+            <DevNotice />
+          </Suspense>
+        ) : null}
         {children}
         <Scripts />
       </body>

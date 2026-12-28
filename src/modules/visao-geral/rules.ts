@@ -219,7 +219,7 @@ export function composeShiftBoard(sources: ShiftSources, now: Date): ShiftBoard 
   }
 
   if (sources.own) {
-    const detail = sources.own.clockedIn ? 'Ponto aberto' : sources.own.vacationLeft === 1 ? '1 dia de férias' : `${sources.own.vacationLeft} dias de férias`
+    const detail = sources.own.clockedIn ? 'Presença em aberto' : sources.own.vacationLeft === 1 ? '1 dia de férias' : `${sources.own.vacationLeft} dias de férias`
     kpis.push({ label: 'O seu posto', kind: 'text', value: cellLabel(sources.own.cellCode), detail, link: { to: '/pessoal' } })
   }
 

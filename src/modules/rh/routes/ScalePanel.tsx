@@ -29,8 +29,18 @@ const CAREGIVER_SHIFTS = [
 type ScalePerson = ScaleBoard['staff'][number]
 type ScaleTab = { id: string; label: string; people: ScalePerson[] }
 
+function isResponsibleCaregiver(person: ScalePerson): boolean {
+  const haystack = `${person.roleName} ${person.jobTitle ?? ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('pt')
+  return haystack.includes('cuidadora responsavel') || haystack.includes('cuidadora chefe') || haystack.includes('chefia_cuidados')
+}
+
 function scaleTabs(staff: readonly ScalePerson[]): ScaleTab[] {
-  const caregivers = staff.filter((person) => person.isCaregiver)
+  const responsible = staff.filter(isResponsibleCaregiver)
+  const responsibleIds = new Set(responsible.map((person) => person.id))
+  const caregivers = staff.filter((person) => person.isCaregiver && !responsibleIds.has(person.id))
   const tabs: ScaleTab[] = CAREGIVER_SHIFTS.map((item) => ({
     id: item.id,
     label: item.label,
@@ -40,10 +50,13 @@ function scaleTabs(staff: readonly ScalePerson[]): ScaleTab[] {
     (person) => person.defaultShift !== 'M' && person.defaultShift !== 'T' && person.defaultShift !== 'N',
   )
   if (rotating.length > 0) tabs.push({ id: 'care:rot', label: 'Cuidadores rotativos', people: rotating })
+  if (responsible.length > 0) {
+    tabs.push({ id: 'care:resp', label: 'Cuidadoras responsáveis', people: responsible })
+  }
 
   const groups = new Map<string, ScaleTab>()
   for (const person of staff) {
-    if (person.isCaregiver) continue
+    if (person.isCaregiver || responsibleIds.has(person.id)) continue
     const label = person.jobTitle?.trim() || person.roleName || 'Outros'
     const key = label.toLocaleLowerCase('pt')
     const current = groups.get(key)

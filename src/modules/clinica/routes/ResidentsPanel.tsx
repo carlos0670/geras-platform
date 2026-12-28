@@ -449,7 +449,7 @@ export function ResidentsPanel({
                             onChange={(event) => setSectorNotes((prev) => ({ ...prev, enfermagem: event.target.value }))}
                           />
                           <Field
-                            label="Cuidadora Chefe (acolhimento, dependência, rotina)"
+                            label="Cuidadora Responsável (acolhimento, dependência, rotina)"
                             name="note-cuidados"
                             value={sectorNotes.cuidados}
                             onChange={(event) => setSectorNotes((prev) => ({ ...prev, cuidados: event.target.value }))}

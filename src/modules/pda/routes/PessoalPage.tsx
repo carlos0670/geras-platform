@@ -116,7 +116,7 @@ function resolveDayVisual(desk: OwnDesk, iso: string, today: string): DayVisual 
     workDate: iso,
     today,
   })
-  const displayState = rawState === 'Sem pica (divergência)' ? 'Ponto em falta' : rawState
+  const displayState = rawState === 'Sem pica (divergência)' ? 'Presença em falta' : rawState
 
   let dot: DayVisual['dot'] = null
   let badgeTone: StatusTone = 'neutral'
@@ -397,7 +397,7 @@ export function PessoalPage() {
           <p className="mt-0.5 text-xs text-mist">Extras / baixas</p>
         </div>
         <div className="rounded-xl border border-line bg-sand p-3.5">
-          <p className="text-xs font-medium text-mist">Ponto em falta</p>
+          <p className="text-xs font-medium text-mist">Presença em falta</p>
           <p className={`mt-1 text-xl font-semibold tabular-nums ${missingPunchCount > 0 ? 'text-danger' : 'text-ink'}`}>{missingPunchCount} dias</p>
           <p className="mt-0.5 text-xs text-mist">Apenas dias anteriores a hoje</p>
         </div>
@@ -439,7 +439,7 @@ export function PessoalPage() {
             onClick={() => setActiveTab('ponto')}
             className={`h-9 cursor-pointer rounded-lg px-3 text-sm font-medium ${activeTab === 'ponto' ? 'bg-pine text-sand' : 'border border-line bg-sand text-ink hover:bg-sand-muted'}`}
           >
-            Ponto
+            Presença
           </button>
           <button
             type="button"
@@ -832,7 +832,7 @@ function CalendarMonth({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block size-2 rounded-full bg-danger" />
-            Ponto em falta
+            Presença em falta
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block size-3 rounded border-2 border-pine" />
@@ -892,7 +892,7 @@ function DayDetail({
 
       {isMissingPunch ? (
         <Notice tone="danger">
-          <strong>Ponto em falta:</strong> este dia passado tinha turno planeado sem registo de ponto completo. Submeta uma justificação ou fale com o RH.
+          <strong>Presença em falta:</strong> este dia passado tinha turno planeado sem registo de presença completo. Submeta uma justificação ou fale com o RH.
         </Notice>
       ) : null}
 
@@ -929,7 +929,7 @@ function DayDetail({
             </div>
           </>
         ) : (
-          <p className="pt-1 text-xs text-mist">Dia futuro — sem registo de ponto esperado ainda.</p>
+          <p className="pt-1 text-xs text-mist">Dia futuro — sem registo de presença esperado ainda.</p>
         )}
       </dl>
 

@@ -441,7 +441,7 @@ export function ClinicalRhPanel({ permissions }: { permissions: readonly Permiss
               onChange={(event) => setRh({ ...rh, scaleRetroactiveDays: event.target.value })}
             />
             <Field
-              label="Tolerância de ponto (minutos)"
+              label="Tolerância de presença (minutos)"
               name="attendanceToleranceMin"
               inputMode="numeric"
               className="tabular-nums"

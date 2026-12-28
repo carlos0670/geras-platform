@@ -294,7 +294,7 @@ export function AttendancePanel({
           />
         ) : null}
         <div className="flex flex-wrap gap-2">
-          {manage ? <Btn onClick={() => setOpen(true)}>Registar ponto</Btn> : null}
+          {manage ? <Btn onClick={() => setOpen(true)}>Registar presença</Btn> : null}
           {manage ? (
             <Btn tone="neutral" onClick={() => setAbsenceOpen(true)}>
               Registar ausência
@@ -328,9 +328,9 @@ export function AttendancePanel({
           {board.closing ? <StatusBadge tone={closingTone(board.closing.status)}>{closingLabel(board.closing.status)}</StatusBadge> : null}
         </p>
       ) : (
-        <p className="text-mist">A carregar o ponto.</p>
+        <p className="text-mist">A carregar as presenças.</p>
       )}
-      <div role="tablist" aria-label="Secções do ponto" className="flex flex-wrap gap-2" data-print-hide>
+      <div role="tablist" aria-label="Secções de presenças" className="flex flex-wrap gap-2" data-print-hide>
         {([
           ['pendencias', `Pendências (${pendingApprovals.length + (board?.absences.filter((row) => row.status === 'pendente').length ?? 0)})`],
           ['registos', `Registos do mês (${board?.records.length ?? 0})`],
@@ -412,7 +412,7 @@ export function AttendancePanel({
                         setPending(true)
                         setNotice(null)
                         void approve({ data: { attendanceId: row.id } })
-                          .then((result) => apply(result, 'Registo de ponto aprovado.'))
+                          .then((result) => apply(result, 'Registo de presença aprovado.'))
                           .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                           .finally(() => setPending(false))
                       }}
@@ -486,7 +486,7 @@ export function AttendancePanel({
       {activeTab === 'registos' ? (
         <>
           <div data-print-hide>
-            <SearchField value={recordSearch} onChange={setRecordSearch} placeholder="Pesquisar colaborador ou data" ariaLabel="Pesquisar registos do ponto" />
+            <SearchField value={recordSearch} onChange={setRecordSearch} placeholder="Pesquisar colaborador ou data" ariaLabel="Pesquisar registos de presença" />
           </div>
           {board ? (
             <div data-print-hide>
@@ -501,7 +501,7 @@ export function AttendancePanel({
                 pageSize={25}
               />
             </div>
-          ) : <p className="text-mist" data-print-hide>A carregar o ponto.</p>}
+          ) : <p className="text-mist" data-print-hide>A carregar as presenças.</p>}
         </>
       ) : null}
       {activeTab === 'extras' ? (board ? (
@@ -561,7 +561,7 @@ export function AttendancePanel({
         </div>
       ) : null) : null}
       {activeTab === 'fecho' && board?.closing?.status === 'fechado' ? <PrintSignatures /> : null}
-      <Sheet open={open} title="Registar ponto" side="right" onClose={() => setOpen(false)}>
+      <Sheet open={open} title="Registar presença" side="right" onClose={() => setOpen(false)}>
         {board ? (
           <form
             onSubmit={(event) => {
@@ -584,7 +584,7 @@ export function AttendancePanel({
                   reason: punchReason,
                 },
               })
-                .then((result) => apply(result, 'Ponto registado.'))
+                .then((result) => apply(result, 'Presença registada.'))
                 .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                 .finally(() => setPending(false))
             }}
@@ -696,7 +696,7 @@ export function AttendancePanel({
       </Sheet>
       <Sheet
         open={rectifyTarget !== null}
-        title="Ajustar / Corrigir ponto"
+        title="Ajustar / Corrigir presença"
         side="right"
         onClose={() => setRectifyTarget(null)}
       >

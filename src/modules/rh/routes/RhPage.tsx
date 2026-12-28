@@ -10,7 +10,7 @@ const TABS = [
   { id: 'colaboradores', title: 'Colaboradores', permissions: ['rh.staff.view'] },
   { id: 'escala', title: 'Escala', permissions: ['rh.scale.view'] },
   { id: 'ferias', title: 'Férias e Pedidos', permissions: ['rh.scale.view', 'rh.vacation.approve', 'rh.swap.view_all', 'rh.swap.confirm'] },
-  { id: 'ponto', title: 'Ponto', permissions: ['rh.attendance.manage', 'rh.timesheet.close', 'rh.overtime.approve'] },
+  { id: 'ponto', title: 'Presenças', permissions: ['rh.attendance.manage', 'rh.timesheet.close', 'rh.overtime.approve'] },
 ] as const
 
 export function RhPage({
