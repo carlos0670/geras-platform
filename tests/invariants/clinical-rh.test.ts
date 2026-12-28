@@ -91,7 +91,7 @@ test('ADR-0003: clínica e RH exigem a permissão certa antes da transação', (
   assert.equal(service.includes("RBAC_PERMISSION = 'config.rbac.manage'"), true)
   assert.equal(/role\s*===|job_function\s*===/.test(service), false)
 
-  const repo = source('src/modules/gestao/repo.ts')
+  const repo = ['repo', 'repo-config-clinica-rh'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   const clinicalUpdate = sliceFn(repo, 'updateClinicalSettings')
   assert.equal(clinicalUpdate.includes('payroll_cutoff_day'), false)
   assert.match(clinicalUpdate, /WHERE facility_id = \$1/)
