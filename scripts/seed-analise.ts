@@ -16,11 +16,11 @@ import {
 import { openOrder, saveEquipment, startOrder } from '../src/modules/estrutura/service.ts'
 import { addFacilityHoliday, registerDevice, saveIntegration } from '../src/modules/gestao/service.ts'
 import {
-  approveVisit, openResidentGate, openStaffGate, readVisits, registerWalkIn,
+  approveVisit, closeGate, openResidentGate, openStaffGate, readVisits, registerWalkIn,
   requestVisit, sendFamilyMessage,
 } from '../src/modules/rececao/service.ts'
 import {
-  proposeShiftSwap, readAttendance, recordAbsence, recordManualAttendance,
+  acceptOwnShiftSwap, proposeShiftSwap, readAttendance, recordAbsence, recordManualAttendance,
   requestVacation, submitOwnAbsence,
 } from '../src/modules/rh/service.ts'
 import { createTicket, transitionTicket, updateSubtaskStatus, readTicketDetail, addTicketComment } from '../src/modules/tickets/service.ts'
@@ -118,8 +118,19 @@ await step('rh férias pendentes futuras', async () => {
   await requestVacation(token, { staffId: byBadge('CM03'), startsOn: day(20), endsOn: day(27) })
   await requestVacation(token, { staffId: byBadge('EN02'), startsOn: day(35), endsOn: day(42) })
 })
-await step('rh troca de turno pendente', async () => {
-  await proposeShiftSwap(token, { proposerId: byBadge('CM04'), colleagueId: byBadge('CM05'), workDate: day(3) })
+await step('rh troca aceite com ticket rh/direção/cuidados', async () => {
+  // Direção autoriza o perfil Cuidadora Responsável a ver todas as trocas:
+  // só assim o setor cuidados entra no ticket da troca aceite.
+  await pool.query(
+    `INSERT INTO role_permissions (facility_id, role_id, permission)
+     SELECT $1, id, 'rh.swap.view_all' FROM roles WHERE facility_id=$1 AND code='chefia_cuidados'
+     ON CONFLICT DO NOTHING`,
+    [FACILITY_ID],
+  )
+  const board = await proposeShiftSwap(token, { proposerId: byBadge('CM04'), colleagueId: byBadge('CM05'), workDate: day(3) })
+  const swap = (board as { swaps?: { id: string; status: string }[] }).swaps?.find((w) => w.status === 'proposta')
+  if (swap) await acceptOwnShiftSwap({ facilityId: FACILITY_ID, staffId: byBadge('CM05') }, { swapId: swap.id })
+  await proposeShiftSwap(token, { proposerId: byBadge('CT03'), colleagueId: byBadge('CT04'), workDate: day(4) })
 })
 await step('rh picagem manual pendente hoje', async () => {
   await recordManualAttendance(token, { staffId: byBadge('CM06'), workDate: today, clockInTime: '07:05', clockOutTime: null, endsNextDay: false, breakMinutes: 0, reason: 'Esqueceu crachá, entrada manual', source: 'portaria' })
@@ -129,6 +140,13 @@ await step('rh picagem manual pendente hoje', async () => {
 await step('rececao colaboradores dentro agora', async () => {
   await openStaffGate(token, { staffId: byBadge('CM01'), note: 'Turno da manhã' })
   await openStaffGate(token, { staffId: byBadge('EN01'), note: 'Turno da manhã' })
+  await openStaffGate(token, { staffId: byBadge('CM07'), note: 'Turno da manhã' })
+  // Um colaborador que já entrou e saiu hoje, para a tabela não vir vazia.
+  const umaHoraAtras = new Date(Date.now() - 3600_000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' })
+  const board = await openStaffGate(token, { staffId: byBadge('CT01'), note: 'Entrega de manhã', manualTime: umaHoraAtras, manualReason: 'Entrada registada na portaria (análise)' })
+  const pass = (board as { passes?: { id: string; personId: string | null; closedAt: string | null }[] }).passes
+    ?.find((p) => p.personId === byBadge('CT01') && p.closedAt === null)
+  if (pass) await closeGate(token, { passId: pass.id })
 })
 await step('rececao visitas hoje pendente/aprovada/walk-in', async () => {
   const fam = families.find((f)=>f.resident_id===R(0))
@@ -138,6 +156,7 @@ await step('rececao visitas hoje pendente/aprovada/walk-in', async () => {
   const approved = visits.find((v) => v.visitorName.includes('Filho'))
   if (approved) await approveVisit(token, { visitId: approved.id })
   await registerWalkIn(token, { residentId: R(2), familyId: null, visitorName: 'Sobrinha sem marcação', note: 'Chegou sem agendar' })
+  await registerWalkIn(token, { residentId: R(4), familyId: null, visitorName: 'Irmão (análise)', note: 'Visita da manhã' })
   await requestVisit(token, { residentId: R(3), familyId: null, visitorName: 'Saída com família', kind: 'saida', scheduledAt: `${day(1)}T10:00`, notes: 'Saída amanhã por decidir' })
 })
 await step('rececao mensagem família', async () => {
@@ -145,6 +164,12 @@ await step('rececao mensagem família', async () => {
 })
 await step('rececao saída de utente hoje', async () => {
   await openResidentGate(token, { residentId: R(6), note: 'Consulta externa acompanhado' })
+  await openResidentGate(token, { residentId: R(7), note: 'Passeio com família' })
+  // Outro utente que saiu e já voltou.
+  const board = await openResidentGate(token, { residentId: R(8), note: 'Análises no exterior' })
+  const pass = (board as { passes?: { id: string; personId: string | null; closedAt: string | null }[] }).passes
+    ?.find((p) => p.personId === R(8) && p.closedAt === null)
+  if (pass) await closeGate(token, { passId: pass.id })
 })
 
 // 5. Estrutura: ordens e equipamentos
@@ -197,6 +222,7 @@ const counts = await q<{ rotina: string; total: string }>(`
   UNION ALL SELECT 'tickets abertos', count(*)::text FROM tickets WHERE facility_id=$1 AND status NOT IN ('concluido','cancelado')
   UNION ALL SELECT 'férias pendentes', count(*)::text FROM vacation_requests WHERE facility_id=$1 AND status='pedido'
   UNION ALL SELECT 'baixas', count(*)::text FROM staff_absences WHERE facility_id=$1
+  UNION ALL SELECT 'tickets de troca abertos', count(*)::text FROM shift_swaps w JOIN tickets t ON t.id=w.ticket_id WHERE w.facility_id=$1 AND t.status NOT IN ('concluido','cancelado')
   UNION ALL SELECT 'trocas pendentes', count(*)::text FROM shift_swaps WHERE facility_id=$1 AND status NOT IN ('confirmada','recusada','cancelada')
   UNION ALL SELECT 'passagens rascunho', count(*)::text FROM handovers WHERE facility_id=$1 AND status='rascunho'
   UNION ALL SELECT 'aparelhos', count(*)::text FROM kiosk_devices WHERE facility_id=$1

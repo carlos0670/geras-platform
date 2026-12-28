@@ -10,6 +10,7 @@ import {
   confirmShiftSwap,
   editScaleCell,
   openLayer,
+  openSwapTicket,
   proposeShiftSwap,
   publishScale,
   readScale,
@@ -416,6 +417,7 @@ async function moveOwnShiftSwap(
   const facilityId = requireFacilityId(ctx)
   assertActor(ctx.staffId)
   const data = parseInput(swapIdSchema, input)
+  const reference = await readRhReference({ facilityId })
   let workDate = todayLisbon()
   try {
     await withTransaction(async (tx) => {
@@ -425,6 +427,8 @@ async function moveOwnShiftSwap(
       workDate = swap.work_date
       const saved = await updateSwapStatus(tx, facilityId, swap.id, to, null)
       if (!saved) throw new HttpError(400, 'troca não encontrada')
+      // O ticket nasce quando o colega aceita (RH + direção técnica; cuidados só com autorização da direção).
+      if (to === 'aceite') await openSwapTicket(tx, facilityId, ctx.staffId, swap, reference)
       await writeAudit(tx, {
         facilityId,
         actorStaffId: ctx.staffId,

@@ -4,6 +4,8 @@ import type { Transaction } from '../../core/db/transaction.ts'
 import { withTransaction } from '../../core/db/transaction.ts'
 import type { Permission } from '../../core/rbac/permissions.ts'
 import { readFacilityIdentity, readRhReference, type RhReference } from '../gestao/service.ts'
+import { closeCoordinationTicketForTenant, createCoordinationTicketForTenant } from '../tickets/service.ts'
+import type { TicketSector } from '../tickets/schemas.ts'
 import {
   dateIsClosed,
   ensureScaleMonth,
@@ -11,6 +13,7 @@ import {
   insertSwap,
   listCellsBetween,
   listClosedPeriods,
+  linkSwapTicket,
   listStaffRows,
   listSwapsBetween,
   lockCell,
@@ -295,17 +298,72 @@ export async function proposeShiftSwap(token: string | null, input: unknown): Pr
   return loadScale(token, principal.facilityId, principal.staffId, Number(bounds.start.slice(0, 4)), Number(bounds.start.slice(5, 7)))
 }
 
-async function moveSwap(token: string | null, input: unknown, from: SwapStatus, to: SwapStatus, action: string): Promise<ScaleBoard> {
+
+// Ticket da troca: nasce quando o colega aceita, para RH e direção técnica.
+// Cuidados (cuidadoras responsáveis) só entra se a direção tiver autorizado
+// esse perfil a ver todas as trocas (rh.swap.view_all em Clínica & RH).
+export async function openSwapTicket(
+  tx: Transaction,
+  facilityId: string,
+  actorStaffId: string,
+  swap: SwapRow,
+  reference: RhReference,
+): Promise<void> {
+  if (swap.ticket_id) return
+  const sectors: TicketSector[] = ['rh', 'direcao']
+  if (reference.roles.some((role) => role.caregiver && role.swapViewAll)) sectors.push('cuidados')
+  const created = await createCoordinationTicketForTenant(tx, {
+    facilityId,
+    actorStaffId,
+    actorSector: 'rh',
+    source: 'system',
+    title: `Troca de turno aceite — ${swap.work_date}`,
+    description: `${swap.proposer_name} e ${swap.colleague_name} aceitaram trocar o turno de ${swap.work_date}. Aguarda confirmação de quem tem rh.swap.confirm.`,
+    sectors,
+    subtasks: sectors.map((sector) => ({
+      sector,
+      title:
+        sector === 'rh'
+          ? 'Confirmar a troca na escala'
+          : sector === 'direcao'
+            ? 'Tomar conhecimento da troca aceite'
+            : 'Cuidadoras responsáveis: acompanhar a troca aceite',
+      required: sector === 'rh',
+    })),
+  })
+  await linkSwapTicket(tx, facilityId, swap.id, created.id)
+}
+
+export async function closeSwapTicket(
+  tx: Transaction,
+  facilityId: string,
+  actorStaffId: string,
+  swap: SwapRow,
+  outcome: 'concluido' | 'cancelado',
+  reason: string,
+): Promise<void> {
+  if (!swap.ticket_id) return
+  await closeCoordinationTicketForTenant(tx, { facilityId, actorStaffId, ticketId: swap.ticket_id, outcome, reason })
+}
+
+async function moveSwap(token: string | null, input: unknown, to: SwapStatus, action: string): Promise<ScaleBoard> {
   const principal = await authorize(token, 'rh.scale.manage')
   const data = parseInput(swapIdSchema, input)
+  const reference = await readRhReference({ facilityId: principal.facilityId })
   let workDate = todayLisbon()
   try {
     await withTransaction(async (tx) => {
       const swap = await lockSwap(tx, principal.facilityId, data.swapId)
-      if (!swap || swap.status !== from) throw new HttpError(400, 'troca não encontrada')
+      const from = swap?.status
+      const valid = to === 'aceite' ? from === 'proposta' : from === 'proposta' || from === 'aceite'
+      if (!swap || !valid) throw new HttpError(400, 'troca não encontrada')
       workDate = swap.work_date
       const saved = await updateSwapStatus(tx, principal.facilityId, swap.id, to, null)
       if (!saved) throw new HttpError(400, 'troca não encontrada')
+      if (to === 'aceite') await openSwapTicket(tx, principal.facilityId, principal.staffId, swap, reference)
+      if (to === 'recusada') {
+        await closeSwapTicket(tx, principal.facilityId, principal.staffId, swap, 'cancelado', 'Troca de turno recusada; ticket cancelado.')
+      }
       await writeAudit(tx, {
         facilityId: principal.facilityId,
         actorStaffId: principal.staffId,
@@ -325,11 +383,11 @@ async function moveSwap(token: string | null, input: unknown, from: SwapStatus, 
 }
 
 export async function acceptShiftSwap(token: string | null, input: unknown): Promise<ScaleBoard> {
-  return moveSwap(token, input, 'proposta', 'aceite', 'swap.accept')
+  return moveSwap(token, input, 'aceite', 'swap.accept')
 }
 
 export async function refuseShiftSwap(token: string | null, input: unknown): Promise<ScaleBoard> {
-  return moveSwap(token, input, 'proposta', 'recusada', 'swap.refuse')
+  return moveSwap(token, input, 'recusada', 'swap.refuse')
 }
 
 export async function confirmShiftSwap(token: string | null, input: unknown): Promise<ScaleBoard> {
@@ -385,6 +443,7 @@ export async function confirmShiftSwap(token: string | null, input: unknown): Pr
       })
       const saved = await updateSwapStatus(tx, principal.facilityId, swap.id, 'confirmada', principal.staffId)
       if (!saved) throw new HttpError(400, 'troca não encontrada')
+      await closeSwapTicket(tx, principal.facilityId, principal.staffId, swap, 'concluido', 'Troca de turno confirmada na escala; ticket concluído.')
       // ADR-0004: a confirmação reescreve as duas células na mesma transação.
       await writeAudit(tx, {
         facilityId: principal.facilityId,

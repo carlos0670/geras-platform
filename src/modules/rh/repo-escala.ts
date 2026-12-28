@@ -181,6 +181,7 @@ export type SwapRow = {
   colleague_name: string
   work_date: string
   status: string
+  ticket_id: string | null
 }
 
 export async function listSwapsBetween(
@@ -192,7 +193,7 @@ export async function listSwapsBetween(
   return query<SwapRow>(
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
@@ -211,7 +212,7 @@ export async function listSwapsForViewer(
   return query<SwapRow>(
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
@@ -227,7 +228,7 @@ export async function lockSwap(tx: Transaction, facilityId: string, swapId: stri
     tx,
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
@@ -269,6 +270,23 @@ export async function updateSwapStatus(
      WHERE facility_id = $1 AND id = $2
      RETURNING id`,
     [swapId, status, confirmedBy],
+  )
+  return rows.length === 1
+}
+
+export async function linkSwapTicket(
+  tx: Transaction,
+  facilityId: string,
+  swapId: string,
+  ticketId: string,
+): Promise<boolean> {
+  const rows = await queryInTransaction<{ id: string }>(
+    tx,
+    { facilityId },
+    `UPDATE shift_swaps SET ticket_id = $3, updated_at = now()
+     WHERE facility_id = $1 AND id = $2 AND ticket_id IS NULL
+     RETURNING id`,
+    [swapId, ticketId],
   )
   return rows.length === 1
 }

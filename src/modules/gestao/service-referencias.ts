@@ -78,6 +78,7 @@ export async function readRhReference(ctx: TenantContext): Promise<RhReference> 
         name: row.name,
         admin: row.code === 'admin',
         caregiver: perms.has('pda.record.create') && !perms.has('clinica.nursing.view'),
+        swapViewAll: perms.has('rh.swap.view_all'),
       }
     }),
   }

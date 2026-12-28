@@ -370,6 +370,64 @@ export async function createCoordinationTicketForTenant(
   return withTransaction(runInTx)
 }
 
+// Fecha/cancela um ticket de coordenação a partir do módulo dono do processo
+// (ex.: troca de turno confirmada/recusada). Idempotente em estado terminal.
+export async function closeCoordinationTicketForTenant(
+  tx: Transaction,
+  input: {
+    facilityId: string
+    actorStaffId: string
+    ticketId: string
+    outcome: 'concluido' | 'cancelado'
+    reason: string
+  },
+): Promise<void> {
+  const ticket = await findTicketById(tx, input.facilityId, input.ticketId)
+  if (!ticket || ticket.status === 'concluido' || ticket.status === 'cancelado') return
+  if (input.outcome === 'concluido') {
+    const subtasks = await listSubtasksForTickets(tx, input.facilityId, [ticket.id])
+    for (const st of subtasks) {
+      if (st.status !== 'concluida') {
+        await updateSubtaskRow(tx, {
+          facilityId: input.facilityId,
+          ticketId: ticket.id,
+          subtaskId: st.id,
+          status: 'concluida',
+          actorStaffId: input.actorStaffId,
+        })
+      }
+    }
+  }
+  await updateTicketStatusRow(tx, {
+    facilityId: input.facilityId,
+    ticketId: ticket.id,
+    status: input.outcome,
+    closedBy: input.actorStaffId,
+    setClosedAt: true,
+    cancelReason: input.outcome === 'cancelado' ? input.reason : null,
+  })
+  await insertComment(tx, {
+    facilityId: input.facilityId,
+    ticketId: ticket.id,
+    subtaskId: null,
+    visibility: 'general',
+    sector: null,
+    authorStaffId: input.actorStaffId,
+    body: input.reason,
+    kind: 'system',
+  })
+  await writeAudit(tx, {
+    facilityId: input.facilityId,
+    actorStaffId: input.actorStaffId,
+    action: input.outcome === 'concluido' ? 'tickets.closed_coordination' : 'tickets.cancelled_coordination',
+    entityType: 'ticket',
+    entityId: ticket.id,
+    reason: input.reason,
+    before: { status: ticket.status },
+    after: { status: input.outcome },
+  })
+}
+
 export async function createTicket(token: string | null, rawInput: CreateTicketInput): Promise<TicketDetail> {
   const ctx = await authorizeAll(token, 'tickets.create')
   const parsed = createTicketSchema.parse(rawInput)

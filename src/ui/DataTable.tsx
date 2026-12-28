@@ -12,6 +12,8 @@ export type DataTableColumn<T> = {
 const densityClass = {
   standard: 'px-3 py-3 sm:h-12',
   compact: 'px-3 py-2.5 sm:h-9 sm:px-2 sm:py-1.5',
+  comfortable: 'px-4 py-4 text-base sm:h-14',
+  large: 'px-4 py-5 text-lg sm:h-16 [&_button]:min-h-12 [&_button]:px-5 [&_button]:text-base',
 } as const
 
 export function EmptyState({ children }: { children: ReactNode }) {

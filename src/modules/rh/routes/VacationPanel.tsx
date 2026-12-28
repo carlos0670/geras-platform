@@ -191,7 +191,7 @@ export function VacationPanel({
               Registar aceitação
             </Btn>
           ) : null}
-          {manageSwaps && row.status === 'proposta' ? (
+          {manageSwaps && (row.status === 'proposta' || row.status === 'aceite') ? (
             <Btn size="sm" tone="danger" disabled={pending} onClick={() => runSwap(() => refuseSwap({ data: { swapId: row.id } }), 'Troca recusada.')}>
               Recusar
             </Btn>

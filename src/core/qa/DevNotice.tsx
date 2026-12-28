@@ -1,32 +1,33 @@
-import { AlertTriangle } from 'lucide-react'
+import { FlaskConical } from 'lucide-react'
 
-const WATERMARK_ITEMS = Array.from({ length: 18 }, (_, index) => index)
+const WATERMARK_ITEMS = Array.from({ length: 12 }, (_, index) => index)
 
+// Só existe com BUILD_QA_LAYER=true (dev/QA); o build de produção remove-o.
+// Aviso discreto no canto, sem cobrir conteúdo nem bloquear cliques, e
+// marca de água grande e muito transparente atrás da leitura.
 export default function DevNotice() {
   return (
     <>
       <div
         role="status"
         aria-live="polite"
-        className="sticky top-0 z-50 flex items-center justify-center gap-2 bg-warn px-4 py-1.5 text-center text-xs font-semibold tracking-wide text-sand shadow-sm print:hidden"
+        className="pointer-events-none fixed bottom-20 left-3 z-50 flex items-center gap-1.5 rounded-full bg-warn/90 px-3 py-1 text-xs font-semibold text-sand shadow-sm select-none print:hidden sm:bottom-3"
       >
-        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>
-          AMBIENTE DE DESENVOLVIMENTO / QA — Dados de teste. Não utilizar em produção.
-        </span>
+        <FlaskConical className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>Ambiente de teste · dados fictícios</span>
       </div>
 
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-40 overflow-hidden select-none print:hidden"
       >
-        <div className="-inset-[30%] grid -rotate-24 grid-cols-3 place-items-center gap-16 opacity-[0.06] absolute">
+        <div className="absolute -inset-[35%] grid -rotate-24 grid-cols-2 place-items-center gap-24 opacity-[0.045]">
           {WATERMARK_ITEMS.map((item) => (
             <span
               key={item}
-              className="whitespace-nowrap text-2xl font-bold tracking-[0.2em] text-warn uppercase"
+              className="text-6xl font-bold tracking-[0.18em] whitespace-nowrap text-warn uppercase sm:text-7xl"
             >
-              Desenvolvimento · QA
+              Dados fictícios
             </span>
           ))}
         </div>

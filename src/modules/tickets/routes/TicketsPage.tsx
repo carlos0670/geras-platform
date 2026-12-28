@@ -105,13 +105,9 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
   const refreshBoard = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await loadBoard({
-        data: {
-          status: statusFilter || undefined,
-          sector: sectorFilter || undefined,
-          onlyMine: onlyMine || undefined,
-        },
-      })
+      // Sem filtros no servidor: os contadores e os filtros leem a mesma lista,
+      // para o número no cartão bater sempre com as linhas mostradas.
+      const res = await loadBoard({ data: {} })
       if (!res.ok) {
         setNotice({ tone: 'danger', text: res.message })
         return
@@ -120,7 +116,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
     } finally {
       setLoading(false)
     }
-  }, [loadBoard, statusFilter, sectorFilter, onlyMine])
+  }, [loadBoard])
 
   useEffect(() => {
     void refreshBoard()
@@ -342,20 +338,25 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         key: 'ticket',
         header: 'Ticket',
         cell: (row) => (
-          <div className="flex flex-col gap-0.5">
-            <button
-              type="button"
-              onClick={() => void openDetail(row.id)}
-              className="text-left font-medium text-ink hover:underline"
-            >
-              <span className="mr-2 font-mono text-xs text-mist tabular-nums">{row.code}</span>
-              {row.title}
-            </button>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-mist">
-              {row.residentSafeLabel ? <span>{row.residentSafeLabel}</span> : null}
-              {row.roomCode ? <span>Quarto {row.roomCode}</span> : null}
-              <span>Aberto por {row.requesterName}</span>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => void openDetail(row.id)}
+                className="text-left font-medium text-ink hover:underline"
+              >
+                <span className="mr-2 font-mono text-xs text-mist tabular-nums">{row.code}</span>
+                {row.title}
+              </button>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-mist">
+                {row.residentSafeLabel ? <span>{row.residentSafeLabel}</span> : null}
+                {row.roomCode ? <span>Quarto {row.roomCode}</span> : null}
+                <span>Aberto por {row.requesterName}</span>
+              </div>
             </div>
+            <Btn size="sm" tone={row.canConfirmOrReopen ? 'primary' : 'ghost'} onClick={() => void openDetail(row.id)}>
+              {row.canConfirmOrReopen ? 'Confirmar' : 'Abrir'}
+            </Btn>
           </div>
         ),
       },
@@ -363,28 +364,21 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         key: 'sectors',
         header: 'Responsável',
         cell: (row) => (
-          <div className="flex flex-wrap gap-1">
-            {row.sectors.map((sector) => (
-              <StatusBadge key={sector} tone="neutral">
-                {SECTOR_LABEL[sector]}
-              </StatusBadge>
-            ))}
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap gap-1">
+              {row.sectors.map((sector) => (
+                <StatusBadge key={sector} tone="neutral">
+                  {SECTOR_LABEL[sector]}
+                </StatusBadge>
+              ))}
+            </div>
+            {row.requiredTotal > 0 ? (
+              <span className="text-xs text-mist tabular-nums">
+                Sub-tarefas {row.requiredDone}/{row.requiredTotal} concluídas
+              </span>
+            ) : null}
           </div>
         ),
-      },
-      {
-        key: 'progress',
-        header: 'Sub-tarefas',
-        align: 'right',
-        numeric: true,
-        cell: (row) =>
-          row.requiredTotal > 0 ? (
-            <span className="text-xs font-medium text-ink tabular-nums">
-              {row.requiredDone}/{row.requiredTotal}
-            </span>
-          ) : (
-            <span className="text-xs text-mist">—</span>
-          ),
       },
       {
         key: 'status',
@@ -400,32 +394,33 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
         cell: (row) => {
           const days = Math.max(0, Math.floor((Date.now() - new Date(row.createdAt).getTime()) / 86400000))
           const open = row.status !== 'concluido' && row.status !== 'cancelado'
-          return <span className="flex flex-col text-xs"><span className="tabular-nums">{open ? `${days} d em aberto` : 'Fechado'}</span><span className="text-mist">Sem prazo registado</span></span>
+          return (
+            <span className="flex flex-col text-xs">
+              <span className={open && days >= 3 ? 'font-semibold text-warn tabular-nums' : 'tabular-nums'}>
+                {open ? (days === 0 ? 'Aberto hoje' : `${days} d em aberto`) : 'Fechado'}
+              </span>
+              <span className="text-mist">Sem prazo registado</span>
+              <span className="text-mist tabular-nums">Atualizado {formatPtDateTime(row.updatedAt)}</span>
+            </span>
+          )
         },
-      },
-      {
-        key: 'updated',
-        header: 'Atualizado',
-        cell: (row) => <span className="text-xs text-mist tabular-nums">{formatPtDateTime(row.updatedAt)}</span>,
-      },
-      {
-        key: 'actions',
-        header: '',
-        align: 'right',
-        cell: (row) => (
-          <Btn size="sm" tone={row.canConfirmOrReopen ? 'primary' : 'ghost'} onClick={() => void openDetail(row.id)}>
-            {row.canConfirmOrReopen ? 'Confirmar' : 'Abrir'}
-          </Btn>
-        ),
       },
     ],
     [openDetail],
   )
 
-  const tickets = [...(board?.tickets ?? [])].sort((a, b) => ((a.status === 'concluido' || a.status === 'cancelado' ? 1 : 0) - (b.status === 'concluido' || b.status === 'cancelado' ? 1 : 0)) || a.createdAt.localeCompare(b.createdAt))
+  const allTickets = [...(board?.tickets ?? [])].sort((a, b) => ((a.status === 'concluido' || a.status === 'cancelado' ? 1 : 0) - (b.status === 'concluido' || b.status === 'cancelado' ? 1 : 0)) || a.createdAt.localeCompare(b.createdAt))
+  const tickets = allTickets.filter(
+    (item) =>
+      (!statusFilter || item.status === statusFilter) &&
+      (!sectorFilter || item.sectors.includes(sectorFilter)) &&
+      (!onlyMine || item.isRequester),
+  )
+  const countByStatus = (status: TicketStatus) => allTickets.filter((item) => item.status === status).length
+  const openTotal = allTickets.filter((item) => item.status !== 'concluido' && item.status !== 'cancelado').length
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Tickets e Coordenação</h1>
@@ -477,26 +472,19 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
 
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
 
-      {/* KPIs rápidos */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-line bg-sand p-4">
-          <span className="text-xs font-medium tracking-wider text-mist uppercase">Em aberto na fila</span>
-          <p className="mt-1 text-2xl font-semibold text-ink tabular-nums">{board?.openCount ?? 0}</p>
-        </div>
-        <div className="rounded-xl border border-line bg-sand p-4">
-          <span className="text-xs font-medium tracking-wider text-mist uppercase">A aguardar confirmação</span>
-          <p className="mt-1 text-2xl font-semibold text-ink tabular-nums">{board?.awaitingConfirmationCount ?? 0}</p>
-        </div>
-        <div className="rounded-xl border border-line bg-sand p-4">
-          <span className="text-xs font-medium tracking-wider text-mist uppercase">Âmbito visível</span>
-          <p className="mt-1 text-sm font-medium text-ink">
-            {board?.canViewAll
-              ? 'Todos os setores do lar'
-              : board?.viewerSectors.length
-                ? board.viewerSectors.map((s) => SECTOR_LABEL[s]).join(' · ')
-                : 'Apenas pedidos próprios'}
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-line bg-sand px-4 py-2.5 text-sm">
+        <span><strong className="tabular-nums">{openTotal}</strong> em aberto</span>
+        <span><strong className="tabular-nums">{countByStatus('aguardando_confirmacao')}</strong> a aguardar confirmação</span>
+        <span className="text-mist">
+          {board?.canViewAll
+            ? 'Todos os setores do lar'
+            : board?.viewerSectors.length
+              ? board.viewerSectors.map((sector) => SECTOR_LABEL[sector]).join(' · ')
+              : 'Apenas pedidos próprios'}
+        </span>
+        <span className="ml-auto text-mist tabular-nums">
+          A mostrar {tickets.length} de {allTickets.length}
+        </span>
       </div>
 
       {/* Filtros */}
@@ -509,7 +497,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
               statusFilter === '' ? 'bg-pine text-sand' : 'bg-sand-muted text-ink'
             }`}
           >
-            Todos os estados
+            Todos os estados ({allTickets.length})
           </button>
           {TICKET_STATUSES.map((st) => (
             <button
@@ -520,7 +508,7 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                 statusFilter === st ? 'bg-pine text-sand' : 'bg-sand-muted text-ink'
               }`}
             >
-              {TICKET_STATUS_LABEL[st]}
+              {TICKET_STATUS_LABEL[st]} ({countByStatus(st)})
             </button>
           ))}
         </div>
@@ -559,10 +547,10 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
       {loading && !board ? (
         <div className="rounded-xl border border-line bg-sand p-6 text-sm text-mist">A carregar tickets…</div>
       ) : viewMode === 'table' ? (
-        <DataTable columns={columns} rows={tickets} />
+        <DataTable columns={columns} rows={tickets} density="compact" emptyMessage="Nenhum ticket neste filtro." />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {CARD_COLUMNS.map((col) => {
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {CARD_COLUMNS.filter((col) => tickets.some((item) => item.status === col.status)).map((col) => {
             const colItems = tickets.filter((item) => item.status === col.status)
             return (
               <section key={col.status} className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-3">

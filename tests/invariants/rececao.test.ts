@@ -93,7 +93,9 @@ test('ADR-0003: receção valida permissão, tenant e fronteira antes da escrita
     assert.equal(/role\s*===|job_function\s*===/.test(panel), false, file)
     assert.equal(panel.includes('parseFloat'), false, file)
   }
-  assert.match(source('src/modules/rececao/routes/PortariaPanel.tsx'), /density="compact"/)
+  assert.match(source('src/modules/rececao/routes/PortariaPanel.tsx'), /density=\{density\}/)
+  assert.match(source('src/modules/rececao/routes/PortariaPanel.tsx'), /Ecrã cheio/)
+  assert.match(source('src/modules/rececao/routes/PortariaPanel.tsx'), /Altura das linhas/)
   assert.match(source('src/modules/rececao/routes/PortariaPanel.tsx'), /StatusBadge/)
   assert.match(source('src/modules/rececao/routes/VisitasPanel.tsx'), /StatusBadge/)
   assert.match(source('src/modules/rececao/routes/VisitasPanel.tsx'), /Pendentes/)

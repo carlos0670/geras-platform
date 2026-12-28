@@ -293,6 +293,7 @@ export type RhReferenceRole = {
   name: string
   admin: boolean
   caregiver: boolean
+  swapViewAll: boolean
 }
 
 export type RhReference = {

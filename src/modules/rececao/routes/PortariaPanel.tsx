@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize, Minimize } from 'lucide-react'
 import { Btn } from '../../../ui/Btn.tsx'
 import { DataTable, type DataTableColumn } from '../../../ui/DataTable.tsx'
 import { Field } from '../../../ui/Field.tsx'
@@ -16,6 +16,12 @@ import { closeGateFn, loadGateFn, openResidentGateFn, openStaffGateFn, openVisit
 
 type NoticeState = { tone: 'danger' | 'success' | 'warn'; text: string }
 type ShiftFilter = 'todos' | 'M' | 'T' | 'N' | 'DG'
+type GateDensity = 'compact' | 'comfortable' | 'large'
+const GATE_DENSITIES: Array<{ id: GateDensity; label: string; pad: number }> = [
+  { id: 'compact', label: 'Compacta', pad: 6 },
+  { id: 'comfortable', label: 'Confortável', pad: 14 },
+  { id: 'large', label: 'Grande / tátil', pad: 20 },
+]
 type GateResult = { ok: true; board: GateBoard } | { ok: false; message: string }
 type Suggestion = {
   key: string
@@ -433,7 +439,11 @@ export function PortariaPanel() {
   const [visitNote, setVisitNote] = useState('')
   const [visitSuggestOpen, setVisitSuggestOpen] = useState(false)
   const [focusId, setFocusId] = useState<string | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [density, setDensity] = useState<GateDensity>('comfortable')
+  const [rowPad, setRowPad] = useState(14)
   const busy = useRef(false)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
@@ -449,6 +459,44 @@ export function PortariaPanel() {
       active = false
     }
   }, [day, load])
+
+  useEffect(() => {
+    const savedDensity = window.localStorage.getItem('geras.portaria.density')
+    const savedPad = Number(window.localStorage.getItem('geras.portaria.rowPad'))
+    if (savedDensity === 'compact' || savedDensity === 'comfortable' || savedDensity === 'large') setDensity(savedDensity)
+    if (savedPad >= 2 && savedPad <= 28) setRowPad(savedPad)
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) setFullscreen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullscreen(false)
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  async function toggleFullscreen() {
+    if (fullscreen) {
+      setFullscreen(false)
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
+      return
+    }
+    setFullscreen(true)
+    // Ecrã cheio real quando o navegador permite; senão fica a camada fixa.
+    await panelRef.current?.requestFullscreen?.().catch(() => undefined)
+  }
+
+  function chooseDensity(next: GateDensity) {
+    setDensity(next)
+    const pad = GATE_DENSITIES.find((item) => item.id === next)?.pad ?? 14
+    setRowPad(pad)
+    window.localStorage.setItem('geras.portaria.density', next)
+    window.localStorage.setItem('geras.portaria.rowPad', String(pad))
+  }
 
   function resetStaffTime() {
     setStaffTime(currentLisbonTime())
@@ -600,7 +648,7 @@ export function PortariaPanel() {
       header: 'Colaborador',
       cell: (row) => (
         <span className="flex flex-col">
-          <span className={nameClass(row.isOut ? 'warn' : null)}>{row.name}</span>
+          <span className={row.openPass ? 'rounded-lg bg-success-subtle px-2 py-0.5 font-semibold text-success' : nameClass(row.isOut ? 'warn' : null)}>{row.name}{row.openPass ? ' · dentro' : ''}</span>
           <span className="text-xs text-mist">{row.roleLabel}</span>
           {row.pass?.note ? <span className="text-xs text-mist">{row.pass.note}</span> : null}
         </span>
@@ -779,7 +827,15 @@ export function PortariaPanel() {
   ]
 
   return (
-    <div className="mt-6 flex flex-col gap-5">
+    <div
+      ref={panelRef}
+      style={{ ['--portaria-row-pad' as string]: `${rowPad}px` }}
+      className={
+        fullscreen
+          ? 'portaria-fullscreen portaria-rows fixed inset-0 z-40 flex flex-col gap-4 overflow-y-auto bg-sand p-4'
+          : 'portaria-rows mt-6 flex flex-col gap-5'
+      }
+    >
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Btn size="sm" tone="neutral" aria-label="Dia anterior" onClick={() => goTo(shiftIsoDate(day, -1))}>
@@ -805,7 +861,37 @@ export function PortariaPanel() {
             Hoje
           </Btn>
         ) : null}
+        <span className="mx-1 hidden h-6 w-px bg-line sm:block" aria-hidden="true" />
+        <div role="group" aria-label="Visualização das tabelas da portaria" className="flex flex-wrap gap-1.5">
+          {GATE_DENSITIES.map((item) => (
+            <Btn key={item.id} size="sm" tone={density === item.id ? 'primary' : 'neutral'} aria-pressed={density === item.id} onClick={() => chooseDensity(item.id)}>
+              {item.label}
+            </Btn>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          Altura das linhas
+          <input
+            type="range"
+            min={2}
+            max={28}
+            step={1}
+            value={rowPad}
+            aria-label="Ajustar altura das linhas"
+            onChange={(event) => {
+              const value = Number(event.target.value)
+              setRowPad(value)
+              window.localStorage.setItem('geras.portaria.rowPad', String(value))
+            }}
+          />
+          <span className="tabular-nums text-mist">{rowPad}px</span>
+        </label>
+        <Btn size="sm" tone={fullscreen ? 'primary' : 'neutral'} aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>
+          {fullscreen ? <Minimize className="size-4" aria-hidden="true" /> : <Maximize className="size-4" aria-hidden="true" />}
+          {fullscreen ? 'Sair do ecrã cheio' : 'Ecrã cheio'}
+        </Btn>
       </div>
+      {fullscreen ? <p className="text-sm text-mist">Portaria em ecrã cheio: colaboradores, utentes e visitas. Esc ou «Sair do ecrã cheio» para voltar.</p> : null}
 
       {outs.length > 0 ? (
         <Notice tone={alertTone}>
@@ -850,7 +936,7 @@ export function PortariaPanel() {
 
       {ready && board ? (
         <div className="flex flex-col gap-6">
-          <section aria-label="Resumo reconciliado da portaria" className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          {fullscreen ? null : <section aria-label="Resumo reconciliado da portaria" className="grid grid-cols-2 gap-3 lg:grid-cols-6">
             {[
               ['Escalados', scheduledCount, 'Escala do dia'],
               ['Dentro', insideStaffCount, 'Portaria aberta'],
@@ -865,8 +951,8 @@ export function PortariaPanel() {
                 <p className="text-xs text-mist">{detail}</p>
               </div>
             ))}
-          </section>
-          <p className="-mt-3 text-sm text-mist">A portaria reconcilia escala e entradas/saídas do dia; as picagens e divergências tratam-se em Presenças.</p>
+          </section>}
+          {fullscreen ? null : <p className="-mt-3 text-sm text-mist">A portaria reconcilia escala e entradas/saídas do dia; as picagens e divergências tratam-se em Presenças.</p>}
           <section aria-labelledby="portaria-colaboradores" className="flex flex-col gap-3 rounded-xl border border-line bg-sand p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -977,7 +1063,7 @@ export function PortariaPanel() {
               </div>
             ) : null}
             {staffRows.length > 0 ? (
-              <DataTable columns={staffColumns} rows={staffRows} density="compact" />
+              <DataTable columns={staffColumns} rows={staffRows} density={density} />
             ) : (
               <p className="text-sm text-mist">Nenhum colaborador escalado ou com registo neste dia.</p>
             )}
@@ -1017,7 +1103,7 @@ export function PortariaPanel() {
               />
             ) : null}
             {residentRows.length > 0 ? (
-              <DataTable columns={residentColumns} rows={residentRows} density="compact" />
+              <DataTable columns={residentColumns} rows={residentRows} density={density} />
             ) : (
               <p className="text-sm text-mist">Sem saídas ou regressos de utentes neste dia.</p>
             )}
@@ -1077,7 +1163,7 @@ export function PortariaPanel() {
               </div>
             ) : null}
             {visitRows.length > 0 ? (
-              <DataTable columns={visitColumns} rows={visitRows} density="compact" />
+              <DataTable columns={visitColumns} rows={visitRows} density={density} />
             ) : (
               <p className="text-sm text-mist">Sem entradas de visitas ou familiares neste dia.</p>
             )}
