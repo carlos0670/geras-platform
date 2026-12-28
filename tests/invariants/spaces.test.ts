@@ -47,7 +47,7 @@ test('ADR-0003: espaços exigem config.spaces.manage antes da transação', () =
   assert.ok(service.includes("permission: SPACES_PERMISSION"))
   assert.equal(service.includes("SPACES_PERMISSION = 'config.spaces.manage'"), true)
 
-  const repo = source('src/modules/gestao/repo.ts')
+  const repo = ['repo', 'repo-espacos'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   assert.equal(/LIMIT\s+1/i.test(repo), false)
   assert.match(repo, /FROM floor_types\s+WHERE facility_id = \$1/)
   assert.match(repo, /WHERE f\.facility_id = \$1/)
