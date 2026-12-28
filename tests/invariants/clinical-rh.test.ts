@@ -73,7 +73,7 @@ test('ADR-0007: o ciclo segue o dia de corte e não o calendário 1 a 31', () =>
 })
 
 test('ADR-0003: clínica e RH exigem a permissão certa antes da transação', () => {
-  const service = source('src/modules/gestao/service.ts')
+  const service = ['service', 'service-comum', 'service-acessos'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   const clinicalSave = sliceFn(service, 'saveClinicalSettings')
   assert.ok(clinicalSave.indexOf('await authorizeClinical') < clinicalSave.indexOf('withTransaction'))
   assert.ok(clinicalSave.indexOf('withTransaction') < clinicalSave.indexOf('writeAudit'))
