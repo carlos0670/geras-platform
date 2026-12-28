@@ -56,7 +56,7 @@ function rejected(status: 400 | 401 | 403) {
 }
 
 test('ADR-0003: clínica valida permissão, tenant e fronteira antes da escrita', () => {
-  const service = ['service', 'service-comum', 'service-utentes', 'service-enfermaria'].map((name) => source(`src/modules/clinica/${name}.ts`)).join('\n')
+  const service = ['service', 'service-comum', 'service-utentes', 'service-enfermaria', 'service-alertas-turno'].map((name) => source(`src/modules/clinica/${name}.ts`)).join('\n')
   const repo = source('src/modules/clinica/repo.ts')
   const reference = sliceFn(source('src/modules/gestao/service-referencias.ts'), 'readClinicalReference')
   assert.equal(reference.includes('requirePermission'), false)
