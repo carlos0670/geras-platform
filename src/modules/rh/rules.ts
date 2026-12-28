@@ -245,6 +245,78 @@ export function dayAttendanceState(input: {
   return 'Sem registo'
 }
 
+const CELL_DAY_LABEL: Record<string, string> = {
+  M: 'turno da manhã',
+  T: 'turno da tarde',
+  N: 'turno da noite',
+  D: 'turno do dia',
+  G: 'turno geral',
+  DSR: 'folga',
+  DSC: 'folga de compensação',
+  FER: 'férias',
+  AUS: 'ausência',
+}
+
+export function cellDayLabel(code: string | null): string {
+  return code ? (CELL_DAY_LABEL[code] ?? 'registo na escala') : 'sem turno registado'
+}
+
+function isFolga(code: string | null): boolean {
+  return code === 'DSR' || code === 'DSC'
+}
+
+export function longDatePt(iso: string): string {
+  const [year, month, day] = assertIsoDate(iso).split('-').map(Number)
+  return new Intl.DateTimeFormat('pt-PT', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(Date.UTC(year!, month! - 1, day!)))
+}
+
+export type SwapDayInput = {
+  proposerName: string
+  colleagueName: string
+  workDate: string
+  proposerCell: string | null
+  colleagueCell: string | null
+}
+
+// Resumo curto de quem fica com o quê, para tabelas (RH e Página Pessoal).
+export function swapSummary(input: SwapDayInput): string {
+  const proposerAfter = cellDayLabel(input.colleagueCell)
+  const colleagueAfter = cellDayLabel(input.proposerCell)
+  const folgaNote = isFolga(input.colleagueCell) && !isFolga(input.proposerCell)
+    ? ` ${input.colleagueName} cede a folga a ${input.proposerName}.`
+    : isFolga(input.proposerCell) && !isFolga(input.colleagueCell)
+      ? ` ${input.proposerName} cede a folga a ${input.colleagueName}.`
+      : ''
+  return `${input.proposerName}: ${cellDayLabel(input.proposerCell)} → ${proposerAfter}. ${input.colleagueName}: ${cellDayLabel(input.colleagueCell)} → ${colleagueAfter}.${folgaNote}`
+}
+
+// Texto do ticket quando o colega aceita: dias de cada um bem explícitos,
+// quem cede/recebe a folga, sem códigos internos de permissão.
+export function swapTicketText(input: SwapDayInput): { title: string; description: string } {
+  const date = longDatePt(input.workDate)
+  const lines = [
+    `${input.proposerName} e ${input.colleagueName} aceitaram trocar o dia de ${date}.`,
+    `Na escala atual desse dia: ${input.proposerName} está de ${cellDayLabel(input.proposerCell)}; ${input.colleagueName} está de ${cellDayLabel(input.colleagueCell)}.`,
+    `Depois da troca: ${input.proposerName} fica de ${cellDayLabel(input.colleagueCell)}; ${input.colleagueName} fica de ${cellDayLabel(input.proposerCell)}.`,
+  ]
+  if (isFolga(input.colleagueCell) && !isFolga(input.proposerCell)) {
+    lines.push(`É uma troca por folga: ${input.colleagueName} cede a sua folga de ${date} a ${input.proposerName} e fica com o ${cellDayLabel(input.proposerCell)} de ${input.proposerName}.`)
+  } else if (isFolga(input.proposerCell) && !isFolga(input.colleagueCell)) {
+    lines.push(`É uma troca por folga: ${input.proposerName} cede a sua folga de ${date} a ${input.colleagueName} e fica com o ${cellDayLabel(input.colleagueCell)} de ${input.colleagueName}.`)
+  }
+  lines.push('Aguarda confirmação dos Recursos Humanos / Direção Técnica.')
+  return {
+    title: `Troca de turno aceite — ${date} (${input.proposerName} e ${input.colleagueName})`,
+    description: lines.join('\n'),
+  }
+}
+
 export function plannedMinutes(cellCode: string | null, dailyShiftMinutes = 480): number {
   // ADR-0007: a duração da ficha substitui o turno fixo de 8 horas.
   if (!Number.isInteger(dailyShiftMinutes) || dailyShiftMinutes < 60 || dailyShiftMinutes > 1440) {

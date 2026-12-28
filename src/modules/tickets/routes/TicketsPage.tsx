@@ -870,7 +870,15 @@ export function TicketsPage({ permissions }: { permissions: readonly Permission[
                         </div>
                       ) : null}
                     </div>
-                    <p className="mt-2 text-sm font-medium text-ink">{st.title}</p>
+                    <p className="mt-2 flex items-center gap-1 text-sm font-medium text-ink">
+                      {st.titleRedacted ? <Lock className="size-3.5 shrink-0 text-mist" /> : null}
+                      {st.title}
+                    </p>
+                    {st.titleRedacted ? (
+                      <p className="mt-1 text-xs text-mist">
+                        Título e indicações visíveis apenas para {SECTOR_LABEL[st.sector]} e Direção.
+                      </p>
+                    ) : null}
                     {st.sectorInstructions ? (
                       <div className="mt-2 rounded-lg border border-line bg-sand p-2.5 text-xs text-ink">
                         <span className="mb-1 flex items-center gap-1 font-medium text-mist">

@@ -226,12 +226,16 @@ export async function readTicketDetail(token: string | null, rawInput: { ticketI
       id: st.id,
       ticketId: st.ticket_id,
       sector: st.sector,
-      title: st.title,
+      // Título e indicações são do setor: quem não pertence ao setor nem
+      // tem visão total só vê que existe tarefa de outro setor (estado e
+      // setor, para coordenação), nunca o conteúdo.
+      title: canSeePrivate ? st.title : 'Tarefa restrita de outro setor',
+      titleRedacted: !canSeePrivate,
       sectorInstructions: canSeePrivate ? st.sector_instructions : null,
       instructionsRedacted: !canSeePrivate && st.sector_instructions.trim().length > 0,
       required: st.required,
       status: st.status,
-      completedByName: st.completed_by_name,
+      completedByName: canSeePrivate ? st.completed_by_name : null,
       completedAt: iso(st.completed_at),
       canManage: canManageSectorSubtask(st.sector, viewerSectors, ctx.permissions),
     }

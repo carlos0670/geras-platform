@@ -449,8 +449,8 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
     assert.equal(accepted.swaps.find((item) => item.id === swap.id)?.status, 'aceite')
     // Ao aceitar nasce um único ticket ligado, para RH e direção técnica
     // (cuidados só com perfil de cuidador autorizado a ver todas as trocas).
-    const swapTicket = await pool.query<{ ticket_id: string; status: string; sectors: string[] }>(
-      `SELECT w.ticket_id, t.status,
+    const swapTicket = await pool.query<{ ticket_id: string; status: string; sectors: string[]; title: string; description: string }>(
+      `SELECT w.ticket_id, t.status, t.title, t.description,
               ARRAY(SELECT sector FROM ticket_subtasks WHERE ticket_id = t.id ORDER BY sector) AS sectors
        FROM shift_swaps w JOIN tickets t ON t.id = w.ticket_id
        WHERE w.facility_id = $1 AND w.id = $2`,
@@ -460,6 +460,12 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
     assert.equal(swapTicket.rows[0]!.status, 'aberto')
     assert.ok(swapTicket.rows[0]!.sectors.includes('rh'))
     assert.ok(swapTicket.rows[0]!.sectors.includes('direcao'))
+    // Mensagem para utilizador: dias de cada um explícitos, sem código de permissão.
+    assert.match(swapTicket.rows[0]!.description, /turno da manhã/)
+    assert.match(swapTicket.rows[0]!.description, /turno da tarde/)
+    assert.match(swapTicket.rows[0]!.description, /Aguarda confirmação dos Recursos Humanos \/ Direção Técnica\./)
+    assert.doesNotMatch(swapTicket.rows[0]!.description, /rh\.swap/)
+    assert.doesNotMatch(swapTicket.rows[0]!.title, /2027-01-12/)
     await confirmShiftSwap(manager.token, { swapId: swap.id })
     const closedTicket = await pool.query<{ status: string }>(
       `SELECT status FROM tickets WHERE facility_id = $1 AND id = $2`,

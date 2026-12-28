@@ -34,6 +34,8 @@ import {
   overlapDays,
   payrollRefForDate,
   scaleEditLayer,
+  swapSummary,
+  swapTicketText,
   todayLisbon,
   type ScaleLayer,
 } from './rules.ts'
@@ -78,6 +80,15 @@ export function toSwap(row: SwapRow): ShiftSwapView {
     colleagueName: row.colleague_name,
     workDate: row.work_date,
     status,
+    proposerCell: enumValue(cellCodeSchema, row.proposer_cell),
+    colleagueCell: enumValue(cellCodeSchema, row.colleague_cell),
+    summary: swapSummary({
+      proposerName: row.proposer_name,
+      colleagueName: row.colleague_name,
+      workDate: row.work_date,
+      proposerCell: row.proposer_cell,
+      colleagueCell: row.colleague_cell,
+    }),
   }
 }
 
@@ -312,13 +323,24 @@ export async function openSwapTicket(
   if (swap.ticket_id) return
   const sectors: TicketSector[] = ['rh', 'direcao']
   if (reference.roles.some((role) => role.caregiver && role.swapViewAll)) sectors.push('cuidados')
+  // Dias de cada colaborador nesse dia, para a mensagem dizer quem fica
+  // com o quê (geralmente é troca por folga), sem códigos internos.
+  const proposerCell = swap.proposer_cell ?? (await lockCell(tx, facilityId, swap.proposer_id, swap.work_date))?.cell_code ?? null
+  const colleagueCell = swap.colleague_cell ?? (await lockCell(tx, facilityId, swap.colleague_id, swap.work_date))?.cell_code ?? null
+  const text = swapTicketText({
+    proposerName: swap.proposer_name,
+    colleagueName: swap.colleague_name,
+    workDate: swap.work_date,
+    proposerCell,
+    colleagueCell,
+  })
   const created = await createCoordinationTicketForTenant(tx, {
     facilityId,
     actorStaffId,
     actorSector: 'rh',
     source: 'system',
-    title: `Troca de turno aceite — ${swap.work_date}`,
-    description: `${swap.proposer_name} e ${swap.colleague_name} aceitaram trocar o turno de ${swap.work_date}. Aguarda confirmação de quem tem rh.swap.confirm.`,
+    title: text.title,
+    description: text.description,
     sectors,
     subtasks: sectors.map((sector) => ({
       sector,

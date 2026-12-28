@@ -271,6 +271,9 @@ export type ShiftSwapView = {
   colleagueName: string
   workDate: string
   status: SwapStatus
+  proposerCell: CellCode | null
+  colleagueCell: CellCode | null
+  summary: string
 }
 
 export type HomeHeading = {

@@ -523,8 +523,7 @@ export function PessoalPage() {
           <DataTable
             columns={[
               { key: 'date', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-              { key: 'from', header: 'De', cell: (row) => row.proposerName },
-              { key: 'to', header: 'Com', cell: (row) => row.colleagueName },
+              { key: 'troca', header: 'Troca (quem fica com o quê)', cell: (row) => row.summary },
               {
                 key: 'status',
                 header: 'Estado',

@@ -174,8 +174,7 @@ export function VacationPanel({
 
   const swapColumns: Array<DataTableColumn<ShiftSwapView>> = [
     { key: 'data', header: 'Data', numeric: true, cell: (row) => formatIsoDate(row.workDate) },
-    { key: 'de', header: 'De', cell: (row) => row.proposerName },
-    { key: 'para', header: 'Com', cell: (row) => row.colleagueName },
+    { key: 'troca', header: 'Troca (quem fica com o quê)', cell: (row) => row.summary },
     {
       key: 'estado',
       header: 'Estado',

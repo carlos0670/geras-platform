@@ -118,7 +118,7 @@ await step('rh férias pendentes futuras', async () => {
   await requestVacation(token, { staffId: byBadge('CM03'), startsOn: day(20), endsOn: day(27) })
   await requestVacation(token, { staffId: byBadge('EN02'), startsOn: day(35), endsOn: day(42) })
 })
-await step('rh troca aceite com ticket rh/direção/cuidados', async () => {
+await step('rh troca por folga aceite com ticket rh/direção/cuidados', async () => {
   // Direção autoriza o perfil Cuidadora Responsável a ver todas as trocas:
   // só assim o setor cuidados entra no ticket da troca aceite.
   await pool.query(
@@ -126,6 +126,14 @@ await step('rh troca aceite com ticket rh/direção/cuidados', async () => {
      SELECT $1, id, 'rh.swap.view_all' FROM roles WHERE facility_id=$1 AND code='chefia_cuidados'
      ON CONFLICT DO NOTHING`,
     [FACILITY_ID],
+  )
+  // Exemplo bem visível de troca por folga: CM04 de manhã, CM05 de folga
+  // nesse dia; ao aceitar, o ticket diz quem cede/recebe a folga.
+  await pool.query(
+    `INSERT INTO scale_cells (facility_id, staff_id, work_date, cell_code, is_rectified, updated_by)
+     VALUES ($1, $2, $4::date, 'M', FALSE, $2), ($1, $3, $4::date, 'DSR', FALSE, $3)
+     ON CONFLICT (facility_id, staff_id, work_date) DO UPDATE SET cell_code = EXCLUDED.cell_code`,
+    [FACILITY_ID, byBadge('CM04'), byBadge('CM05'), day(3)],
   )
   const board = await proposeShiftSwap(token, { proposerId: byBadge('CM04'), colleagueId: byBadge('CM05'), workDate: day(3) })
   const swap = (board as { swaps?: { id: string; status: string }[] }).swaps?.find((w) => w.status === 'proposta')
@@ -188,6 +196,23 @@ await step('estrutura ordens aberta/em curso/urgente', async () => {
 
 // 6. Tickets: estados e setores
 await step('tickets aberto/em curso/aguardando, setores rh/manutenção/enfermagem', async () => {
+  // Admissão aberta multi-setor: cada utilizador só vê título/indicações
+  // das sub-tarefas do seu setor (e Direção vê tudo); as restantes vêm
+  // como «Tarefa restrita de outro setor».
+  await createTicket(token, {
+    templateCode: 'admissao',
+    title: 'Admissão · novo utente · quarto 104',
+    description: 'Admissão de amanhã com indicações privadas por setor.',
+    sectors: ['rececao', 'financeiro', 'manutencao', 'enfermagem', 'cuidados'],
+    sectorInstructions: {
+      rececao: 'Validar documento e entregar horário de visitas.',
+      financeiro: 'Confirmar contrato e responsável financeiro.',
+      manutencao: 'Verificar campainha e cama articulada.',
+      enfermagem: 'Confirmar medicação de entrada.',
+      cuidados: 'Preparar enxoval e apresentar o turno.',
+    },
+    roomCode: '104',
+  } as never)
   await createTicket(token, { templateCode: 'geral', title: 'Rever escala de Natal', description: 'Cobertura 24-26 dezembro', sectors: ['rh'] } as never)
   const t2 = await createTicket(token, { templateCode: 'avaria', title: 'Elevador lento piso 2', description: 'Demora e faz ruído', sectors: ['manutencao'] } as never)
   await transitionTicket(token, { ticketId: (t2 as { id: string }).id, nextStatus: 'em_curso' } as never)

@@ -133,6 +133,7 @@ export type TicketSubtaskView = {
   title: string
   sectorInstructions: string | null
   instructionsRedacted: boolean
+  titleRedacted: boolean
   required: boolean
   status: SubtaskStatus
   completedByName: string | null

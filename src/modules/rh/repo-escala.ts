@@ -182,6 +182,8 @@ export type SwapRow = {
   work_date: string
   status: string
   ticket_id: string | null
+  proposer_cell: string | null
+  colleague_cell: string | null
 }
 
 export async function listSwapsBetween(
@@ -193,10 +195,13 @@ export async function listSwapsBetween(
   return query<SwapRow>(
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id,
+            pc.cell_code AS proposer_cell, cc.cell_code AS colleague_cell
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
+     LEFT JOIN scale_cells pc ON pc.facility_id = w.facility_id AND pc.staff_id = w.proposer_id AND pc.work_date = w.work_date
+     LEFT JOIN scale_cells cc ON cc.facility_id = w.facility_id AND cc.staff_id = w.colleague_id AND cc.work_date = w.work_date
      WHERE w.facility_id = $1
        AND w.work_date BETWEEN $2::date AND $3::date
        AND ($4::boolean = TRUE OR w.proposer_id = $5::uuid OR w.colleague_id = $5::uuid)
@@ -212,10 +217,13 @@ export async function listSwapsForViewer(
   return query<SwapRow>(
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id,
+            pc.cell_code AS proposer_cell, cc.cell_code AS colleague_cell
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
+     LEFT JOIN scale_cells pc ON pc.facility_id = w.facility_id AND pc.staff_id = w.proposer_id AND pc.work_date = w.work_date
+     LEFT JOIN scale_cells cc ON cc.facility_id = w.facility_id AND cc.staff_id = w.colleague_id AND cc.work_date = w.work_date
      WHERE w.facility_id = $1
        AND ($2::boolean = TRUE OR w.proposer_id = $3::uuid OR w.colleague_id = $3::uuid)
      ORDER BY w.work_date DESC, w.created_at DESC`,
@@ -228,10 +236,13 @@ export async function lockSwap(tx: Transaction, facilityId: string, swapId: stri
     tx,
     { facilityId },
     `SELECT w.id, w.proposer_id, p.full_name AS proposer_name, w.colleague_id, c.full_name AS colleague_name,
-            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id
+            to_char(w.work_date, 'YYYY-MM-DD') AS work_date, w.status, w.ticket_id,
+            pc.cell_code AS proposer_cell, cc.cell_code AS colleague_cell
      FROM shift_swaps w
      JOIN staff p ON p.id = w.proposer_id AND p.facility_id = w.facility_id
      JOIN staff c ON c.id = w.colleague_id AND c.facility_id = w.facility_id
+     LEFT JOIN scale_cells pc ON pc.facility_id = w.facility_id AND pc.staff_id = w.proposer_id AND pc.work_date = w.work_date
+     LEFT JOIN scale_cells cc ON cc.facility_id = w.facility_id AND cc.staff_id = w.colleague_id AND cc.work_date = w.work_date
      WHERE w.facility_id = $1 AND w.id = $2
      FOR UPDATE OF w`,
     [swapId],

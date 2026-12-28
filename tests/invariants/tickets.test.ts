@@ -185,6 +185,11 @@ test('ADR-0009: fecho duplo, isolamento por setor, substituição auditada e 401
     const manSubtaskForManut = manutView.subtasks.find((s) => s.sector === 'manutencao')!
     assert.equal(enfSubtaskForManut.sectorInstructions, null)
     assert.equal(enfSubtaskForManut.instructionsRedacted, true)
+    // Título da sub-tarefa restrita também não escapa para outro setor.
+    assert.equal(enfSubtaskForManut.titleRedacted, true)
+    assert.doesNotMatch(enfSubtaskForManut.title, /medicação|plano terapêutico/i)
+    assert.equal(manSubtaskForManut.titleRedacted, false)
+    assert.match(manSubtaskForManut.title, /Preparar e inspecionar quarto/)
     assert.match(manSubtaskForManut.sectorInstructions ?? '', /grades laterais/)
     assert.equal(
       manutView.comments.some((c) => c.body.includes('Confirmar receitas')),
@@ -197,6 +202,8 @@ test('ADR-0009: fecho duplo, isolamento por setor, substituição auditada e 401
       dirView.subtasks.find((s) => s.sector === 'enfermagem')?.sectorInstructions ?? '',
       /penicilina/,
     )
+    assert.equal(dirView.subtasks.find((s) => s.sector === 'enfermagem')?.titleRedacted, false)
+    assert.match(dirView.subtasks.find((s) => s.sector === 'enfermagem')?.title ?? '', /medicação inicial/)
     assert.equal(
       dirView.comments.some((c) => c.body.includes('Confirmar receitas')),
       true,
