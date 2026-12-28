@@ -56,7 +56,7 @@ function rejected(status: 400 | 401 | 403) {
 }
 
 test('ADR-0003: clínica valida permissão, tenant e fronteira antes da escrita', () => {
-  const service = ['service', 'service-comum', 'service-utentes'].map((name) => source(`src/modules/clinica/${name}.ts`)).join('\n')
+  const service = ['service', 'service-comum', 'service-utentes', 'service-enfermaria'].map((name) => source(`src/modules/clinica/${name}.ts`)).join('\n')
   const repo = source('src/modules/clinica/repo.ts')
   const reference = sliceFn(source('src/modules/gestao/service-referencias.ts'), 'readClinicalReference')
   assert.equal(reference.includes('requirePermission'), false)
@@ -71,7 +71,7 @@ test('ADR-0003: clínica valida permissão, tenant e fronteira antes da escrita'
     assert.ok(body.indexOf('await authorize') < body.indexOf('withTransaction'), name)
     assert.ok(body.indexOf('withTransaction') < body.indexOf('writeAudit'), name)
   }
-  const meds = source('src/modules/clinica/service.ts').slice(service.indexOf('async function medEvent'))
+  const meds = source('src/modules/clinica/service-enfermaria.ts').slice(source('src/modules/clinica/service-enfermaria.ts').indexOf('async function medEvent'))
   assert.ok(meds.indexOf('await authorize') < meds.indexOf('withTransaction'))
   assert.equal(/role\s*===|job_function\s*===/.test(service), false)
   assert.equal(/role\s*===|job_function\s*===/.test(repo), false)
