@@ -58,7 +58,7 @@ function rejected(status: 400 | 401 | 403) {
 test('ADR-0003: clínica valida permissão, tenant e fronteira antes da escrita', () => {
   const service = source('src/modules/clinica/service.ts')
   const repo = source('src/modules/clinica/repo.ts')
-  const reference = sliceFn(source('src/modules/gestao/service.ts'), 'readClinicalReference')
+  const reference = sliceFn(source('src/modules/gestao/service-referencias.ts'), 'readClinicalReference')
   assert.equal(reference.includes('requirePermission'), false)
   assert.equal(reference.includes('config.'), false)
   assert.match(reference, /requireFacilityId/)

@@ -106,7 +106,7 @@ test('ADR-0003: o último admin fica, e a chave pública não leva o segredo', (
 })
 
 test('ADR-0003: acessos, aparelhos, integrações e auditoria exigem a permissão certa', () => {
-  const service = ['service', 'service-comum', 'service-acessos', 'service-aparelhos-integracoes'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
+  const service = ['service', 'service-comum', 'service-acessos', 'service-aparelhos-integracoes', 'service-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   for (const name of ['saveAccessProfile', 'removeAccessProfile']) {
     const fn = sliceFn(service, name)
     assert.ok(fn.indexOf('await authorizeRbac') < fn.indexOf('withTransaction'), name)

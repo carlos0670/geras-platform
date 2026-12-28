@@ -54,7 +54,7 @@ function rejected(status: 400 | 401 | 403) {
 test('ADR-0005: instalações guardam cêntimos, respeitam a fronteira e mostram euros', () => {
   const service = source('src/modules/estrutura/service.ts')
   const repo = source('src/modules/estrutura/repo.ts')
-  const reference = sliceFn(source('src/modules/gestao/service.ts'), 'readStructureReference')
+  const reference = sliceFn(source('src/modules/gestao/service-referencias.ts'), 'readStructureReference')
   const catalog = sliceFn(source('src/modules/financeiro/service-stock-compras.ts'), 'readMaintenanceCatalog')
   assert.match(service, /from '\.\.\/gestao\/service\.ts'/)
   assert.match(service, /from '\.\.\/financeiro\/service\.ts'/)

@@ -47,7 +47,7 @@ function sliceFn(text: string, name: string): string {
 
 test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', () => {
   // A ficha continua sem ler nem escrever facility_settings. A fatia M1.5 grava essa tabela nas funções de clínica e RH.
-  const service = source('src/modules/gestao/service.ts')
+  const service = ['service', 'service-comum', 'service-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   for (const name of ['readFacilityIdentity', 'saveFacilityIdentity', 'addFacilityHoliday', 'removeFacilityHoliday']) {
     assert.equal(sliceFn(service, name).includes('facility_settings'), false, name)
   }
@@ -96,7 +96,7 @@ test('ADR-0002: a ficha não toca em facility_settings nem na coluna active', ()
   assert.equal(panel.includes('type="checkbox"'), false)
   assert.equal(panel.includes('Ativo'), false)
   for (const name of ['saveFacilityIdentity', 'addFacilityHoliday', 'removeFacilityHoliday']) {
-    const body = source('src/modules/gestao/service.ts')
+    const body = ['service', 'service-comum', 'service-identidade'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
     const start = body.indexOf(`export async function ${name}`)
     const next = body.indexOf('export async function', start + 10)
     const fn = body.slice(start, next === -1 ? undefined : next)
