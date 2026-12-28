@@ -124,7 +124,7 @@ test('ADR-0005: instalações guardam cêntimos, respeitam a fronteira e mostram
   assert.match(countSql, /status IN \('ativo', 'internado'\)/)
   assert.match(countSql, /GROUP BY room_id/)
   assert.equal(/full_name|tax_id|health_number|birth_date|\bnotes\b/.test(countSql), false)
-  const countFn = sliceFn(source('src/modules/clinica/service.ts'), 'countActiveResidentsByRoom')
+  const countFn = sliceFn(source('src/modules/clinica/service-utentes.ts'), 'countActiveResidentsByRoom')
   assert.match(countFn, /requireFacilityId/)
   assert.equal(/full_name|tax_id|health_number|\bnotes\b/.test(countFn), false)
   assert.equal(placeLabel({ floorLabel: 'P1 · Alojamento', roomCode: '101', equipmentName: 'Caldeira' }), 'Caldeira · P1 · Alojamento · Quarto 101')
