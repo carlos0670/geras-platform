@@ -1,5 +1,7 @@
 import { HttpError } from '../../core/auth/http-error.ts'
 import { requirePermission } from '../../core/auth/require-permission.ts'
+import { type RoomTypeRow } from './repo.ts'
+import { roomStatusSchema, type RoomStatus, type RoomType } from './schemas.ts'
 
 export function parseInput<T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
   const parsed = schema.safeParse(input)
@@ -33,4 +35,18 @@ export function rethrowAccess(error: unknown): never {
 export function permissionList(value: string[] | null): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((item) => item.length > 0)
+}
+
+export function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === '23505'
+}
+
+export function asStatus(value: string): RoomStatus {
+  const parsed = roomStatusSchema.safeParse(value)
+  if (!parsed.success) throw new HttpError(400, 'dados inválidos')
+  return parsed.data
+}
+
+export function toRoomType(row: RoomTypeRow): RoomType {
+  return { id: row.id, name: row.name, defaultCapacity: row.default_capacity }
 }

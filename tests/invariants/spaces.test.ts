@@ -30,7 +30,7 @@ test('piso sem alojamento não recebe utentes', () => {
 })
 
 test('ADR-0003: espaços exigem config.spaces.manage antes da transação', () => {
-  const service = source('src/modules/gestao/service.ts')
+  const service = ['service', 'service-comum', 'service-espacos'].map((name) => source(`src/modules/gestao/${name}.ts`)).join('\n')
   for (const name of ['saveFloorType', 'saveFloor', 'saveRoomType', 'saveRoom']) {
     const start = service.indexOf(`export async function ${name}`)
     const next = service.indexOf('export async function', start + 10)
