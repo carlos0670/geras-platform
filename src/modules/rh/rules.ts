@@ -413,6 +413,53 @@ export function assertUsername(value: string): string {
   return value
 }
 
+function nameTokens(fullName: string): string[] {
+  return fullName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+}
+
+/** Utilizador por defeito: primeironome.ultimonome, minúsculas, sem acentos. */
+export function usernameFromName(fullName: string): string {
+  const tokens = nameTokens(fullName)
+  if (tokens.length === 0) throw new HttpError(400, 'nome inválido para gerar o utilizador')
+  let base = tokens.length === 1 ? tokens[0]! : `${tokens[0]}.${tokens[tokens.length - 1]}`
+  while (base.length < 3) base = `${base}0`
+  return assertUsername(base.slice(0, 64).replace(/\.+$/, ''))
+}
+
+/** Colisão resolve com sufixo numérico: maria.silva, maria.silva2, ... */
+export function uniqueUsername(base: string, taken: ReadonlySet<string>): string {
+  const used = new Set([...taken].map((value) => value.toLowerCase()))
+  if (!used.has(base.toLowerCase())) return base
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base}${suffix}`
+    if (!used.has(candidate.toLowerCase())) return candidate
+  }
+}
+
+/**
+ * PIN por defeito do PDA: iniciais do primeiro e do último nome + ano de
+ * nascimento (ex.: Maria Silva, 1985 → MS1985). Sem data de nascimento
+ * devolve null: o PIN fica por definir até a ficha a ter.
+ */
+export function defaultPdaPin(fullName: string, birthDate: string | null): string | null {
+  if (!birthDate) return null
+  const year = assertIsoDate(birthDate).slice(0, 4)
+  const tokens = nameTokens(fullName).filter((token) => /^[a-z]/.test(token))
+  if (tokens.length === 0) return null
+  const initials =
+    tokens.length === 1
+      ? (tokens[0]!.slice(0, 2) + tokens[0]![0]).slice(0, 2).toUpperCase()
+      : `${tokens[0]![0]}${tokens[tokens.length - 1]![0]}`.toUpperCase()
+  return `${initials}${year}`
+}
+
 export function assertEmail(value: string): string | null {
   const text = value.trim()
   if (!text) return null

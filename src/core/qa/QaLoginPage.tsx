@@ -69,7 +69,7 @@ export default function QaLoginPage() {
         await router.navigate({ to: destination })
         return
       }
-      await router.navigate({ to: '/pessoal' })
+      await router.navigate({ to: '/login' })
     } catch {
       setNotice('Não foi possível iniciar sessão neste utilizador.')
     } finally {

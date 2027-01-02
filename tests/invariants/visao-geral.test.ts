@@ -71,7 +71,7 @@ test('ADR-0003: a visão geral valida a permissão e não cruza repositórios', 
   assert.equal(firstAccessiblePath(['dashboard.view', 'clinica.resident.view']), '/visao-geral')
   assert.equal(firstAccessiblePath(['clinica.resident.view']), '/clinica')
   assert.equal(firstAccessiblePath(['rececao.portaria.manage']), '/rececao')
-  assert.equal(firstAccessiblePath(['pda.record.create']), '/pessoal')
+  assert.equal(firstAccessiblePath(['pda.record.create']), null)
   assert.equal(page.includes('dashboard.'), false)
   assert.equal(page.includes('clinica.'), false)
   assert.match(page, /formatEuros/)

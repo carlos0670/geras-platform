@@ -24,6 +24,10 @@ export function PdaKioskPage() {
   const [caregivers, setCaregivers] = useState<KioskCaregiver[]>([])
   const [selected, setSelected] = useState<KioskCaregiver | null>(null)
   const [pin, setPin] = useState('')
+  const [defaultPin, setDefaultPin] = useState('')
+  const [choosingPin, setChoosingPin] = useState(false)
+  const [newPin, setNewPin] = useState('')
+  const [pinConfirm, setPinConfirm] = useState('')
   const [caregiverSearch, setCaregiverSearch] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -63,17 +67,72 @@ export function PdaKioskPage() {
     }
   }
 
+  async function refreshCaregivers() {
+    const refreshed = await load()
+    if (refreshed.ok && refreshed.paired && refreshed.board) setCaregivers(refreshed.board.caregivers)
+  }
+
+  function resetSelection() {
+    setSelected(null)
+    setPin('')
+    setDefaultPin('')
+    setChoosingPin(false)
+    setNewPin('')
+    setPinConfirm('')
+    setNotice(null)
+  }
+
   async function confirmPin() {
-    if (!selected || pin.length !== 4) return
+    if (!selected) return
+    const entered = selected.pinMustChange ? defaultPin.trim().toUpperCase() : pin
+    if (selected.pinMustChange ? !/^[A-Z]{2}\d{4}$/.test(entered) : entered.length !== 4) return
     setPending(true)
     setNotice(null)
     try {
-      const result = await enter({ data: { staffId: selected.id, pin } })
+      const result = await enter({ data: { staffId: selected.id, pin: entered } })
       if (!result.ok) {
+        if (result.mustChangePin) {
+          // Primeira entrada aceite: escolher já o PIN próprio.
+          setChoosingPin(true)
+          setNotice(result.message)
+          return
+        }
         setNotice(result.message)
         setPin('')
-        const refreshed = await load()
-        if (refreshed.ok && refreshed.paired && refreshed.board) setCaregivers(refreshed.board.caregivers)
+        setDefaultPin('')
+        await refreshCaregivers()
+        return
+      }
+      await router.navigate({ to: '/pda' })
+    } catch {
+      setNotice('Sem ligação ao servidor. Tente novamente.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function confirmNewPin() {
+    if (!selected || newPin.length !== 4 || pinConfirm.length !== 4) return
+    if (newPin !== pinConfirm) {
+      setNotice('Os PIN não coincidem.')
+      return
+    }
+    setPending(true)
+    setNotice(null)
+    try {
+      const result = await enter({
+        data: {
+          staffId: selected.id,
+          pin: defaultPin.trim().toUpperCase(),
+          newPin,
+          confirm: pinConfirm,
+        },
+      })
+      if (!result.ok) {
+        setNotice(result.message)
+        setNewPin('')
+        setPinConfirm('')
+        await refreshCaregivers()
         return
       }
       await router.navigate({ to: '/pda' })
@@ -129,35 +188,85 @@ export function PdaKioskPage() {
           <div className="flex flex-col gap-4">
             <h2 className="text-xl">PIN de {selected.fullName}</h2>
             <p className="text-sm text-mist">Crachá {selected.badgeCode}</p>
-            <p className="text-center text-3xl tracking-[0.4em] tabular-nums" aria-live="polite">
-              {pin.length === 0 ? '····' : '•'.repeat(pin.length)}
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {KEYS.map((key) => (
-                <Btn
-                  key={key}
-                  className="min-h-16 text-xl tabular-nums"
-                  disabled={pending || pin.length >= 4}
-                  onClick={() => setPin((current) => (current.length >= 4 ? current : `${current}${key}`))}
-                >
-                  {key}
+            {!selected.pinDefined ? (
+              <Notice tone="warn">
+                PIN ainda por definir. Peça a quem gere os acessos para completar a ficha com a
+                data de nascimento; depois o PIN por defeito fica pronto.
+              </Notice>
+            ) : choosingPin ? (
+              <>
+                <Notice tone="warn">
+                  Primeira entrada: escolha o seu PIN de 4 dígitos. O PIN por defeito deixa de
+                  servir.
+                </Notice>
+                <Field
+                  label="Novo PIN"
+                  name="new-pin"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={newPin}
+                  onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+                <Field
+                  label="Confirmar novo PIN"
+                  name="confirm-pin"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={pinConfirm}
+                  onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+                <Btn disabled={pending || newPin.length !== 4 || pinConfirm.length !== 4} onClick={() => void confirmNewPin()}>
+                  Guardar PIN e entrar
                 </Btn>
-              ))}
-              <Btn tone="neutral" className="min-h-16" aria-label="Apagar" disabled={pending} onClick={() => setPin((current) => current.slice(0, -1))}>
-                <Delete className="size-8" />
-              </Btn>
-            </div>
-            <Btn disabled={pending || pin.length !== 4} onClick={() => void confirmPin()}>
-              Confirmar PIN
-            </Btn>
-            <Btn
-              tone="neutral"
-              onClick={() => {
-                setSelected(null)
-                setPin('')
-                setNotice(null)
-              }}
-            >
+              </>
+            ) : selected.pinMustChange ? (
+              <>
+                <p className="text-sm text-mist">
+                  Primeira entrada: introduza o PIN por defeito (iniciais do nome + ano de
+                  nascimento, ex.: MS1985). A seguir escolhe o seu PIN.
+                </p>
+                <Field
+                  label="PIN por defeito"
+                  name="default-pin"
+                  autoComplete="off"
+                  value={defaultPin}
+                  onChange={(event) =>
+                    setDefaultPin(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                  }
+                />
+                <Btn
+                  disabled={pending || !/^[A-Z]{2}\d{4}$/.test(defaultPin)}
+                  onClick={() => void confirmPin()}
+                >
+                  Confirmar PIN
+                </Btn>
+              </>
+            ) : (
+              <>
+                <p className="text-center text-3xl tracking-[0.4em] tabular-nums" aria-live="polite">
+                  {pin.length === 0 ? '····' : '•'.repeat(pin.length)}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {KEYS.map((key) => (
+                    <Btn
+                      key={key}
+                      className="min-h-16 text-xl tabular-nums"
+                      disabled={pending || pin.length >= 4}
+                      onClick={() => setPin((current) => (current.length >= 4 ? current : `${current}${key}`))}
+                    >
+                      {key}
+                    </Btn>
+                  ))}
+                  <Btn tone="neutral" className="min-h-16" aria-label="Apagar" disabled={pending} onClick={() => setPin((current) => current.slice(0, -1))}>
+                    <Delete className="size-8" />
+                  </Btn>
+                </div>
+                <Btn disabled={pending || pin.length !== 4} onClick={() => void confirmPin()}>
+                  Confirmar PIN
+                </Btn>
+              </>
+            )}
+            <Btn tone="neutral" onClick={resetSelection}>
               Escolher outro cuidador
             </Btn>
           </div>
@@ -186,6 +295,10 @@ export function PdaKioskPage() {
                   onClick={() => {
                     setSelected(caregiver)
                     setPin('')
+                    setDefaultPin('')
+                    setChoosingPin(false)
+                    setNewPin('')
+                    setPinConfirm('')
                     setNotice(null)
                   }}
                 >
@@ -195,6 +308,10 @@ export function PdaKioskPage() {
                   </span>
                   {locked && caregiver.lockedUntil ? (
                     <span className="text-sm text-warn">Bloqueado até {formatPtDateTime(caregiver.lockedUntil)}</span>
+                  ) : !caregiver.pinDefined ? (
+                    <span className="text-sm text-warn">PIN por definir</span>
+                  ) : caregiver.pinMustChange ? (
+                    <span className="text-sm text-mist">Primeira entrada</span>
                   ) : null}
                 </button>
               )

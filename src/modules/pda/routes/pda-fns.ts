@@ -48,8 +48,14 @@ function deviceToken(): string | null {
   return getCookie(KIOSK_COOKIE) ?? null
 }
 
-function pinMessage(result: { lockedUntil: string | null; reason: 'locked' | 'missing' | 'rejected' }): string {
-  if (result.reason === 'missing') return 'Este PIN ainda não está definido.'
+function pinMessage(result: {
+  lockedUntil: string | null
+  reason: 'locked' | 'missing' | 'rejected' | 'must_change'
+}): string {
+  if (result.reason === 'missing')
+    return 'Este PIN ainda não está definido. Peça a quem gere os acessos para completar a ficha (data de nascimento).'
+  if (result.reason === 'must_change')
+    return 'É a primeira entrada: escolha o seu PIN antes de registar cuidados.'
   if (result.reason === 'locked' || result.lockedUntil) return 'PIN bloqueado durante 15 minutos.'
   return 'PIN incorreto.'
 }
@@ -99,7 +105,14 @@ export const enterKioskFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     try {
       const result = await enterKiosk(deviceToken(), data)
-      if (!result.ok) return { ok: false as const, status: 401 as const, message: pinMessage(result) }
+      if (!result.ok) {
+        return {
+          ok: false as const,
+          status: 401 as const,
+          mustChangePin: result.reason === 'must_change',
+          message: pinMessage(result),
+        }
+      }
       const cookie = sessionCookie(result.token, loadEnv().appEnv)
       setCookie(cookie.name, cookie.value, {
         httpOnly: cookie.httpOnly,
@@ -107,9 +120,10 @@ export const enterKioskFn = createServerFn({ method: 'POST' })
         path: cookie.path,
         secure: cookie.secure,
       })
-      return { ok: true as const }
+      return { ok: true as const, mustChangePin: false as const }
     } catch (error) {
-      return failure(error)
+      const failed = failure(error)
+      return { ...failed, mustChangePin: false as const }
     }
   })
 
@@ -158,9 +172,16 @@ export const reportFaultFn = createServerFn({ method: 'POST' })
 
 export const loadPersonalRouteFn = createServerFn({ method: 'GET' }).handler(async () => {
   const token = sessionToken()
-  const context = await loadSessionContext(token, ['work', 'personal', 'pda'])
-  if (!context.authenticated) return { access: 'anonymous' as const }
   const area = await sessionArea(token)
+  if (area === 'work') {
+    // Sessão de trabalho não abre a página pessoal: pede confirmação da
+    // palavra-passe para trocar de área (sessões separadas).
+    const context = await loadSessionContext(token, ['work'])
+    if (!context.authenticated) return { access: 'anonymous' as const }
+    return { access: 'switch' as const, context, area }
+  }
+  const context = await loadSessionContext(token, ['personal', 'pda'])
+  if (!context.authenticated) return { access: 'anonymous' as const }
   return { access: 'allowed' as const, context, area }
 })
 

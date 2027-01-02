@@ -7,14 +7,14 @@ import { Field } from '../../../ui/Field.tsx'
 import { Notice } from '../../../ui/Notice.tsx'
 import { Sheet } from '../../../ui/Sheet.tsx'
 import { StatusBadge } from '../../../ui/StatusBadge.tsx'
-import type { ContractType, ShiftCode, StaffAttendanceSheet, StaffBoard, StaffMember } from '../schemas.ts'
+import type { ContractType, IssuedStaffAccess, ShiftCode, StaffAttendanceSheet, StaffBoard, StaffMember } from '../schemas.ts'
 import { todayLisbon } from '../rules.ts'
 import { readDraft, writeDraft } from './draft.ts'
-import { eurosToCents, formatEuros, formatIsoDate, formatMinutes, formatPtTime, parseWhole } from './display-units.ts'
+import { eurosToCents, formatEuros, formatIsoDate, formatMinutes, formatPtDateTime, formatPtTime, parseWhole } from './display-units.ts'
 import { FormStack, SelectField } from './fields.tsx'
 import { CELL_LABEL, CONTRACT_LABEL, closingLabel, closingTone, monthLabel, sessionLabel } from './labels.ts'
 import { PortraitSheetPrintStyle, PortraitSignatures, PrintMasthead } from './print.tsx'
-import { deactivateStaffFn, loadStaffAttendanceSheetFn, loadStaffFn, saveStaffFn } from './rh-fns.ts'
+import { deactivateStaffFn, issueStaffAccessFn, loadStaffAttendanceSheetFn, loadStaffFn, resetStaffPdaPinFn, saveStaffFn } from './rh-fns.ts'
 
 type NoticeState = { tone: 'danger' | 'success'; text: string }
 type StatusFilter = 'ativos' | 'inativos' | 'todos'
@@ -38,6 +38,12 @@ type StaffDraft = {
   vacationPrevious: string
   salary: string
   username: string
+  birthDate: string
+  workAccess: boolean
+  personalAccess: boolean
+  loginState: StaffMember['loginState']
+  temporaryPasswordExpiresAt: string | null
+  pinState: StaffMember['pinState']
   terminatedOn: string
   terminationReason: string
   active: boolean
@@ -73,6 +79,12 @@ function emptyDraft(): StaffDraft {
     vacationPrevious: '0',
     salary: '',
     username: '',
+    birthDate: '',
+    workAccess: true,
+    personalAccess: true,
+    loginState: 'sem_login',
+    temporaryPasswordExpiresAt: null,
+    pinState: 'por_definir',
     terminatedOn: todayLisbon(),
     terminationReason: '',
     active: true,
@@ -99,6 +111,12 @@ function draftFrom(member: StaffMember): StaffDraft {
     vacationPrevious: String(member.vacationPrevious),
     salary: member.baseSalaryCents === null ? '' : formatEuros(member.baseSalaryCents).replace(' €', ''),
     username: member.username ?? '',
+    birthDate: member.birthDate ?? '',
+    workAccess: member.workAccess,
+    personalAccess: member.personalAccess,
+    loginState: member.loginState,
+    temporaryPasswordExpiresAt: member.temporaryPasswordExpiresAt,
+    pinState: member.pinState,
     terminatedOn: todayLisbon(),
     terminationReason: '',
     active: member.active,
@@ -109,6 +127,8 @@ function draftFrom(member: StaffMember): StaffDraft {
 export function StaffPanel({ staffId, manage, salary }: { staffId: string; manage: boolean; salary: boolean }) {
   const load = useServerFn(loadStaffFn)
   const save = useServerFn(saveStaffFn)
+  const issueAccess = useServerFn(issueStaffAccessFn)
+  const resetPin = useServerFn(resetStaffPdaPinFn)
   const deactivate = useServerFn(deactivateStaffFn)
   const loadSheet = useServerFn(loadStaffAttendanceSheetFn)
   const [board, setBoard] = useState<StaffBoard | null>(null)
@@ -124,6 +144,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
   const [sheetMonth, setSheetMonth] = useState<number | null>(null)
   const [sheet, setSheet] = useState<StaffAttendanceSheet | null>(null)
   const [sheetLoading, setSheetLoading] = useState(false)
+  const [issuedAccess, setIssuedAccess] = useState<IssuedStaffAccess | null>(null)
 
   useEffect(() => {
     let active = true
@@ -195,6 +216,12 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
       try {
         const parsed = JSON.parse(saved) as StaffDraft
         if (!SHIFT_HOURS.some((item) => item.minutes === parsed.dailyShiftMinutes)) parsed.dailyShiftMinutes = 480
+        parsed.birthDate ??= ''
+        parsed.workAccess ??= true
+        parsed.personalAccess ??= true
+        parsed.loginState ??= 'sem_login'
+        parsed.temporaryPasswordExpiresAt ??= null
+        parsed.pinState ??= 'por_definir'
         setEditor(parsed)
         return
       } catch {
@@ -555,6 +582,9 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                     vacationPrevious,
                     baseSalaryCents: salary ? salaryCents : null,
                     username: editor.username,
+                    birthDate: editor.birthDate,
+                    workAccess: editor.workAccess,
+                    personalAccess: editor.personalAccess,
                   },
                 })
                   .then((result) => {
@@ -565,7 +595,12 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                     setBoard(result.board)
                     setEditor(null)
                     writeDraft(staffId, DRAFT_SLOT, '')
-                    setNotice({ tone: 'success', text: 'Ficha guardada.' })
+                    if (result.board.issuedAccess) {
+                      setIssuedAccess(result.board.issuedAccess)
+                      setNotice({ tone: 'success', text: 'Ficha guardada e acesso criado.' })
+                    } else {
+                      setNotice({ tone: 'success', text: 'Ficha guardada.' })
+                    }
                   })
                   .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
                   .finally(() => setPending(false))
@@ -583,6 +618,7 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                   ))}
                 </SelectField>
                 <Field label="Admissão" type="date" value={editor.hiredOn} onChange={(event) => update({ ...editor, hiredOn: event.target.value })} />
+                <Field label="Data de nascimento" type="date" value={editor.birthDate} onChange={(event) => update({ ...editor, birthDate: event.target.value })} />
                 <Field label="Função" value={editor.jobTitle} onChange={(event) => update({ ...editor, jobTitle: event.target.value })} />
                 <SelectField
                   label="Contrato"
@@ -638,6 +674,116 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                   />
                 ) : null}
                 <Field label="Utilizador" value={editor.username} onChange={(event) => update({ ...editor, username: event.target.value })} />
+                <p className="text-sm text-mist">
+                  {editor.id && editor.username
+                    ? 'Utilizador atual. Alterar aqui muda o nome de entrada; a palavra-passe fica a mesma.'
+                    : 'Deixe vazio para gerar do nome (primeironome.ultimonome). Ao guardar, nasce uma palavra-passe temporária Manso#NNNN, válida 7 dias, mostrada uma só vez.'}
+                </p>
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      className="size-5 accent-pine"
+                      checked={editor.workAccess}
+                      onChange={(event) => update({ ...editor, workAccess: event.target.checked })}
+                    />
+                    Área de trabalho
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      className="size-5 accent-pine"
+                      checked={editor.personalAccess}
+                      onChange={(event) => update({ ...editor, personalAccess: event.target.checked })}
+                    />
+                    Página pessoal
+                  </label>
+                </div>
+                {editor.id ? (
+                  <div className="grid gap-2 rounded-xl border border-line bg-paper p-3">
+                    <p className="text-sm font-medium text-ink">Acesso e PIN do PDA</p>
+                    <p className="text-sm text-mist">
+                      {editor.loginState === 'sem_login'
+                        ? 'Sem acesso criado.'
+                        : editor.loginState === 'temporaria'
+                          ? `Palavra-passe temporária a aguardar troca${editor.temporaryPasswordExpiresAt ? ` (válida até ${formatPtDateTime(editor.temporaryPasswordExpiresAt)})` : ''}.`
+                          : 'Palavra-passe já definida pelo colaborador.'}
+                    </p>
+                    <p className="text-sm text-mist">
+                      {editor.pinState === 'por_definir'
+                        ? editor.birthDate
+                          ? 'PIN do PDA por definir: guarde a ficha para gerar o PIN por defeito (iniciais + ano de nascimento).'
+                          : 'PIN do PDA por definir: falta a data de nascimento na ficha para gerar o PIN por defeito.'
+                        : editor.pinState === 'por_defeito'
+                          ? 'PIN do PDA por defeito (iniciais + ano de nascimento), válido só para a primeira entrada; aí o colaborador escolhe o PIN dele.'
+                          : 'PIN do PDA já escolhido pelo colaborador.'}
+                    </p>
+                    {manage && editor.active ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Btn
+                          type="button"
+                          tone="neutral"
+                          disabled={pending || editor.id === staffId}
+                          onClick={() => {
+                            setPending(true)
+                            setNotice(null)
+                            void issueAccess({ data: { staffId: editor.id! } })
+                              .then((result) => {
+                                if (!result.ok) {
+                                  setNotice({ tone: 'danger', text: result.message })
+                                  return
+                                }
+                                setBoard(result.board)
+                                setEditor(null)
+                                if (result.board.issuedAccess) setIssuedAccess(result.board.issuedAccess)
+                              })
+                              .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                              .finally(() => setPending(false))
+                          }}
+                        >
+                          {editor.loginState === 'sem_login'
+                            ? 'Criar acesso e gerar temporária'
+                            : 'Gerar nova palavra-passe temporária'}
+                        </Btn>
+                        <Btn
+                          type="button"
+                          tone="neutral"
+                          disabled={pending}
+                          onClick={() => {
+                            setPending(true)
+                            setNotice(null)
+                            void resetPin({ data: { staffId: editor.id! } })
+                              .then((result) => {
+                                if (!result.ok) {
+                                  setNotice({ tone: 'danger', text: result.message })
+                                  return
+                                }
+                                setBoard(result.board)
+                                update({ ...editor, pinState: 'por_defeito' })
+                                setNotice({
+                                  tone: 'success',
+                                  text: 'PIN do PDA reposto para o por defeito (iniciais + ano de nascimento). Na primeira entrada, o colaborador escolhe o PIN dele.',
+                                })
+                              })
+                              .catch(() => setNotice({ tone: 'danger', text: 'dados inválidos' }))
+                              .finally(() => setPending(false))
+                          }}
+                        >
+                          Repor PIN do PDA por defeito
+                        </Btn>
+                      </div>
+                    ) : null}
+                    {editor.id === staffId ? (
+                      <p className="text-sm text-mist">A temporária da própria conta não se gera aqui.</p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-sm text-mist">
+                    {editor.birthDate
+                      ? 'Com data de nascimento, o PIN do PDA por defeito (iniciais + ano) fica pronto para a primeira entrada.'
+                      : 'Sem data de nascimento, o PIN do PDA fica por definir até a ficha a ter.'}
+                  </p>
+                )}
                 {manage ? (
                   <Btn type="submit" disabled={pending}>
                     Guardar
@@ -681,6 +827,46 @@ export function StaffPanel({ staffId, manage, salary }: { staffId: string; manag
                 </FormStack>
               </form>
             ) : null}
+          </div>
+        ) : null}
+      </Sheet>
+      <Sheet
+        open={issuedAccess !== null}
+        title="Acesso criado — anote agora"
+        side="right"
+        onClose={() => setIssuedAccess(null)}
+      >
+        {issuedAccess ? (
+          <div className="grid gap-4">
+            <Notice tone="warn">
+              A palavra-passe temporária é mostrada uma só vez. Entregue-a a {issuedAccess.fullName} e
+              feche este ecrã.
+            </Notice>
+            <dl className="grid gap-3 text-sm">
+              <div>
+                <dt className="text-mist">Utilizador</dt>
+                <dd className="text-lg font-semibold text-ink">{issuedAccess.username}</dd>
+              </div>
+              <div>
+                <dt className="text-mist">Palavra-passe temporária</dt>
+                <dd className="text-lg font-semibold tracking-wide text-ink tabular-nums">
+                  {issuedAccess.temporaryPassword}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-mist">Válida até</dt>
+                <dd className="font-medium text-ink tabular-nums">
+                  {formatPtDateTime(issuedAccess.expiresAt)}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-sm text-mist">
+              No primeiro acesso, o sistema obriga a trocar esta palavra-passe antes de usar a área
+              de trabalho ou a página pessoal. Se expirar, gere uma nova na ficha.
+            </p>
+            <Btn type="button" onClick={() => setIssuedAccess(null)}>
+              Já anotei
+            </Btn>
           </div>
         ) : null}
       </Sheet>

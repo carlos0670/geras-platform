@@ -13,6 +13,7 @@ import {
   proposeOwnShiftSwap,
   readOwnDesk,
   refuseOwnShiftSwap,
+  replaceDefaultPdaPin,
   requestOwnVacation,
   setOwnPdaPin,
   submitOwnAbsence,
@@ -59,8 +60,10 @@ async function allows(token: string | null, area: SessionArea, permission: Permi
 async function authorizeOwn(token: string | null): Promise<{ facilityId: string; staffId: string }> {
   if (!token) throw new HttpError(401, 'sessão inválida')
   const session = await readSession(token)
-  if (session.area !== 'work' && session.area !== 'personal' && session.area !== 'pda') {
-    throw new HttpError(403, 'área recusada')
+  // Página pessoal é sessão própria: a sessão de trabalho não a abre sem
+  // trocar de área com confirmação de palavra-passe. O PDA continua a poder.
+  if (session.area !== 'personal' && session.area !== 'pda') {
+    throw new HttpError(403, 'a página pessoal exige sessão pessoal; troque de área confirmando a palavra-passe')
   }
   return { facilityId: requireFacilityId({ facilityId: session.facilityId }), staffId: session.staffId }
 }
@@ -87,6 +90,7 @@ export async function readKioskBoard(deviceToken: string | null): Promise<KioskB
       fullName: row.fullName,
       badgeCode: row.badgeCode,
       pinDefined: row.pinDefined,
+      pinMustChange: row.pinMustChange,
       lockedUntil: row.lockedUntil,
     })),
   }
@@ -102,8 +106,22 @@ export async function enterKiosk(
   const data = parseInput(enterKioskSchema, input)
   // ADR-0006: a escolha do cuidador precede o PIN. O aparelho não bloqueia.
   assertCaregiverSelected(data.staffId)
+  if (data.newPin) {
+    // Primeira entrada: confirma o PIN por defeito e grava o PIN próprio
+    // antes de existir sessão; só depois se registam cuidados.
+    const replaced = await replaceDefaultPdaPin(
+      { facilityId: device.facilityId },
+      { staffId: data.staffId, pin: data.pin, newPin: data.newPin, confirm: data.confirm ?? '' },
+    )
+    if (!replaced.ok) return replaced
+    const session = await createSession({ facilityId: device.facilityId, staffId: data.staffId, area: 'pda' })
+    return { ok: true, token: session.token }
+  }
   const result = await checkPdaPin({ facilityId: device.facilityId }, { staffId: data.staffId, pin: data.pin })
   if (!result.ok) return result
+  if (result.mustChangePin) {
+    return { ok: false, lockedUntil: null, reason: 'must_change' as const }
+  }
   const session = await createSession({ facilityId: device.facilityId, staffId: data.staffId, area: 'pda' })
   return { ok: true, token: session.token }
 }

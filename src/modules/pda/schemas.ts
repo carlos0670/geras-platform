@@ -10,7 +10,11 @@ export const pairKioskSchema = z.strictObject({
 
 export const enterKioskSchema = z.strictObject({
   staffId: uuidSchema,
-  pin: z.string().regex(/^\d{4}$/),
+  // PIN próprio (4 dígitos) ou por defeito da primeira entrada (MS1985).
+  pin: z.string().trim().regex(/^(?:\d{4}|[A-Za-z]{2}\d{4})$/),
+  // Só na primeira entrada: PIN próprio escolhido na hora.
+  newPin: z.string().regex(/^\d{4}$/).optional(),
+  confirm: z.string().regex(/^\d{4}$/).optional(),
 })
 
 export const recordCareSchema = z.strictObject({
@@ -65,6 +69,7 @@ export type KioskCaregiver = {
   fullName: string
   badgeCode: string
   pinDefined: boolean
+  pinMustChange: boolean
   lockedUntil: string | null
 }
 

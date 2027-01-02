@@ -804,6 +804,14 @@ async function seedStaff(token: string, hiredOn: string) {
     }
   }
   if (staffIndex !== 88) throw new Error(`a rotação devia ter 88 pessoas e tem ${staffIndex}`)
+  // Simulação: a equipa operacional já fez o primeiro acesso e trocou a
+  // palavra-passe temporária (o valor gerado na admissão é descartado).
+  await getPool().query(
+    `UPDATE staff_logins
+     SET must_change_password = FALSE, temporary_password_expires_at = NULL
+     WHERE facility_id = $1 AND staff_id = ANY($2::uuid[])`,
+    [FACILITY_ID, operationalStaff.map((person) => person.id)],
+  )
   return { staffIds, operationalStaff }
 }
 

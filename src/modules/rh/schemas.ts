@@ -61,7 +61,18 @@ export const saveStaffSchema = z.strictObject({
   vacationLeft: z.number().int().min(0).max(30),
   vacationPrevious: z.number().int().min(0).max(30),
   baseSalaryCents: z.number().int().min(0).nullable(),
+  // Vazio gera primeironome.ultimonome; preenchido é o utilizador manual.
   username: z.string().trim().max(64),
+  // Opcional para não partir chamadores antigos; sem ela o PIN do PDA
+  // fica por definir e a ficha diz o que falta.
+  birthDate: z.union([z.literal(''), isoDate]).optional().default(''),
+  // Sem indicação mantém o que existe (novo login nasce com as duas áreas).
+  workAccess: z.boolean().optional(),
+  personalAccess: z.boolean().optional(),
+})
+
+export const staffAccessSchema = z.strictObject({
+  staffId: uuidSchema,
 })
 
 export const deactivateStaffSchema = z.strictObject({
@@ -228,6 +239,7 @@ export type StaffMember = {
   id: string
   badgeCode: string
   fullName: string
+  birthDate: string | null
   taxId: string | null
   socialSecurityId: string | null
   phone: string | null
@@ -246,13 +258,30 @@ export type StaffMember = {
   roleId: string
   roleName: string
   username: string | null
+  /** sem login, temporária a aguardar troca, ou palavra-passe já definida */
+  workAccess: boolean
+  personalAccess: boolean
+  loginState: 'sem_login' | 'temporaria' | 'definida'
+  temporaryPasswordExpiresAt: string | null
+  /** por definir (falta nascimento), por defeito a aguardar troca, ou próprio */
+  pinState: 'por_definir' | 'por_defeito' | 'proprio'
   activeSessions: number
+}
+
+export type IssuedStaffAccess = {
+  staffId: string
+  fullName: string
+  username: string
+  /** Mostrada uma só vez a quem cria/libera; nunca se guarda em claro. */
+  temporaryPassword: string
+  expiresAt: string
 }
 
 export type StaffBoard = {
   staff: StaffMember[]
   roles: { id: string; name: string }[]
   salaryVisible: boolean
+  issuedAccess?: IssuedStaffAccess | null
 }
 
 export type ScaleCellView = {
@@ -478,7 +507,15 @@ export type TenantAttendanceResult = {
 
 export const checkPinSchema = z.strictObject({
   staffId: uuidSchema,
-  pin: z.string().regex(/^\d{4}$/),
+  // PIN próprio (4 dígitos) ou por defeito da primeira entrada (MS1985).
+  pin: z.string().trim().regex(/^(?:\d{4}|[A-Za-z]{2}\d{4})$/),
+})
+
+export const replaceDefaultPinSchema = z.strictObject({
+  staffId: uuidSchema,
+  pin: z.string().trim().regex(/^[A-Za-z]{2}\d{4}$/),
+  newPin: z.string().regex(/^\d{4}$/),
+  confirm: z.string().regex(/^\d{4}$/),
 })
 
 export const ownPinSchema = z.strictObject({
@@ -506,12 +543,18 @@ export type PdaCaregiver = {
   fullName: string
   badgeCode: string
   pinDefined: boolean
+  /** true quando ainda é o PIN por defeito: primeira entrada obriga a trocar */
+  pinMustChange: boolean
   lockedUntil: string | null
 }
 
 export type PinCheck =
-  | { ok: true }
-  | { ok: false; lockedUntil: string | null; reason: 'locked' | 'missing' | 'rejected' }
+  | { ok: true; mustChangePin: boolean }
+  | {
+      ok: false
+      lockedUntil: string | null
+      reason: 'locked' | 'missing' | 'rejected' | 'must_change'
+    }
 
 export type OwnShift = {
   workDate: string
@@ -551,6 +594,7 @@ export type OwnDesk = {
   vacationLeft: number
   vacationPrevious: number
   pinDefined: boolean
+  pinMustChange: boolean
   shifts: OwnShift[]
   vacations: OwnVacation[]
   swaps: ShiftSwapView[]

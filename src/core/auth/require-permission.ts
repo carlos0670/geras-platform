@@ -33,10 +33,17 @@ export async function requirePermission(input: {
   }
 
   const facilityId = requireFacilityId({ facilityId: session.facilityId })
-  const staff = await getPool().query<{ id: string; active: boolean; role_id: string }>(
-    `SELECT id, active, role_id
-     FROM staff
-     WHERE id = $1 AND facility_id = $2`,
+  const staff = await getPool().query<{
+    id: string
+    active: boolean
+    role_id: string
+    must_change_password: boolean
+  }>(
+    `SELECT s.id, s.active, s.role_id,
+            COALESCE(l.must_change_password, FALSE) AS must_change_password
+     FROM staff s
+     LEFT JOIN staff_logins l ON l.staff_id = s.id AND l.facility_id = s.facility_id
+     WHERE s.id = $1 AND s.facility_id = $2`,
     [session.staffId, facilityId],
   )
   const actor = staff.rows[0]
@@ -47,6 +54,11 @@ export async function requirePermission(input: {
   if (!actor.active) {
     // ADR-0003
     throw new HttpError(403, 'permissão recusada')
+  }
+  if (session.area !== 'pda' && actor.must_change_password) {
+    // Com palavra-passe temporária por trocar, o painel não se usa. O PDA é
+    // separado e não depende desta palavra-passe.
+    throw new HttpError(403, 'troque a palavra-passe temporária antes de continuar')
   }
 
   const granted = await getPool().query<{ permission: string }>(

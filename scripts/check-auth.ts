@@ -59,6 +59,7 @@ if (!admin.rows[0]?.password_hash) {
 
 const password = readFileSync('/tmp/geras-admin-password', 'utf8').trim()
 const session = await authenticate('admin', password, 'work')
+if (session.mustChangePassword || !session.token) throw new Error('admin não devia estar com temporária por trocar')
 if (session.token === session.tokenHash) throw new Error('o cookie e o token_hash coincidem')
 const stored = await getPool().query<{ token_hash: string }>(
   `SELECT token_hash FROM staff_sessions WHERE facility_id = $1 AND token_hash = $2`,
@@ -162,9 +163,13 @@ try {
   }
   if (locked !== 401) throw new Error('a conta devia continuar bloqueada')
 
-  const pda = sessionTtlMs('pda', { desktop_idle_minutes: 20, pda_idle_minutes: 5 })
-  const desk = sessionTtlMs('work', { desktop_idle_minutes: 20, pda_idle_minutes: 5 })
-  if (pda !== 5 * 60_000 || desk !== 20 * 60_000) throw new Error('TTL de painel e pda misturados')
+  const settings = { desktop_idle_minutes: 20, personal_idle_minutes: 480, pda_idle_minutes: 5 }
+  const pda = sessionTtlMs('pda', settings)
+  const desk = sessionTtlMs('work', settings)
+  const personal = sessionTtlMs('personal', settings)
+  if (pda !== 5 * 60_000 || desk !== 20 * 60_000 || personal !== 480 * 60_000) {
+    throw new Error('TTL de trabalho, pessoal e pda misturados')
+  }
   const pdaSession = await createSession({ facilityId: FACILITY_ID, staffId, area: 'pda' })
   const before = await getPool().query<{ expires_at: Date }>(
     `SELECT expires_at FROM staff_sessions WHERE id = $1 AND facility_id = $2`,

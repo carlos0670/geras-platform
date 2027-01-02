@@ -34,7 +34,7 @@ import {
   lockPin,
   lockStaff,
   lockSwap,
-  readPinDefined,
+  readPinState,
   updateSwapStatus,
   writePinFailure,
   writePinSecret,
@@ -55,6 +55,7 @@ import {
   swapIdSchema,
   checkPinSchema,
   ownDeskSchema,
+  replaceDefaultPinSchema,
   ownPinSchema,
   ownProposeSwapSchema,
   ownVacationSchema,
@@ -115,13 +116,13 @@ function clockIso(value: Date | string | null): string | null {
 
 async function ownDesk(facilityId: string, staffId: string, year: number, month: number): Promise<OwnDesk> {
   const bounds = monthBounds(year, month)
-  const [staffRows, cells, vacations, swaps, attendance, pinDefined, absences, overtime, reference] = await Promise.all([
+  const [staffRows, cells, vacations, swaps, attendance, pinState, absences, overtime, reference] = await Promise.all([
     listStaffRows(facilityId),
     listCellsBetween(facilityId, bounds.start, bounds.end),
     listVacationRows(facilityId),
     listSwapsForViewer(facilityId, { staffId, viewAll: false }),
     listAttendanceBetween(facilityId, bounds.start, bounds.end),
-    readPinDefined(facilityId, staffId),
+    readPinState(facilityId, staffId),
     listAbsencesBetween(facilityId, bounds.start, bounds.end),
     listOvertimeBetween(facilityId, bounds.start, bounds.end),
     readRhReference({ facilityId }),
@@ -134,7 +135,8 @@ async function ownDesk(facilityId: string, staffId: string, year: number, month:
     month,
     vacationLeft: Number(staff.vacation_left),
     vacationPrevious: Number(staff.vacation_previous),
-    pinDefined,
+    pinDefined: pinState.defined,
+    pinMustChange: pinState.mustChange,
     shifts: cells
       .filter((row) => row.staff_id === staffId)
       .map((row) => {
@@ -245,6 +247,7 @@ export async function listPdaCaregivers(ctx: TenantContext): Promise<PdaCaregive
       fullName: row.full_name,
       badgeCode: row.badge_code,
       pinDefined: row.pin_defined === true,
+      pinMustChange: row.pin_must_change === true,
       lockedUntil: locked && until ? until.toISOString() : null,
     }
   })
@@ -289,9 +292,68 @@ export async function checkPdaPin(ctx: TenantContext, input: unknown): Promise<P
         action: 'pda.pin.accept',
         entityType: 'staff',
         entityId: row.id,
-        after: { fails: 0 },
+        after: { fails: 0, mustChangePin: row.pda_pin_must_change === true },
       })
-      return { ok: true }
+      // PIN por defeito aceite não abre o registo de cuidados: quem chama
+      // tem de obrigar à escolha do PIN próprio antes de criar sessão.
+      return { ok: true, mustChangePin: row.pda_pin_must_change === true }
+    })
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+/**
+ * Primeira entrada com o PIN por defeito: confirma-o (com o mesmo bloqueio
+ * de 5 falhas/15 minutos) e grava de imediato o PIN escolhido pelo
+ * colaborador. Só serve enquanto o PIN for o por defeito.
+ */
+export async function replaceDefaultPdaPin(ctx: TenantContext, input: unknown): Promise<PinCheck> {
+  const facilityId = requireFacilityId(ctx)
+  const data = parseInput(replaceDefaultPinSchema, input)
+  if (data.newPin !== data.confirm) throw new HttpError(400, 'os PIN não coincidem')
+  const sealed = await hashPdaPin(data.newPin)
+  try {
+    return await withTransaction(async (tx) => {
+      const row = await lockPin(tx, facilityId, data.staffId)
+      if (!row || row.active !== true) throw new HttpError(400, 'colaborador não encontrado')
+      const lockedUntil = row.pda_pin_locked_until ? new Date(row.pda_pin_locked_until) : null
+      if (lockedUntil && !Number.isNaN(lockedUntil.getTime()) && lockedUntil.getTime() > Date.now()) {
+        return { ok: false, lockedUntil: lockedUntil.toISOString(), reason: 'locked' as const }
+      }
+      if (!row.pda_pin_hash || !row.pda_pin_salt) {
+        return { ok: false, lockedUntil: null, reason: 'missing' as const }
+      }
+      if (row.pda_pin_must_change !== true) {
+        throw new HttpError(400, 'o PIN já foi escolhido pelo colaborador')
+      }
+      const matches = await verifyPdaPinSecret(data.pin, row.pda_pin_hash, row.pda_pin_salt)
+      if (!matches) {
+        const fails = Number(row.pda_pin_fails) + 1
+        const until = nextPdaPinLock(fails)
+        const saved = await writePinFailure(tx, facilityId, row.id, fails, until)
+        if (!saved) throw new HttpError(400, 'colaborador não encontrado')
+        await writeAudit(tx, {
+          facilityId,
+          actorStaffId: row.id,
+          action: 'pda.pin.reject',
+          entityType: 'staff',
+          entityId: row.id,
+          after: { fails, locked: until !== null },
+        })
+        return { ok: false, lockedUntil: until ? until.toISOString() : null, reason: 'rejected' as const }
+      }
+      const saved = await writePinSecret(tx, facilityId, row.id, sealed.hash, sealed.salt, false)
+      if (!saved) throw new HttpError(400, 'colaborador não encontrado')
+      await writeAudit(tx, {
+        facilityId,
+        actorStaffId: row.id,
+        action: 'pda.pin.change_default',
+        entityType: 'staff',
+        entityId: row.id,
+        after: { pinDefined: true, mustChangePin: false },
+      })
+      return { ok: true as const, mustChangePin: false }
     })
   } catch (error) {
     rethrow(error)
@@ -455,6 +517,6 @@ export async function refuseOwnShiftSwap(ctx: TenantContext & { staffId: string 
 
 export type { AttendanceBoard, DayScaleEntry, OwnDesk, PdaCaregiver, PinCheck, ScaleBoard, StaffBoard, TenantAttendanceResult, VacationBoard }
 export { acceptShiftSwap, confirmShiftSwap, editScaleCell, proposeShiftSwap, publishScale, readScale, refuseShiftSwap }
-export { listStaff, listStaffForTenant, saveStaff, deactivateStaff } from './service-colaboradores.ts'
+export { listStaff, listStaffForTenant, saveStaff, deactivateStaff, issueStaffAccess, resetStaffPdaPin } from './service-colaboradores.ts'
 export { addTimesheetAdjustment, approveAttendance, closeTimesheet, confirmMissedShift, confirmMissedShiftsBulk, reopenTimesheet, decideOvertime, readAttendance, readStaffAttendanceSheet, recordAbsence, recordAttendanceForTenant, recordManualAttendance, rectifyAttendance, reviewAbsence }
 export { approveVacation, cancelVacation, countPendingRhRequests, readVacations, refuseVacation, requestVacation, rescheduleVacation } from './service-ferias.ts'

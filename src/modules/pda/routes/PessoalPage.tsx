@@ -357,7 +357,7 @@ export function PessoalPage() {
           {desk ? (
             <p className="mt-1 text-sm text-mist">
               {formatMonth(desk.year, desk.month)} · Férias por gozar <strong className="tabular-nums text-ink">{desk.vacationLeft}</strong> · Ano anterior <strong className="tabular-nums text-ink">{desk.vacationPrevious}</strong> ·{' '}
-              {desk.pinDefined ? 'PIN do quiosque definido' : 'PIN do quiosque por definir'}
+              {desk.pinMustChange ? 'PIN do quiosque por defeito — escolha o seu' : desk.pinDefined ? 'PIN do quiosque definido' : 'PIN do quiosque por definir'}
             </p>
           ) : null}
         </div>

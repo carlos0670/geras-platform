@@ -9,6 +9,7 @@ export type SessionArea = 'work' | 'personal' | 'pda'
 
 export type SessionSettings = {
   desktop_idle_minutes: number
+  personal_idle_minutes: number
   pda_idle_minutes: number
 }
 
@@ -20,8 +21,14 @@ export type SessionRecord = {
   expiresAt: Date
 }
 
+/**
+ * Inatividade por área: trabalho curta (20 min por defeito), página pessoal
+ * longa (480 min = 8 h por defeito), PDA muito curta (5 min por defeito).
+ * Trabalho e pessoal deslizam com o uso; o PDA não desliza.
+ */
 export function sessionTtlMs(area: SessionArea, settings: SessionSettings): number {
   if (area === 'pda') return settings.pda_idle_minutes * 60_000
+  if (area === 'personal') return settings.personal_idle_minutes * 60_000
   return settings.desktop_idle_minutes * 60_000
 }
 
@@ -46,7 +53,7 @@ export function sessionCookie(token: string, appEnv: AppEnvName): {
 async function loadSettings(facilityId: string): Promise<SessionSettings> {
   const id = requireFacilityId({ facilityId })
   const result = await getPool().query<SessionSettings>(
-    `SELECT desktop_idle_minutes, pda_idle_minutes
+    `SELECT desktop_idle_minutes, personal_idle_minutes, pda_idle_minutes
      FROM facility_settings
      WHERE facility_id = $1`,
     [id],
@@ -94,10 +101,11 @@ export async function readSession(token: string | null): Promise<SessionRecord> 
     area: SessionArea
     expires_at: Date
     desktop_idle_minutes: number
+    personal_idle_minutes: number
     pda_idle_minutes: number
   }>(
     `SELECT s.id, s.facility_id, s.staff_id, s.area, s.expires_at,
-            fs.desktop_idle_minutes, fs.pda_idle_minutes
+            fs.desktop_idle_minutes, fs.personal_idle_minutes, fs.pda_idle_minutes
      FROM staff_sessions s
      JOIN facility_settings fs ON fs.facility_id = s.facility_id
      WHERE s.token_hash = $1 AND s.revoked_at IS NULL`,
@@ -113,6 +121,7 @@ export async function readSession(token: string | null): Promise<SessionRecord> 
       Date.now() +
         sessionTtlMs(row.area, {
           desktop_idle_minutes: row.desktop_idle_minutes,
+          personal_idle_minutes: row.personal_idle_minutes,
           pda_idle_minutes: row.pda_idle_minutes,
         }),
     )

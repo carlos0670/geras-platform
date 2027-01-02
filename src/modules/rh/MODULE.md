@@ -9,6 +9,8 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 
 `src/core/auth` continua a criar sessões e a gravar a palavra-passe. Este módulo cria o utilizador, revoga sessões ao desativar e recusa a autenticação de quem está inativo.
 
+Acesso do colaborador: utilizador vazio na ficha gera `primeironome.ultimonome` (minúsculas, sem acentos; colisão com sufixo numérico), editável como antes. Login criado/liberado nasce com palavra-passe temporária `Manso#NNNN` (aleatória por pessoa, só hash guardado), mostrada uma vez a quem cria, válida 7 dias e com troca obrigatória no primeiro acesso, na área de trabalho ou na página pessoal. Na ficha, «Gerar nova palavra-passe temporária» repõe o acesso (revoga sessões, audita quem gerou sem registar o valor). A ficha guarda a data de nascimento; com ela, quem ainda não tem PIN recebe o PIN por defeito do PDA (iniciais + ano, ex.: `MS1985`), válido só para a primeira entrada no quiosque, onde escolhe o PIN próprio de 4 dígitos. Sem data de nascimento o PIN fica por definir e a ficha diz o que falta. «Repor PIN do PDA por defeito» volta a esse estado.
+
 ## 2. ADRs que Governam este Módulo
 - `ADR-0001` (§2 Isolamento, §3 RBAC, §4 Transações, §5 RH, Ponto e Fecho)
 
@@ -21,7 +23,9 @@ A ficha guarda identificação, contrato, saldo de férias, vencimento em cênti
 - `recordAttendanceForTenant` — ponto de portaria ou quiosque; sinaliza entrada fora da escala quando não há turno trabalhável (`M/T/N/D/G`) e grava auditoria `attendance.off_schedule`
 - `listPdaCaregivers` / `checkPdaPin` — lista e PIN do quiosque, bloqueio no colaborador; o chamador já autenticou o aparelho
 - `readOwnDesk` / `setOwnPdaPin` / `requestOwnVacation` / `submitOwnAbsence` — página pessoal do próprio colaborador
-- `listStaff` / `saveStaff` / `deactivateStaff` — fichas da sessão
+- `listStaff` / `saveStaff` / `deactivateStaff` — fichas da sessão; `saveStaff` pode devolver `issuedAccess` (temporária mostrada uma vez)
+- `issueStaffAccess` / `resetStaffPdaPin` — gerar nova temporária / repor PIN por defeito, a partir da ficha
+- `replaceDefaultPdaPin` — primeira entrada no quiosque: confirma o PIN por defeito e grava o PIN próprio
 - `readScale` / `editScaleCell` / `publishScale` — escala
 - `proposeShiftSwap` / `acceptShiftSwap` / `refuseShiftSwap` / `confirmShiftSwap` — trocas
 - `readVacations` / `requestVacation` / `approveVacation` / `refuseVacation` / `cancelVacation` / `rescheduleVacation` — férias

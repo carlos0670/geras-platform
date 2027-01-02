@@ -5,9 +5,9 @@ import { listAlerts, listResidents, readHandoverView, readNursing } from '../cli
 import { readMap, readOrders } from '../estrutura/service.ts'
 import { readBilling, readCashflow, readStock } from '../financeiro/service.ts'
 import { readClinicalSettings, readFacilityIdentity } from '../gestao/service.ts'
-import { readFieldBoard, readPersonalDesk } from '../pda/service.ts'
+import { readFieldBoard } from '../pda/service.ts'
 import { readGate, readVisits } from '../rececao/service.ts'
-import { readAttendance, readScale, readVacations } from '../rh/service.ts'
+import { readAttendance, readOwnDesk, readScale, readVacations } from '../rh/service.ts'
 import { composeShiftBoard, currentShift } from './rules.ts'
 import type { ShiftBoard, ShiftSources } from './schemas.ts'
 
@@ -63,7 +63,14 @@ export async function readShiftPanel(token: string | null, now = new Date()): Pr
       slice(allowed(permissions, ['config.facility.manage']), () => readFacilityIdentity(token)),
       slice(allowed(permissions, ['config.clinical_mode.manage']), () => readClinicalSettings(token)),
       slice(allowed(permissions, ['pda.record.create']), () => readFieldBoard(token)),
-      slice(true, () => readPersonalDesk(token)),
+      // Resumo do próprio posto no painel de trabalho; a página pessoal
+      // completa continua a exigir sessão pessoal (troca de área).
+      slice(true, () =>
+        readOwnDesk(
+          { facilityId: context.facility.id ?? '', staffId: context.staff.id },
+          month,
+        ).catch(() => null),
+      ),
     ])
 
   const sources: ShiftSources = {

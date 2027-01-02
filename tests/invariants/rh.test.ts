@@ -428,6 +428,12 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
     })
     const swap = proposed.swaps.find((item) => item.workDate === '2027-01-12')
     assert.ok(swap)
+    // A Ana já trocou a palavra-passe temporária do primeiro acesso.
+    await pool.query(
+      `UPDATE staff_logins SET must_change_password = FALSE, temporary_password_expires_at = NULL
+       WHERE facility_id = $1 AND staff_id = $2`,
+      [FACILITY_ID, ana.id],
+    )
     const anaSession = await createSession({ facilityId: FACILITY_ID, staffId: ana.id, area: 'work' })
     const anaScale = await readScale(anaSession.token, { year: 2027, month: 1 })
     assert.equal(anaScale.swaps.some((item) => item.id === swap.id), true)
@@ -568,7 +574,7 @@ test('ADR-0002: desativar revoga a sessão e a folha isola o lar', async () => {
 
     const password = await hashPassword('Ana!2027xx')
     await pool.query(
-      `UPDATE staff_logins SET password_hash = $1, password_salt = $2, work_access = TRUE WHERE facility_id = $3 AND staff_id = $4`,
+      `UPDATE staff_logins SET password_hash = $1, password_salt = $2, work_access = TRUE, must_change_password = FALSE, temporary_password_expires_at = NULL WHERE facility_id = $3 AND staff_id = $4`,
       [password.password_hash, password.password_salt, FACILITY_ID, ids.carla],
     )
     const carlaSession = await authenticate(`carla.${probe}`, 'Ana!2027xx', 'work')

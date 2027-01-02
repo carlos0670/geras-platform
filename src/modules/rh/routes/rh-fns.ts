@@ -18,6 +18,7 @@ import {
   deactivateStaff,
   decideOvertime,
   editScaleCell,
+  issueStaffAccess,
   listStaff,
   proposeShiftSwap,
   publishScale,
@@ -27,6 +28,7 @@ import {
   readVacations,
   recordAbsence,
   recordManualAttendance,
+  resetStaffPdaPin,
   reviewAbsence,
   rectifyAttendance,
   refuseShiftSwap,
@@ -55,6 +57,7 @@ import {
   requestVacationSchema,
   rescheduleVacationSchema,
   saveStaffSchema,
+  staffAccessSchema,
   scaleLookupSchema,
   staffAttendanceSheetLookupSchema,
   swapIdSchema,
@@ -101,6 +104,26 @@ export const saveStaffFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     try {
       return { ok: true as const, board: await saveStaff(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const issueStaffAccessFn = createServerFn({ method: 'POST' })
+  .validator(staffAccessSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await issueStaffAccess(token(), data) }
+    } catch (error) {
+      return failure(error)
+    }
+  })
+
+export const resetStaffPdaPinFn = createServerFn({ method: 'POST' })
+  .validator(staffAccessSchema)
+  .handler(async ({ data }) => {
+    try {
+      return { ok: true as const, board: await resetStaffPdaPin(token(), data) }
     } catch (error) {
       return failure(error)
     }

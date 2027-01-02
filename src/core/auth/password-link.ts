@@ -44,7 +44,8 @@ export async function consumePasswordLink(token: string, newPassword: string): P
     const hashed = await hashPassword(newPassword)
     const updated = await tx.query<{ staff_id: string }>(
       `UPDATE staff_logins
-       SET password_hash = $1, password_salt = $2, failed_attempts = 0, locked_until = NULL, updated_at = now()
+       SET password_hash = $1, password_salt = $2, failed_attempts = 0, locked_until = NULL,
+           must_change_password = FALSE, temporary_password_expires_at = NULL, updated_at = now()
        WHERE staff_id = $3 AND facility_id = $4 AND password_hash IS NULL
        RETURNING staff_id`,
       [hashed.password_hash, hashed.password_salt, link.staff_id, link.facility_id],

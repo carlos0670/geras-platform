@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   Settings,
   Stethoscope,
-  UserRound,
   Users,
   Wallet,
   type LucideIcon,
@@ -20,7 +19,6 @@ type RoutedTo =
   | '/rh'
   | '/financeiro'
   | '/configuracao'
-  | '/pessoal'
 
 type RoutedNavItem = {
   label: string
@@ -28,7 +26,6 @@ type RoutedNavItem = {
   icon: LucideIcon
   permissionPrefixes: readonly string[]
   routed: true
-  session?: boolean
 }
 
 export type AppNavItem = RoutedNavItem
@@ -48,11 +45,11 @@ export const APP_NAV: AppNavItem[] = [
   { label: 'Equipa e RH', to: '/rh', icon: Users, permissionPrefixes: ['rh.'], routed: true },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, permissionPrefixes: ['financeiro.'], routed: true },
   { label: 'Configuração', to: '/configuracao', icon: Settings, permissionPrefixes: ['config.'], routed: true },
-  { label: 'Página Pessoal', to: '/pessoal', icon: UserRound, permissionPrefixes: [], session: true, routed: true },
+  // Página pessoal não é item do menu de trabalho: é sessão separada, com
+  // troca confirmada por palavra-passe a partir do AppShell.
 ]
 
 export function navItemVisible(item: AppNavItem, permissions: readonly string[]): boolean {
-  if (item.routed && item.session) return true
   return item.permissionPrefixes.some((prefix) => permissions.some((permission) => permission.startsWith(prefix)))
 }
 

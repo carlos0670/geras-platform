@@ -5,4 +5,4 @@ export { approveAttendanceRow, countOpenAttendance, countPendingAbsences, countP
 export type { VacationRow } from './repo-ferias.ts'
 export { hasApprovedOverlap, insertVacation, latestVacationPrevious, listVacationRows, lockVacation, updateVacation } from './repo-ferias.ts'
 export type { ActivePinRow, PinSecretRow, StaffRow, StaffWrite } from './repo-colaboradores.ts'
-export { clearPinFailure, countActiveWithRoles, deactivateStaffRow, insertLogin, insertStaff, listActivePinRows, listStaffRows, lockLogin, lockPin, lockStaff, readPinDefined, revokeActiveSessions, updateLoginUsername, updateStaff, updateVacationBalance, writePinFailure, writePinSecret } from './repo-colaboradores.ts'
+export { clearPinFailure, countActiveWithRoles, deactivateStaffRow, insertLogin, insertStaff, listActivePinRows, listLoginUsernames, listStaffRows, lockLogin, lockPin, lockStaff, readPinDefined, readPinState, revokeActiveSessions, updateLoginAccess, updateLoginUsername, updateStaff, updateVacationBalance, writePinFailure, writePinSecret } from './repo-colaboradores.ts'

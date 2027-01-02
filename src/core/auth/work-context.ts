@@ -33,6 +33,7 @@ export type WorkContext =
   | { authenticated: false }
   | {
       authenticated: true
+      area: SessionArea
       staff: WorkStaff
       facility: WorkFacility
       permissions: Permission[]
@@ -43,6 +44,7 @@ type StaffRow = {
   full_name: string
   badge_code: string
   active: boolean
+  must_change_password: boolean
 }
 
 type FacilityRow = {
@@ -96,14 +98,21 @@ export async function loadSessionContext(token: string | null, areas: readonly S
 
   const facilityId = requireFacilityId({ facilityId: session.facilityId })
   const staff = await getPool().query<StaffRow>(
-    `SELECT id, full_name, badge_code, active
-     FROM staff
-     WHERE id = $1 AND facility_id = $2`,
+    `SELECT s.id, s.full_name, s.badge_code, s.active,
+            COALESCE(l.must_change_password, FALSE) AS must_change_password
+     FROM staff s
+     LEFT JOIN staff_logins l ON l.staff_id = s.id AND l.facility_id = s.facility_id
+     WHERE s.id = $1 AND s.facility_id = $2`,
     [session.staffId, facilityId],
   )
   const actor = staff.rows[0]
   if (!actor || staff.rows.length !== 1 || actor.active !== true) {
     // ADR-0003: ator em falta ou inativo não autentica.
+    return unauthenticated()
+  }
+  if (session.area !== 'pda' && actor.must_change_password) {
+    // Temporária por trocar: o painel volta ao ecrã de entrada, onde a troca
+    // se faz. A sessão PDA não depende desta palavra-passe.
     return unauthenticated()
   }
 
@@ -139,6 +148,7 @@ export async function loadSessionContext(token: string | null, areas: readonly S
 
   return {
     authenticated: true,
+    area: session.area,
     staff: {
       id: actor.id,
       fullName: actor.full_name,

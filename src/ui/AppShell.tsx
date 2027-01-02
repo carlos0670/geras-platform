@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { ClipboardList, LayoutDashboard, LogOut, Menu, Smartphone, Stethoscope, Users } from 'lucide-react'
+import { ArrowRightLeft, ClipboardList, LayoutDashboard, LogOut, Menu, Smartphone, Stethoscope, UserRound, Users } from 'lucide-react'
 import { logoutWork } from '../core/auth/login.ts'
 import type { WorkFacility, WorkStaff } from '../core/auth/work-context.ts'
 import type { Permission } from '../core/rbac/permissions.ts'
@@ -82,9 +82,15 @@ function PdaShortcut({
 }
 
 function MobileNav({ permissions, pathname, openTicketsCount, mode }: {
-  permissions: readonly Permission[]; pathname: string; openTicketsCount: number; mode: 'work' | 'pda'
+  permissions: readonly Permission[]; pathname: string; openTicketsCount: number; mode: 'work' | 'personal' | 'pda'
 }) {
   const item = (current: boolean) => `relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium ${current ? 'text-sand' : 'text-sand/70'}`
+  if (mode === 'personal') return (
+    <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-pine-deep bg-pine pb-[env(safe-area-inset-bottom)] text-sand md:hidden print:hidden">
+      <Link to="/pessoal" aria-current={pathname === '/pessoal' ? 'page' : undefined} className={item(pathname === '/pessoal')}><UserRound className="size-5" />Pessoal</Link>
+      <Link to="/login" className={item(false)}><ArrowRightLeft className="size-5" />Trabalho</Link>
+    </nav>
+  )
   if (mode === 'pda') return (
     <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-pine-deep bg-pine pb-[env(safe-area-inset-bottom)] text-sand md:hidden print:hidden">
       <Link to="/pda" aria-current={pathname === '/pda' ? 'page' : undefined} className={item(pathname === '/pda')}><Smartphone className="size-5" />PDA</Link>
@@ -114,7 +120,7 @@ export function AppShell({
   facility: WorkFacility
   staff: WorkStaff
   permissions: readonly Permission[]
-  mode?: 'work' | 'pda'
+  mode?: 'work' | 'personal' | 'pda'
   wide?: boolean
   children?: ReactNode
 }) {
@@ -171,7 +177,37 @@ export function AppShell({
           {mode === 'work' ? (
             <NavList permissions={permissions} pathname={pathname} openTicketsCount={openTicketsCount} />
           ) : null}
+          {mode === 'personal' ? (
+            <ul className="flex flex-col gap-1 px-3">
+              <li>
+                <Link
+                  to="/pessoal"
+                  aria-current={pathname === '/pessoal' ? 'page' : undefined}
+                  className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand ${pathname === '/pessoal' ? 'bg-pine-deep' : 'hover:bg-pine-deep'}`}
+                >
+                  <UserRound className="size-4 shrink-0" />
+                  <span className="truncate">Página Pessoal</span>
+                </Link>
+              </li>
+            </ul>
+          ) : null}
         </nav>
+        {mode === 'work' ? (
+          <div className="flex flex-col gap-1 p-3">
+            <Link to="/pessoal" className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-sand hover:bg-pine-deep">
+              <ArrowRightLeft className="size-4" />
+              Página pessoal
+            </Link>
+          </div>
+        ) : null}
+        {mode === 'personal' ? (
+          <div className="flex flex-col gap-1 p-3">
+            <Link to="/login" className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-sand hover:bg-pine-deep">
+              <ArrowRightLeft className="size-4" />
+              Área de trabalho
+            </Link>
+          </div>
+        ) : null}
         {mode === 'work' ? <PdaShortcut permissions={permissions} pathname={pathname} /> : null}
         {mode === 'pda' ? (
           <div className="flex flex-col gap-1 p-3">
@@ -195,7 +231,24 @@ export function AppShell({
               onNavigate={() => setMenuOpen(false)}
             />
             <PdaShortcut permissions={permissions} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+            <div className="px-3 pb-3">
+              <Link to="/pessoal" onClick={() => setMenuOpen(false)} className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-sand hover:bg-pine-deep">
+                <ArrowRightLeft className="size-4" />
+                Página pessoal
+              </Link>
+            </div>
           </nav>
+        ) : mode === 'personal' ? (
+          <div className="flex flex-col gap-1 px-3">
+            <Link to="/pessoal" onClick={() => setMenuOpen(false)} className="flex h-10 items-center gap-2 text-sm text-sand">
+              <UserRound className="size-4" />
+              Página Pessoal
+            </Link>
+            <Link to="/login" onClick={() => setMenuOpen(false)} className="flex h-10 items-center gap-2 text-sm text-sand">
+              <ArrowRightLeft className="size-4" />
+              Área de trabalho
+            </Link>
+          </div>
         ) : (
           <div className="flex flex-col gap-1 px-3">
             <Link to="/pda" onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center text-sm text-sand">
